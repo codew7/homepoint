@@ -14,5 +14,11 @@
   window.tieneLectorColector = function () {
     try { return !!nativo.tieneLector(); } catch (e) { return false; }
   };
+  window.hayPedidosApp = function () {
+    try { return !!(nativo.hayPedidos && nativo.hayPedidos()); } catch (e) { return false; }
+  };
+  window.abrirPedidosApp = function () {
+    try { return !!(nativo.abrirPedidos && nativo.abrirPedidos()); } catch (e) { return false; }
+  };
   if (typeof window.__puenteListo === 'function') window.__puenteListo();
 })();

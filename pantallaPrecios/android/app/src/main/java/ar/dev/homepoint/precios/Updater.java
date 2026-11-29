@@ -31,10 +31,11 @@ class Updater {
 
     private static final String TAG = "Updater";
     private final Activity act;
+    private final Kiosco kiosco;
     private volatile boolean trabajando = false;
     private File apkPendiente = null; // descargado, esperando el permiso de instalación
 
-    Updater(Activity act) { this.act = act; }
+    Updater(Activity act, Kiosco kiosco) { this.act = act; this.kiosco = kiosco; }
 
     void chequear() {
         if (trabajando) return;
@@ -68,13 +69,16 @@ class Updater {
     }
 
     private boolean puedeInstalar() {
+        // La app propietaria del dispositivo (modo kiosco completo) instala sin pedir permiso
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || kiosco.esPropietaria()
                 || act.getPackageManager().canRequestPackageInstalls();
     }
 
     private void instalar(File apk) {
         if (!puedeInstalar()) {
             apkPendiente = apk;
+            kiosco.soltar(); // la pantalla de permisos no se puede abrir con el kiosco bloqueado
             Toast.makeText(act, "Hay una actualización. Permití que esta app instale actualizaciones.", Toast.LENGTH_LONG).show();
             act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + act.getPackageName())));

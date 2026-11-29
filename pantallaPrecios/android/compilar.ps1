@@ -9,6 +9,11 @@ $env:ANDROID_HOME = Join-Path $tools 'sdk'
 $gradle = Join-Path (Get-ChildItem $tools -Directory -Filter 'gradle-*' | Select-Object -First 1).FullName 'bin\gradle.bat'
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 
+$firma = if ($env:HOMEPOINT_FIRMA) { $env:HOMEPOINT_FIRMA } else { Join-Path $tools 'firma\firma.properties' }
+if (-not (Test-Path $firma)) {
+    throw "Falta la clave de firma ($firma). Sin la misma clave de siempre las tablets no pueden actualizarse."
+}
+
 $proyecto = $PSScriptRoot
 Set-Content -Path (Join-Path $proyecto 'local.properties') -Value ("sdk.dir=" + ($env:ANDROID_HOME -replace '\\', '/')) -Encoding ascii
 

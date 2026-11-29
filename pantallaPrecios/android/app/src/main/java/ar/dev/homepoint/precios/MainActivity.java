@@ -16,6 +16,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -35,6 +36,7 @@ public class MainActivity extends Activity {
     private boolean sinConexion = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Updater updater;
+    private Kiosco kiosco;
 
     private static final long VOLVER_ONLINE_MS = 60_000;
     private boolean usandoCache = false;
@@ -80,14 +82,20 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        kiosco = new Kiosco(this);
+        kiosco.configurar();
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#0A0A0C"));
+        web.setBackgroundColor(Color.parseColor("#E3E6EA"));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setLongClickable(false);
         web.setOnLongClickListener(v -> true);
         web.setHapticFeedbackEnabled(false);
+        // El lector de códigos funciona como teclado: el WebView necesita el foco para recibir lo que tipea
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
         setContentView(web);
+        web.requestFocus();
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -101,6 +109,11 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         // La página detecta este sufijo para ocultar el botón de pantalla completa
         s.setUserAgentString(s.getUserAgentString() + " HomePointKiosco/" + BuildConfig.VERSION_NAME);
+        // Puente para la salida oculta del personal (7 toques sobre el logo). Solo se carga la página propia.
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void salir() { runOnUiThread(() -> kiosco.salir()); }
+        }, "Kiosco");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -132,13 +145,14 @@ public class MainActivity extends Activity {
                 if (url != null && url.startsWith("http")) {
                     sinConexion = false;
                 }
+                view.requestFocus();
             }
         });
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(BuildConfig.KIOSK_URL);
 
-        updater = new Updater(this);
+        updater = new Updater(this, kiosco);
         handler.postDelayed(chequearApk, 20_000);
     }
 
@@ -162,6 +176,8 @@ public class MainActivity extends Activity {
         super.onResume();
         pantallaCompleta();
         web.onResume();
+        web.requestFocus();
+        kiosco.alVolver();
         updater.alVolver();
     }
 
@@ -174,7 +190,10 @@ public class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) pantallaCompleta();
+        if (hasFocus) {
+            pantallaCompleta();
+            web.requestFocus();
+        }
     }
 
     @Override
@@ -193,6 +212,12 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        // Android pide confirmar una actualización: hay que soltar el kiosco para que se vea esa pantalla
+        Intent confirmar = intent.getParcelableExtra(InstallReceiver.EXTRA_CONFIRMAR);
+        if (confirmar != null) {
+            kiosco.soltar();
+            try { startActivity(confirmar); } catch (Exception ignored) { }
+        }
     }
 
     @Override

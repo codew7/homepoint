@@ -4,12 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Qué es esto
 
-Kiosco de autoconsulta de precios de "HomePoint" para clientes, pensado para **tablets Android en vertical**. El cliente teclea los últimos números del código de barras en un teclado numérico en pantalla y ve foto, nombre y precio del artículo. Dos piezas:
+Kiosco de autoconsulta de precios de "HomePoint" para clientes, pensado para **tablets Android en vertical**. El cliente escanea el producto con un **lector de código de barras** (USB/Bluetooth en modo teclado) y ve foto, nombre y precio. **No hay ingreso manual** (se quitó el teclado numérico a pedido del usuario). Dos piezas:
 
 - `index.html` — la página (HTML + CSS + JS inline, sin build, igual que el resto del repo). Publicada en GitHub Pages: `https://homepoint-admin.dev.ar/pantallaPrecios/`.
 - `android/` — app Android mínima (Java, sin dependencias externas) que abre esa URL a pantalla completa en un WebView y se autoactualiza. `app/` contiene el APK publicado y `version.json`.
 
-No hay login ni Firebase: es una pantalla pública. Diseño "premium estilo Apple" (se usó el skill `apple-design`): tema oscuro, ficha clara, feedback en pointer-down, springs/transiciones suaves, `prefers-reduced-motion` respetado.
+No hay login ni Firebase: es una pantalla pública. Diseño **"Góndola"** (elegido entre 3 variantes: Láser, Góndola, Vitrina): el precio aparece como una etiqueta amarilla de góndola, tipografía Archivo condensada (Google Fonts, con respaldo `sans-serif-condensed`), tema claro/oscuro.
 
 ## index.html
 
@@ -23,29 +23,32 @@ No hay login ni Firebase: es una pantalla pública. Diseño "premium estilo Appl
   - L (`row[11]`): códigos de barras, lista por comas (varios por artículo; algunos tienen letras, p. ej. `JUET14568`).
 - Cache del catálogo en `localStorage` (`kioscoPrecios.catalogo.v1`) para arranque instantáneo y funcionamiento sin internet. Recarga cada 10 min (`REFRESH_MS`) y al volver a primer plano. El pie muestra la hora de la última actualización.
 
-### Búsqueda y flujo
-- `buscar(q)`: coincidencia por **sufijo** (`endsWith`) sobre todos los códigos de barras. `MIN_DIGITS = 5` (el texto en pantalla dice "últimos 6 números" por pedido del usuario; la lógica sigue aceptando 5 — no se cambió porque no se pidió). `MAX_DIGITS = 14`.
-- 1 coincidencia → la ficha se abre sola tras `AUTO_OPEN_MS` (650 ms) sin teclear. Varias → lista de tarjetas (foto + nombre + precio) para elegir. 0 → estado "No encontramos ese código".
-- Con 5 dígitos hay ~34 sufijos repetidos en el catálogo; con 6, ~25: por eso existe la lista de elección.
-- Acepta teclado físico / lector USB (dígitos, Backspace, Enter, Escape).
+### Lector y búsqueda
+- El lector "tipea" el código en ráfaga y termina con Enter. `recibirTecla()` arma el código por velocidad: más de `GAP_LECTOR_MS` (120 ms) entre teclas empieza otro código; sin Enter, se cierra a los `CIERRE_MS` (160 ms) de silencio. Acepta letras (hay códigos como `JUET14568`). `document.body` mantiene el foco (`enfocar()`) para recibir las teclas.
+- `buscarCodigo()`: coincidencia **exacta** contra un índice (`Map`) de códigos sin ceros iniciales; si no hay, respaldo por sufijo en ambos sentidos con mínimo 8 caracteres (lector que agrega/quita un dígito).
+- 1 resultado → ficha. Varios (hay ~10 códigos completos compartidos por 2 artículos) → lista para tocar. 0 → "No encontramos este código".
+- Escanear con una ficha abierta la reemplaza directo. Vuelta automática al reposo: ficha 20 s, lista 30 s, no encontrado 6 s (`DUR`), con barra que se vacía. Tocar la pantalla también vuelve.
 
 ### UI
-- Hero (`#hero` > `#heroIn`): ilustración SVG de etiqueta con código de barras y los últimos 6 dígitos resaltados + línea de escaneo roja, título "¿Cuánto cuesta?", indicación, display de casillas y estado. Se quitó el subtítulo "Consulta de precios" (el CSS `.eyebrow` quedó sin uso).
-- **Encaje vertical**: los tamaños usan `clamp(..vh..)`; además `ajustarHero()` escala `#heroIn` con `transform: scale()` si no entra en el alto disponible. Esto corrigió un bug real en el que el hero se superponía con el teclado en pantallas bajas (~860 px de alto). Al agregar elementos al hero, mantener esa protección.
-- Ficha (`.sheet`): hoja que sube desde abajo con scrim borroso. **Sin botón de cierre (cruz)**, a pedido del usuario: se cierra con "Nueva consulta", arrastrando hacia abajo (1:1 + proyección de velocidad), tocando el scrim, o sola tras `SHEET_IDLE_MS` (25 s, barra de progreso en el botón).
-- Ficha de producto: **sin código interno ni la palabra "Precio"** (pedido del usuario). La foto ocupa el espacio restante (`.photo` `flex: 1 1 0`, `img` con `position:absolute; object-fit: contain`) para verse **siempre completa, sin scroll y sin deformarse**. No volver a `aspect-ratio`/`display:grid` en `.photo`: la imagen agrandaba el recuadro y quedaba cortada.
-- `cerrarPorToque` ignora clicks dentro de 500 ms de abrir la ficha (el mismo toque que la abre caería sobre el botón/scrim y la cerraría).
-- Inactividad en la pantalla principal: el número tecleado se borra a los 30 s.
+- Todo se mide en `cqw` sobre `.app` (contenedor de proporción vertical, `width: min(100vw, 68dvh)`), así escala igual en cualquier tablet.
+- Reposo: pictograma de código con línea roja, título "Escaneá el código / y mirá el precio" (la última línea es una etiqueta amarilla), barra de estado "Lector listo" + hora de los precios (en rojo si no hay conexión).
+- Ficha: foto arriba (`flex: 1 1 0`, `img` absoluta con `object-fit: contain`: siempre completa y sin deformarse; no volver a `aspect-ratio`), etiqueta amarilla abajo con nombre en mayúsculas y precio enorme. `ajustarPrecio()` achica la fuente si el precio no entra. **Sin código interno ni la palabra "Precio"** (pedido del usuario).
+- Tema claro/oscuro: botón luna/sol **discreto** (solo el ícono, tenue) arriba a la derecha; se guarda en `localStorage` (`kioscoPrecios.tema`) y se aplica antes de pintar. Los colores son tokens en `:root` / `:root[data-theme="dark"]`; la etiqueta queda amarilla en ambos y las fotos sobre blanco. Logos: `.logo-negro` = `../logo.png` (se ve en tema claro) y `.logo-blanco` = `../logoblanco.png` (tema oscuro).
+- Salida oculta para el personal: 7 toques sobre el logo en menos de 4 s llaman a `window.Kiosco.salir()` (puente de la app).
 
 ### Integración con la app
 - Si el user-agent contiene `HomePointKiosco` (lo agrega la app), se oculta el botón de pantalla completa.
-- `chequearPagina()`: cada 5 min hace `HEAD` con `no-store` y compara `ETag`/`Last-Modified`; si cambió y nadie está usando la pantalla (`!sheetAbierta && !entrada`), recarga. Así los cambios publicados llegan solos a las tablets (GitHub Pages cachea 10 min).
+- `chequearPagina()`: cada 5 min hace `HEAD` con `no-store` y compara `ETag`/`Last-Modified`; si cambió y la pantalla está en reposo, recarga. Así los cambios publicados llegan solos a las tablets (GitHub Pages cachea 10 min).
 
 ## android/ (APK)
 
 - Paquete `ar.dev.homepoint.precios`, `minSdk 24`, `targetSdk/compileSdk 34`, AGP 8.5.2, Gradle 8.7, JDK 17. Sin AndroidX.
-- `MainActivity`: WebView a `BuildConfig.KIOSK_URL`; inmersivo, pantalla siempre encendida, `textZoom 100`, Atrás deshabilitado, no navega fuera de `/pantallaPrecios/`. Sin internet: primero intenta la copia en cache (`LOAD_CACHE_ELSE_NETWORK`), si no hay, pantalla "Sin conexión" con reintento cada 15 s; vuelve a modo online cada 60 s si detecta red.
-- Puede elegirse como **app de inicio (HOME)** de la tablet: es el modo kiosco recomendado, porque así arranca al encender y se reabre sola después de una autoactualización (Android no permite relanzarla desde segundo plano).
+- `MainActivity`: WebView a `BuildConfig.KIOSK_URL`; inmersivo, pantalla siempre encendida, `textZoom 100`, Atrás deshabilitado, el WebView pide el foco (al crear, al cargar, en `onResume` y al recuperar foco) para recibir las teclas del lector, no navega fuera de `/pantallaPrecios/`. Sin internet: primero intenta la copia en cache (`LOAD_CACHE_ELSE_NETWORK`), si no hay, pantalla "Sin conexión" con reintento cada 15 s; vuelve a modo online cada 60 s si detecta red.
+- **Modo kiosco** (`Kiosco.java`, lock task):
+  - **Completo (recomendado)**: con la app como *device owner* (`KioscoAdmin`). En una tablet recién reseteada, sin cuentas de Google cargadas: instalar el APK y ejecutar `adb shell dpm set-device-owner ar.dev.homepoint.precios/.KioscoAdmin`. La app queda fija como pantalla de inicio (`addPersistentPreferredActivity`), sin Inicio/Recientes/notificaciones/barra de estado (`LOCK_TASK_FEATURE_NONE`), sin pantalla de bloqueo, pantalla encendida si está enchufada, y las actualizaciones se instalan sin preguntar.
+  - **Sin device owner**: usa la fijación de pantalla de Android (pide confirmar una vez por arranque; si la rechazan no insiste). Conviene elegirla además como app de inicio (HOME) para que arranque al encender.
+  - Salida del personal: 7 toques sobre el logo → `Kiosco.salir()` suelta el bloqueo y abre Ajustes; al volver a la app (Inicio) se bloquea de nuevo. Para quitar el device owner del todo hay que resetear la tablet.
+  - Si Android pide confirmar una actualización o el permiso de instalar, `Kiosco.soltar()` libera el bloqueo antes (`InstallReceiver` pasa la confirmación a `MainActivity.onNewIntent`).
 - `Updater`: cada 6 h (primer chequeo a los 20 s) lee `BuildConfig.VERSION_URL` (`pantallaPrecios/app/version.json`); si `versionCode` remoto > instalado, descarga el APK y lo instala con `PackageInstaller` (`InstallReceiver` abre la confirmación si Android la pide). Primera vez: permiso "instalar apps desconocidas" + confirmación; en Android 12+ las siguientes pueden ser silenciosas (`USER_ACTION_NOT_REQUIRED` + `UPDATE_PACKAGES_WITHOUT_USER_ACTION`).
 - Ícono: vector propio (`res/drawable/ic_glifo.xml`, etiqueta con código de barras), adaptativo en 26+.
 
@@ -57,5 +60,5 @@ No hay login ni Firebase: es una pantalla pública. Diseño "premium estilo Appl
 Solo hace falta un APK nuevo si cambia la app nativa; los cambios de `index.html` llegan solos.
 
 ### Herramientas y firma (fuera del repo)
-- Todo en `C:\Users\alero\android-tools\`: `jdk-17.*`, `gradle-8.7`, `sdk` (platform 34, build-tools 34.0.0, platform-tools). `compilar.ps1` las localiza solo. Para instalar paquetes del SDK, aceptar licencias con `yes | sdkmanager.bat --licenses` desde Bash (el pipe desde PowerShell no funciona).
-- **Firma**: `android-tools\firma\homepoint-precios.jks` + `firma.properties` (contraseñas), leídos por `app/build.gradle` (ruta alternativa con la variable `HOMEPOINT_FIRMA`). **Si se pierde la clave, las tablets no pueden actualizarse** (hay que desinstalar y reinstalar). Nunca moverla al repo; `android/.gitignore` excluye `*.jks`, `firma.properties`, `local.properties` y `build/`.
+- Todo en `C:\Users\alero\android-tools\` (si falta, se reinstala: JDK 17 de Adoptium, Gradle 8.7, cmdline-tools + `platforms;android-34`, `build-tools;34.0.0`, `platform-tools`): `jdk-17.*`, `gradle-8.7`, `sdk` (platform 34, build-tools 34.0.0, platform-tools). `compilar.ps1` las localiza solo. Para instalar paquetes del SDK, aceptar licencias con `yes | sdkmanager.bat --licenses` desde Bash (el pipe desde PowerShell no funciona).
+- **Firma**: `android-tools\firma\homepoint-precios.jks` + `firma.properties` (contraseñas), leídos por `app/build.gradle` (ruta alternativa con la variable `HOMEPOINT_FIRMA`). **Si se pierde la clave, las tablets no pueden actualizarse** (hay que desinstalar y reinstalar). `compilar.ps1` se detiene si no la encuentra. Nunca moverla al repo; `android/.gitignore` excluye `*.jks`, `firma.properties`, `local.properties` y `build/`.

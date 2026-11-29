@@ -56,6 +56,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean falloLaCarga;
     private boolean webMuerto;
     private long ultimoBack;
+    private int toquesBack;
 
     private ActivityResultLauncher<String> pedirCamara;
     private LectorColector lector;
@@ -96,18 +97,21 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (webMuerto || falloLaCarga) { finish(); return; }
+                // Modo kiosco: Atras nunca cierra la app. Tocarlo 7 veces seguidas
+                // (en menos de 4 s) abre los Ajustes de Android para mantenimiento
+                // (WiFi, cambiar la app de inicio, etc.).
+                long ahora = System.currentTimeMillis();
+                if (ahora - ultimoBack > 4000) toquesBack = 0;
+                if (toquesBack == 0) ultimoBack = ahora;
+                if (++toquesBack >= 7) {
+                    toquesBack = 0;
+                    abrirAjustes();
+                    return;
+                }
+                if (webMuerto) return;
+                if (falloLaCarga) { recargar(); return; }
                 // Primero la pagina: si tiene una pantalla abierta, vuelve atras ella.
-                web.evaluateJavascript("window.__volverControl ? window.__volverControl() : false", r -> {
-                    if ("true".equals(r)) return;
-                    long ahora = System.currentTimeMillis();
-                    if (ahora - ultimoBack < 2000) {
-                        finish();
-                    } else {
-                        ultimoBack = ahora;
-                        Toast.makeText(MainActivity.this, R.string.salir, Toast.LENGTH_SHORT).show();
-                    }
-                });
+                web.evaluateJavascript("window.__volverControl ? window.__volverControl() : false", null);
             }
         });
     }
@@ -198,6 +202,16 @@ public class MainActivity extends AppCompatActivity {
         return true;
     }
 
+    private void abrirAjustes() {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No se pudieron abrir los ajustes", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void recargar() {
         falloLaCarga = false;
         int amarillo = ContextCompat.getColor(this, R.color.amarillo);
@@ -260,6 +274,46 @@ public class MainActivity extends AppCompatActivity {
         public boolean tieneLector() {
             return lector.puedeDisparar();
         }
+
+        /** True si en el equipo esta instalada la app de Pedidos (pedidosv2). */
+        @JavascriptInterface
+        public boolean hayPedidos() {
+            return intentPedidos() != null;
+        }
+
+        /** Abre la app de Pedidos. Para volver a Control: boton Inicio o Recientes. */
+        @JavascriptInterface
+        public boolean abrirPedidos() {
+            Intent i = intentPedidos();
+            if (i == null) return false;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(i);
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "No se pudo abrir Pedidos", Toast.LENGTH_SHORT).show();
+                }
+            });
+            return true;
+        }
+    }
+
+    /** Apps de pedidosv2, en orden de preferencia (colector y tablet T51). */
+    private static final String[] APPS_PEDIDOS = {
+            "ar.com.homepoint.pedidos",
+            "ar.com.homepoint.pedidos.t51",
+    };
+
+    private Intent intentPedidos() {
+        PackageManager pm = getPackageManager();
+        for (String paquete : APPS_PEDIDOS) {
+            Intent i = pm.getLaunchIntentForPackage(paquete);
+            if (i != null) {
+                // Tarea propia: queda en Recientes junto a Control y se alterna con un toque.
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                return i;
+            }
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- barras del sistema
