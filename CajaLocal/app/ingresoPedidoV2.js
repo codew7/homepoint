@@ -599,9 +599,71 @@ document.addEventListener('DOMContentLoaded', function() {
     return !!(it && (it.tipoLinea || 'VENTA') === 'VENTA' && it.oferta > 0 && it.valorU === it.oferta);
   }
 
+  // La oferta vale SOLO pagando todo en Efectivo. Mientras no se eligió el medio
+  // se muestra en oferta (con el aviso "solo efectivo"); Parcial y el resto de
+  // los medios van a precio de lista.
+  function ofertaPermitida() {
+    const medio = form && form.medioPago ? form.medioPago.value : '';
+    return medio === 'Efectivo' || medio === '';
+  }
+
+  // La línea tiene una oferta que hoy no se aplica por el medio de pago: está a
+  // precio de lista y no se cambió a mano.
+  function esLineaOfertaSuspendida(it) {
+    return !!(it && (it.tipoLinea || 'VENTA') === 'VENTA' && it.oferta > 0 &&
+      it.valorUSinOferta > 0 && it.valorU === it.valorUSinOferta && it.valorU !== it.oferta);
+  }
+
+  // Distintivo de la línea: OFERTA (aplicada), "OFERTA · solo efectivo" atenuado
+  // (suspendida por el medio) u oculto (precio cambiado a mano).
+  function pintarBadgeOferta(b, item) {
+    if (!b) return;
+    const aplicada = esLineaOferta(item);
+    const suspendida = esLineaOfertaSuspendida(item);
+    b.hidden = !aplicada && !suspendida;
+    b.classList.toggle('suspendida', suspendida);
+    const sinMedio = !(form && form.medioPago && form.medioPago.value);
+    b.textContent = (suspendida || (aplicada && sinMedio)) ? 'OFERTA · solo efectivo' : 'OFERTA';
+    const fmt = n => '$' + Number(n || 0).toLocaleString('es-AR');
+    b.title = item.valorUSinOferta
+      ? `Oferta ${fmt(item.oferta)} solo en Efectivo · precio de lista ${fmt(item.valorUSinOferta)}. No acumula con descuentos.`
+      : 'Oferta solo en Efectivo. No acumula con descuentos.';
+  }
+
   function refrescarBadgeOferta(row, item) {
-    const b = row && row.querySelector('.linea-badge-oferta');
-    if (b) b.hidden = !esLineaOferta(item);
+    pintarBadgeOferta(row && row.querySelector('.linea-badge-oferta'), item);
+  }
+
+  // Repone el precio de las líneas en oferta según el medio de pago: oferta en
+  // Efectivo (o sin medio), lista con cualquier otro. Un precio cambiado a mano
+  // no se toca. Devuelve true si cambió alguna línea.
+  function aplicarOfertasSegunMedio(opciones) {
+    const soloDistintivos = !!(opciones && opciones.soloDistintivos);
+    const permitida = ofertaPermitida();
+    let cambio = false;
+    items.forEach((it, idx) => {
+      if ((it.tipoLinea || 'VENTA') !== 'VENTA' || !(it.oferta > 0)) return;
+      const row = itemsBody.querySelector(`tr[data-idx="${idx}"]`);
+      if (soloDistintivos || !(it.valorUSinOferta > 0) ||
+          (it.valorU !== it.oferta && it.valorU !== it.valorUSinOferta)) {
+        refrescarBadgeOferta(row, it);
+        return;
+      }
+      const nuevo = permitida ? it.oferta : it.valorUSinOferta;
+      if (it.valorU !== nuevo) {
+        it.valorU = nuevo;
+        it.valorG = (it.valorU - (it.valorC || 0)) * (it.cantidad || 1);
+        cambio = true;
+        if (row) {
+          const inp = row.querySelector('.valorU');
+          if (inp) inp.value = String(nuevo);
+          const tot = row.querySelector('.valorTotal');
+          if (tot) tot.textContent = textoTotalLinea(it);
+        }
+      }
+      refrescarBadgeOferta(row, it);
+    });
+    return cambio;
   }
 
   function cargarCatalogo() {
@@ -902,9 +964,11 @@ function getTipoCliente() {
     // aplica a "admin", que se cobra a costo. `oferta` guarda el precio de oferta y
     // `valorUSinOferta` el que hubiera correspondido, para mostrarlo y auditarlo.
     const precioOferta = currentTipo !== 'admin' ? ofertaDeArticulo(art) : null;
+    // Sólo se cobra en oferta pagando en Efectivo (ver ofertaPermitida); con otro
+    // medio queda a precio de lista, pero la línea recuerda su oferta.
     if (precioOferta) {
       item.valorUSinOferta = item.valorU;
-      item.valorU = precioOferta;
+      if (ofertaPermitida()) item.valorU = precioOferta;
       item.oferta = precioOferta;
     } else {
       delete item.oferta;
@@ -972,7 +1036,7 @@ function getTipoCliente() {
     // Distintivo OFERTA: se crea si la línea tiene precio de oferta y se oculta si el
     // precio se cambia a mano (ver refrescarBadgeOferta).
     const badgeOferta = (tipo === 'VENTA' && item.oferta > 0)
-      ? `<span class="linea-badge linea-badge-oferta"${esLineaOferta(item) ? '' : ' hidden'}${item.valorUSinOferta ? ` title="Precio sin oferta: $${Number(item.valorUSinOferta).toLocaleString('es-AR')}"` : ''}>OFERTA</span>`
+      ? '<span class="linea-badge linea-badge-oferta" hidden>OFERTA</span>'
       : '';
 
     // El importe de una devolución es el que el cliente pagó en su momento: se muestra de
@@ -994,6 +1058,7 @@ function getTipoCliente() {
       <td><button type="button" class="remove-btn" data-idx="${idx}" style="background:#d32f2f;color:#fff;border:none;border-radius:4px;width:32px;height:32px;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;" title="Eliminar"><span style="font-weight:bold;font-size:20px;line-height:1;">&times;</span></button></td>
     `;
 
+    refrescarBadgeOferta(row, item);
     return row;
   }
 
@@ -1361,6 +1426,25 @@ function getTipoCliente() {
     });
   }
 
+  // Leyenda bajo Descuento cuando el pedido tiene artículos en oferta: avisa que
+  // no llevan descuento y, si el monto fijo se pasaba, que se ajustó.
+  function actualizarNotaDescuento(hayOfertas, descuento, ajustado) {
+    const nota = document.getElementById('descuentoNota');
+    if (!nota) return;
+    if (!hayOfertas || (!descuento && !ajustado && !leerPorcentaje(descuentoPorcentajeInput))) {
+      nota.hidden = true;
+      nota.textContent = '';
+      return;
+    }
+    nota.hidden = false;
+    nota.classList.toggle('ajustado', ajustado);
+    nota.textContent = ajustado
+      ? (descuento > 0
+          ? `Los artículos en oferta no llevan descuento: se ajustó a $ ${descuento.toLocaleString('es-AR')}.`
+          : 'Los artículos en oferta no llevan descuento: no queda nada para descontar.')
+      : 'El descuento no se aplica a los artículos en oferta.';
+  }
+
   // Formateo numérico para todos los campos relacionados a valores
   function calcularTotalFinal() {
     let subtotal = items.reduce((acc, it) => acc + totalLinea(it), 0);
@@ -1368,6 +1452,11 @@ function getTipoCliente() {
     // calcularlos sobre un subtotal ya neteado por devoluciones (que puede ser cero o
     // negativo) daría importes sin sentido o invertidos.
     const baseVenta = items.reduce((acc, it) => acc + (signoLinea(it) > 0 ? totalLinea(it) : 0), 0);
+    // Ofertas y descuentos no se acumulan: el descuento se calcula sólo sobre las
+    // líneas que se cobran a precio normal. Una oferta suspendida por el medio de
+    // pago ya está a precio de lista y sí entra.
+    const baseDescuento = items.reduce((acc, it) => acc + (signoLinea(it) > 0 && !esLineaOferta(it) ? totalLinea(it) : 0), 0);
+    const hayOfertas = items.some(esLineaOferta);
     let recargo = parseInt((recargoInput.value || '0').replace(/\D/g, '')) || 0;
     let descuento = parseInt((descuentoInput.value || '0').replace(/\D/g, '')) || 0;
     let envio = parseInt((envioInput.value || '0').replace(/\D/g, '')) || 0;
@@ -1391,7 +1480,7 @@ function getTipoCliente() {
       let porcentaje = descuentoPorcentajeInput.value.replace(/[^\d.]/g, '');
       porcentaje = parseFloat(porcentaje);
       if (!isNaN(porcentaje) && porcentaje > 0) {
-        descuento = Math.round(baseVenta * (porcentaje / 100));
+        descuento = Math.round(baseDescuento * (porcentaje / 100));
         // Actualizar el campo descuento visualmente aunque esté vacío inicialmente
         if (descuentoInput) {
           descuentoInput.value = descuento.toLocaleString('es-AR', {maximumFractionDigits:0});
@@ -1402,6 +1491,13 @@ function getTipoCliente() {
         }
       }
     }
+    // Descuento en monto fijo: tope en lo que suman las líneas sin oferta.
+    let descuentoAjustado = false;
+    if (hayOfertas && descuento > Math.max(0, baseDescuento)) {
+      descuento = Math.max(0, baseDescuento);
+      descuentoAjustado = true;
+    }
+    actualizarNotaDescuento(hayOfertas, descuento, descuentoAjustado);
     // Parcial con Crédito: el recargo es el 6% de la parte en crédito, no de
     // toda la venta. Si deja de haber Crédito, ese recargo automático se quita.
     const recargoCredito = recargoCreditoParcial(subtotal + envio - descuento);
@@ -3323,6 +3419,9 @@ function getTipoCliente() {
       renderItems();
       // Rellenar pagos
       form.medioPago.value = pedido.pagos?.medioPago || '';
+      // Con el medio ya puesto: distintivos de oferta al día. Los precios
+      // guardados no se tocan; recién siguen la regla si se cambia el medio.
+      aplicarOfertasSegunMedio({ soloDistintivos: true });
       form.recargo.value = pedido.pagos?.recargo ? Number(String(pedido.pagos.recargo).replace(/\D/g, '')).toLocaleString('es-AR').replace(/,/g, '.') : '';
       form.descuento.value = pedido.pagos?.descuento ? Number(String(pedido.pagos.descuento).replace(/\D/g, '')).toLocaleString('es-AR').replace(/,/g, '.') : '';
       form.envio.value = pedido.pagos?.envio ? Number(String(pedido.pagos.envio).replace(/\D/g, '')).toLocaleString('es-AR').replace(/,/g, '.') : '';
@@ -3724,6 +3823,8 @@ function getTipoCliente() {
       recargoPorcentajeInput.value = '';
       recargoInput.value = '';
     }
+    // Ofertas: precio de oferta sólo en Efectivo; con otro medio, el de lista.
+    aplicarOfertasSegunMedio();
     calcularTotalFinal();
   });
 
