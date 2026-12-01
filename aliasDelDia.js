@@ -9,6 +9,7 @@
    aliasDelDia: {
      cortes: { bajo: 20000, alto: 100000 },
      rangos: { bajo, medio, alto, envios },   // textos en mayúsculas
+     referencias: { bajo, ... },               // datos de la cuenta (opcional)
      fecha:  "AAAA-MM-DD",                     // día en que se confirmó
      por:    email, ts: número
    }
@@ -22,10 +23,15 @@
  las pantallas que lo leen. Si un día nadie confirma, siguen los últimos
  alias elegidos: confirmadoHoy() avisa para mostrar la advertencia.
 
+ "referencias" es texto libre que pegó el usuario (titular, CUIT, CBU…). Es
+ una copia de aliasReferencias/<clave>, la biblioteca por alias que mantiene
+ alias.html; acá viene sólo lo de los alias del día.
+
  Uso:
    AliasDelDia.escuchar(db, () => { ... });   // se llama en cada cambio
-   AliasDelDia.paraMonto(15000)  -> { alias, rango, etiqueta } o null
+   AliasDelDia.paraMonto(15000)  -> { alias, rango, etiqueta, referencia } o null
    AliasDelDia.envios()          -> alias de envíos o ''
+   AliasDelDia.referencia('envios') -> datos de la cuenta de ese rango o ''
    AliasDelDia.confirmadoHoy()   -> true / false
 */
 (function () {
@@ -86,6 +92,7 @@
 
     const cortes = () => normalizarCortes(datos && datos.cortes);
     const rango = nombre => String(((datos && datos.rangos) || {})[nombre] || '').trim().toUpperCase();
+    const referencia = nombre => String(((datos && datos.referencias) || {})[nombre] || '').trim();
 
     function avisar() {
       oyentes.forEach(fn => { try { fn(datos); } catch (e) { console.error(e); } });
@@ -129,9 +136,10 @@
         const nombre = rangoDeMonto(n, c);
         const alias = rango(nombre);
         if (!alias) return null;
-        return { alias, rango: nombre, etiqueta: etiquetas(c)[nombre] };
+        return { alias, rango: nombre, etiqueta: etiquetas(c)[nombre], referencia: referencia(nombre) };
       },
       envios: () => rango('envios'),
+      referencia,
       confirmadoHoy: () => !!(datos && datos.fecha === fechaHoy())
     };
   }
