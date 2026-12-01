@@ -33,6 +33,12 @@
     Cada confirmación queda también en aliasDelDiaHistorial/<fecha>, que usa
     la hoja de Totales para saber qué alias tenía cada sección ese día.
 
+    Datos de la cuenta: debajo de cada alias se pegan sus datos (titular,
+    CUIT, CBU… texto libre). Se guardan por alias en aliasReferencias/<clave>
+    = { alias, texto, por, ts }, así al volver a elegir ese alias se cargan
+    solos. Al confirmar, una copia va a aliasDelDia/referencias/<rango> para
+    que la lean las otras pantallas (AliasDelDia.paraMonto().referencia).
+
     Cada sucursal es un proyecto de Firebase con sus propios usuarios: la app
     abre los dos (como Traspasos/index.html) y pide ingresar en cada uno la
     primera vez; después el teléfono recuerda las dos sesiones.
@@ -204,7 +210,8 @@
       transition: transform 0.15s ease, background 0.2s ease;
     }
     .icon-btn:active { transform: scale(0.94); }
-    .icon-btn:focus-visible, .card:focus-visible, .btn:focus-visible, .op:focus-visible,
+    .card:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+    .icon-btn:focus-visible, .btn:focus-visible, .op:focus-visible,
     .sucursal-btn:focus-visible, .pestana:focus-visible, .seg button:focus-visible {
       outline: 2px solid var(--primary);
       outline-offset: 2px;
@@ -320,6 +327,17 @@
     [data-rango="alto"] { --tono: var(--tono-alto); }
     [data-rango="envios"] { --tono: var(--tono-envios); }
     [data-rango="otros"] { --tono: var(--tono-otros); }
+    /* Cada sección es un grupo: arriba el alias, abajo los datos de su cuenta */
+    .card-grupo {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      transition: transform 0.15s ease, border-color 0.2s ease;
+    }
+    .card-grupo:has(.card:active) { transform: scale(0.985); }
+    .card-grupo.cambiada { border-color: color-mix(in srgb, var(--primary) 55%, var(--line)); }
     .card {
       width: 100%;
       display: flex;
@@ -328,13 +346,8 @@
       padding: 16px;
       min-height: 84px;
       text-align: left;
-      background: var(--surface);
-      border: 1px solid var(--line);
       border-radius: var(--radius);
-      box-shadow: var(--shadow);
-      transition: transform 0.15s ease, border-color 0.2s ease;
     }
-    .card:active { transform: scale(0.985); }
     .icono {
       width: 46px;
       height: 46px;
@@ -372,9 +385,176 @@
       color: var(--primary);
       margin-top: 2px;
     }
-    .card.cambiada { border-color: color-mix(in srgb, var(--primary) 55%, var(--line)); }
-    .card.cambiada .card-cambio { display: block; }
+    .card-grupo.cambiada .card-cambio { display: block; }
     .card-flecha { color: var(--text-3); font-size: 1rem; }
+
+    /* Franja de datos de la cuenta (debajo del alias) */
+    .ref {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 46px 1fr auto;
+      align-items: center;
+      column-gap: 14px;
+      padding: 12px 16px 14px;
+      text-align: left;
+      border-top: 1px dashed var(--line);
+      background: color-mix(in srgb, var(--tono) 4%, transparent);
+      transition: background 0.2s ease;
+    }
+    .ref:active { background: color-mix(in srgb, var(--tono) 9%, transparent); }
+    .ref:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 0 0 var(--radius) var(--radius); }
+    .ref-icono {
+      justify-self: center;
+      width: 28px; height: 28px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.9rem;
+      color: var(--tono);
+      background: color-mix(in srgb, var(--tono) 12%, transparent);
+    }
+    .ref-cuerpo { min-width: 0; }
+    .ref-titulo {
+      display: block;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      margin-bottom: 2px;
+    }
+    .ref-texto {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      white-space: pre-line;
+      font-size: 0.8rem;
+      line-height: 1.45;
+      color: var(--text-2);
+      font-variant-numeric: tabular-nums;
+      word-break: break-word;
+    }
+    .ref-accion { font-size: 0.78rem; font-weight: 700; color: var(--primary); }
+    .ref.vacia { background: none; }
+    .ref.vacia .ref-titulo { display: none; }
+    .ref.vacia .ref-texto { color: var(--tono); font-weight: 600; font-size: 0.85rem; }
+    .ref.vacia .ref-icono { background: none; border: 1.5px dashed color-mix(in srgb, var(--tono) 45%, transparent); }
+    .ref.vacia .ref-accion { display: none; }
+    .ref.llego { animation: llego 1.4s ease-out; }
+    @keyframes llego {
+      0% { background: color-mix(in srgb, var(--tono) 22%, transparent); }
+      100% { background: color-mix(in srgb, var(--tono) 4%, transparent); }
+    }
+
+    /* Hoja de datos de la cuenta */
+    .ref-cab-alias {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 4px 10px 4px 6px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--tono) 12%, transparent);
+      color: var(--tono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      margin-top: 4px;
+    }
+    .ref-cab-alias span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ref-herr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .ref-herr label { margin: 0; }
+    .ref-herr-btns { display: flex; gap: 6px; }
+    .pildora {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-2);
+      transition: transform 0.15s ease, background 0.2s ease;
+    }
+    .pildora:active { transform: scale(0.95); }
+    .pildora:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .pildora:disabled { opacity: 0.45; cursor: default; }
+    .area-envoltura { position: relative; }
+    .area {
+      width: 100%;
+      min-height: 172px;
+      max-height: 42dvh;
+      resize: vertical;
+      display: block;
+      padding: 14px 14px 26px;
+      border-radius: 14px;
+      border: 1.5px solid var(--line);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+      font-size: 0.95rem;
+      line-height: 1.55;
+      outline: none;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+    .area:focus { border-color: var(--primary); background: var(--surface); }
+    .area::placeholder { color: var(--text-3); font-family: var(--font); }
+    .area-cuenta {
+      position: absolute;
+      right: 12px; bottom: 8px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text-3);
+      pointer-events: none;
+    }
+    .area-cuenta.limite { color: var(--danger); }
+    .detectado { display: flex; flex-wrap: wrap; gap: 6px; min-height: 0; margin: 10px 0 4px; }
+    .detectado:empty { display: none; }
+    .dato {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      font-size: 0.76rem;
+      color: var(--text-2);
+      animation: aparecer 0.25s ease-out both;
+    }
+    .dato b { color: var(--text-3); font-weight: 700; font-size: 0.66rem; letter-spacing: 0.06em; text-transform: uppercase; }
+    .dato span { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @keyframes aparecer { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+    .ref-nota {
+      display: flex;
+      gap: 8px;
+      font-size: 0.78rem;
+      line-height: 1.5;
+      color: var(--text-3);
+      margin: 12px 0 16px;
+    }
+    .ref-nota i { color: var(--primary); margin-top: 1px; }
+
+    .op-ref {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+    .op.elegida .op-ref { color: inherit; opacity: 0.8; }
 
     .nota {
       font-size: 0.78rem;
@@ -653,6 +833,8 @@
     }
     .op:active { background: var(--surface-2); }
     .op-texto { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .op-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .op-col .op-texto { flex: none; }
     .op-sub { display: block; font-size: 0.76rem; font-weight: 500; color: var(--text-3); margin-top: 1px; }
     .op-check { color: var(--primary); font-size: 1.2rem; opacity: 0; }
     .op.elegida { background: var(--primary-soft); color: var(--primary); }
@@ -845,37 +1027,17 @@
 
             <div class="cards" aria-label="Alias por sección">
               <div class="seccion">Por monto de la venta</div>
-              <button class="card" type="button" data-rango="bajo">
-                <span class="icono"><i class="bi bi-cash"></i></span>
-                <span class="card-cuerpo">
-                  <span class="card-rango"></span>
-                  <span class="card-alias"></span>
-                  <span class="card-cambio">Sin guardar</span>
-                </span>
-                <i class="bi bi-chevron-right card-flecha"></i>
-              </button>
-              <button class="card" type="button" data-rango="medio">
-                <span class="icono"><i class="bi bi-cash-stack"></i></span>
-                <span class="card-cuerpo">
-                  <span class="card-rango"></span>
-                  <span class="card-alias"></span>
-                  <span class="card-cambio">Sin guardar</span>
-                </span>
-                <i class="bi bi-chevron-right card-flecha"></i>
-              </button>
-              <button class="card" type="button" data-rango="alto">
-                <span class="icono"><i class="bi bi-gem"></i></span>
-                <span class="card-cuerpo">
-                  <span class="card-rango"></span>
-                  <span class="card-alias"></span>
-                  <span class="card-cambio">Sin guardar</span>
-                </span>
-                <i class="bi bi-chevron-right card-flecha"></i>
-              </button>
+              <div class="card-grupo" data-rango="bajo" data-icono="bi-cash"></div>
+              <div class="card-grupo" data-rango="medio" data-icono="bi-cash-stack"></div>
+              <div class="card-grupo" data-rango="alto" data-icono="bi-gem"></div>
 
               <div class="seccion" data-solo-envios>Gestión de envíos</div>
-              <button class="card" type="button" data-rango="envios" data-solo-envios>
-                <span class="icono"><i class="bi bi-truck"></i></span>
+              <div class="card-grupo" data-rango="envios" data-icono="bi-truck" data-solo-envios></div>
+            </div>
+            <!-- Cada grupo se arma en armarTarjetas(): botón del alias + franja de datos de la cuenta -->
+            <template id="tplGrupo">
+              <button class="card" type="button">
+                <span class="icono"><i class="bi"></i></span>
                 <span class="card-cuerpo">
                   <span class="card-rango"></span>
                   <span class="card-alias"></span>
@@ -883,7 +1045,15 @@
                 </span>
                 <i class="bi bi-chevron-right card-flecha"></i>
               </button>
-            </div>
+              <button class="ref vacia" type="button" hidden>
+                <span class="ref-icono"><i class="bi bi-plus-lg"></i></span>
+                <span class="ref-cuerpo">
+                  <span class="ref-titulo">Datos de la cuenta</span>
+                  <span class="ref-texto"></span>
+                </span>
+                <span class="ref-accion">Editar</span>
+              </button>
+            </template>
 
             <p class="nota">Lo que confirmes acá aparece solo al mandar el alias por WhatsApp desde el historial de la caja<span data-solo-envios> y en Gestión de envíos</span>. Si un día no se confirma, se siguen usando los últimos.</p>
             <div class="pista-desliza" aria-hidden="true"><i class="bi bi-arrow-left"></i> Deslizá para ver los totales</div>
@@ -992,6 +1162,39 @@
       <input class="campo" type="text" id="buscar" placeholder="Buscar o escribir un alias nuevo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60" enterkeyhint="done">
     </div>
     <ul class="lista" id="lista"></ul>
+  </div>
+
+  <!-- Hoja: datos de referencia de la cuenta de un alias -->
+  <div class="hoja" id="hojaRef" role="dialog" aria-modal="true" aria-labelledby="hojaRefTitulo">
+    <div class="hoja-asa"></div>
+    <div class="hoja-cab">
+      <div style="min-width:0">
+        <div class="hoja-titulo" id="hojaRefTitulo">Datos de la cuenta</div>
+        <div class="ref-cab-alias" id="hojaRefAlias"><i class="bi bi-at"></i><span></span></div>
+      </div>
+      <button class="icon-btn" type="button" data-cerrar aria-label="Cerrar"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="hoja-cuerpo">
+      <div class="ref-herr">
+        <label for="refTexto" class="hoja-sub" id="refEstado">Pegá los datos tal como te los pasaron</label>
+        <div class="ref-herr-btns">
+          <button class="pildora" type="button" id="btnRefPegar" hidden><i class="bi bi-clipboard"></i> Pegar</button>
+          <button class="pildora" type="button" id="btnRefCopiar"><i class="bi bi-copy"></i> Copiar</button>
+        </div>
+      </div>
+      <div class="area-envoltura">
+        <textarea class="area" id="refTexto" maxlength="1000" spellcheck="false" autocomplete="off"
+          placeholder="Titular, CUIT, banco, CBU o CVU, tipo de cuenta…"></textarea>
+        <span class="area-cuenta num" id="refCuenta"></span>
+      </div>
+      <div class="detectado" id="refDetectado" aria-live="polite"></div>
+      <p class="ref-nota"><i class="bi bi-arrow-repeat"></i><span>Quedan guardados con el alias: cada vez que lo vuelvas a elegir, en cualquier rango, se cargan solos.</span></p>
+      <div class="error-campo" id="errorRef" role="alert"></div>
+      <div class="hoja-acciones">
+        <button class="btn btn-secundario" type="button" data-cerrar>Cancelar</button>
+        <button class="btn btn-primario" type="button" id="btnGuardarRef">Guardar datos</button>
+      </div>
+    </div>
   </div>
 
   <!-- Hoja: cortes de monto -->
@@ -1111,7 +1314,8 @@
     let refs = [];             // listeners para soltar al cambiar
     let listaAlias = [];
     let usoAlias = {};
-    let historial = {};        // aliasDelDiaHistorial: fecha -> { rangos, cortes }
+    let biblioteca = {};       // aliasReferencias: ALIAS -> { alias, texto, por, ts }
+    let historial = {};       // aliasDelDiaHistorial: fecha -> { rangos, cortes }
     let pedidos = {};          // pedidos de ayer y hoy
     let pedidosListos = false;
     let borrador = null;
@@ -1121,6 +1325,31 @@
     let generacion = 0;        // descarta respuestas de una sucursal anterior
 
     const rangosDe = s => RANGOS.filter(r => r !== 'envios' || s.envios);
+
+    // ================= Datos de la cuenta =================
+    const MAX_REF = 1000;
+    const referenciaDe = alias => { const v = biblioteca[limpiar(alias)]; return v ? String(v.texto).trim() : ''; };
+    // Lo pegado suele traer espacios de más y renglones vacíos: se ordena sin tocar el contenido
+    const normalizarRef = t => String(t || '').replace(/\r\n?/g, '\n').split('\n')
+      .map(l => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_REF);
+    const resumenRef = t => normalizarRef(t).split('\n').filter(Boolean).join('\n');
+
+    // Reconoce los datos más comunes para mostrarlos como confirmación al pegar.
+    // Sólo es una ayuda visual: lo que se guarda es el texto tal cual.
+    function detectarRef(texto) {
+      const t = String(texto || '');
+      const corrido = t.replace(/(\d)[ .\-](?=\d)/g, '$1');
+      const out = [];
+      const titular = t.match(/^\s*(?:titular|nombre|raz[oó]n social|beneficiario)\s*[:\-–]\s*(.+)$/im);
+      if (titular) out.push({ etq: 'Titular', valor: titular[1].trim() });
+      const cuit = t.match(/(?<!\d)(\d{2})[\s-]?(\d{8})[\s-]?(\d)(?!\d)/);
+      if (cuit) out.push({ etq: /cuil/i.test(t) ? 'CUIL' : 'CUIT', valor: cuit[1] + '-' + cuit[2] + '-' + cuit[3] });
+      const cbu = corrido.match(/(?<!\d)\d{22}(?!\d)/);
+      if (cbu) out.push({ etq: cbu[0].startsWith('000') ? 'CVU' : 'CBU', valor: '···· ' + cbu[0].slice(-4) });
+      const banco = t.match(/^\s*(?:banco|entidad|billetera)\s*[:\-–]\s*(.+)$/im);
+      if (banco) out.push({ etq: 'Entidad', valor: banco[1].trim() });
+      return out;
+    }
 
     function escucharRef(ref, evento, fn, err) {
       const cb = ref.on(evento, fn, err || (e => console.warn('Firebase:', e && e.code)));
@@ -1135,7 +1364,7 @@
       refs = [];
       if (A) A.dejar();
       A = null;
-      listaAlias = []; usoAlias = {}; historial = {}; pedidos = {};
+      listaAlias = []; usoAlias = {}; biblioteca = {}; historial = {}; pedidos = {};
       pedidosListos = false;
       borrador = null;
     }
@@ -1221,6 +1450,17 @@
         });
         if (rangoAbierto) renderLista();
       }, () => {});
+      // Biblioteca de datos de cuenta, uno por alias (no por día): al volver a
+      // elegir un alias, sus datos aparecen solos.
+      escucharRef(con.db.ref('aliasReferencias'), 'value', snap => {
+        if (gen !== generacion) return;
+        biblioteca = {};
+        Object.values(snap.val() || {}).forEach(v => {
+          if (v && v.alias && typeof v.texto === 'string' && v.texto.trim()) biblioteca[limpiar(v.alias)] = v;
+        });
+        renderTarjetas();
+        if (rangoAbierto) renderLista();
+      }, e => console.warn('No se pudieron leer los datos de cuenta (¿reglas sin publicar?):', e && e.code));
       // Los últimos días confirmados: alcanza para saber qué alias tenía
       // cada sección ayer (si ayer no se confirmó, valía el anterior).
       escucharRef(con.db.ref('aliasDelDiaHistorial').orderByKey().limitToLast(10), 'value', snap => {
@@ -1296,15 +1536,28 @@
       if (!borrador) return;
       const g = guardado();
       const et = AliasDelDia.etiquetas(borrador.cortes);
-      document.querySelectorAll('.card').forEach(card => {
-        const r = card.dataset.rango;
+      document.querySelectorAll('.card-grupo').forEach(grupo => {
+        const r = grupo.dataset.rango;
+        const card = grupo.querySelector('.card');
         const alias = limpiar(borrador.rangos[r]);
         card.querySelector('.card-rango').textContent = et[r];
         const a = card.querySelector('.card-alias');
         a.textContent = alias || 'Elegir alias';
         a.classList.toggle('vacio', !alias);
-        card.classList.toggle('cambiada', alias !== limpiar(g.rangos[r]));
+        grupo.classList.toggle('cambiada', alias !== limpiar(g.rangos[r]));
         card.setAttribute('aria-label', et[r] + ': ' + (alias || 'sin alias') + '. Cambiar');
+
+        // Datos de la cuenta: salen de la biblioteca, según el alias elegido
+        const ref = grupo.querySelector('.ref');
+        ref.hidden = !alias;
+        if (!alias) return;
+        const texto = referenciaDe(alias);
+        ref.classList.toggle('vacia', !texto);
+        ref.querySelector('.ref-icono i').className = 'bi ' + (texto ? 'bi-person-vcard' : 'bi-plus-lg');
+        ref.querySelector('.ref-texto').textContent = texto ? resumenRef(texto) : 'Agregar datos de la cuenta';
+        ref.setAttribute('aria-label', texto
+          ? 'Datos de la cuenta de ' + alias + ': ' + resumenRef(texto) + '. Editar'
+          : 'Agregar datos de la cuenta de ' + alias);
       });
     }
 
@@ -1511,6 +1764,7 @@
       $('velo').classList.remove('abierto');
       hojaActual = null;
       rangoAbierto = null;
+      refAbierta = null;
       if (focoPrevio && focoPrevio.focus) focoPrevio.focus();
     }
     $('velo').addEventListener('click', cerrarHoja);
@@ -1612,7 +1866,11 @@
         agregar('op-nuevo', '<i class="bi bi-plus-circle-fill"></i><span class="op-texto"></span>', 'Usar «' + texto + '» (nuevo)', () => elegir(texto));
       }
       filtrados.forEach(a => {
-        agregar(a === actual ? 'elegida' : '', '<span class="op-texto"></span><i class="bi bi-check-lg op-check"></i>', a, () => elegir(a));
+        const conRef = !!referenciaDe(a);
+        agregar(a === actual ? 'elegida' : '',
+          '<span class="op-col"><span class="op-texto"></span>' +
+          (conRef ? '<span class="op-ref"><i class="bi bi-person-vcard"></i> Con datos de la cuenta</span>' : '') +
+          '</span><i class="bi bi-check-lg op-check"></i>', a, () => elegir(a));
       });
       if (!filtrados.length && !texto) {
         const li = document.createElement('li');
@@ -1639,15 +1897,34 @@
 
     function elegir(alias) {
       if (!rangoAbierto) return;
-      borrador.rangos[rangoAbierto] = limpiar(alias);
+      const r = rangoAbierto;
+      const antes = limpiar(borrador.rangos[r]);
+      alias = limpiar(alias);
+      borrador.rangos[r] = alias;
       cerrarHoja();
       render();
+      // Si el alias ya tenía datos de cuenta, se avisa que vinieron con él
+      if (alias !== antes && referenciaDe(alias)) {
+        const ref = document.querySelector('.card-grupo[data-rango="' + r + '"] .ref');
+        ref.classList.remove('llego');
+        void ref.offsetWidth;
+        ref.classList.add('llego');
+        avisar('Datos de la cuenta cargados');
+      }
     }
 
-    document.querySelectorAll('.card').forEach(card => {
-      card.addEventListener('click', () => {
+    // Arma cada sección desde la plantilla (alias arriba, datos de cuenta abajo)
+    document.querySelectorAll('.card-grupo').forEach(grupo => {
+      const r = grupo.dataset.rango;
+      grupo.appendChild($('tplGrupo').content.cloneNode(true));
+      grupo.querySelector('.icono i').classList.add(grupo.dataset.icono);
+      grupo.querySelector('.card').addEventListener('click', () => {
         if (arrastroReciente) return;
-        abrirElegir(card.dataset.rango);
+        abrirElegir(r);
+      });
+      grupo.querySelector('.ref').addEventListener('click', () => {
+        if (arrastroReciente) return;
+        abrirRef(r);
       });
     });
     $('buscar').addEventListener('input', renderLista);
@@ -1656,6 +1933,127 @@
       e.preventDefault();
       const t = limpiar($('buscar').value);
       if (t) elegir(t);
+    });
+
+    // ================= Hoja de datos de la cuenta =================
+    let refAbierta = null;     // { rango, alias, original }
+
+    function fechaHora(ts) {
+      const d = new Date(ts);
+      return d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) + ' ' +
+        d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function renderRef() {
+      if (!refAbierta) return;
+      const area = $('refTexto');
+      const largo = area.value.length;
+      const cuenta = $('refCuenta');
+      cuenta.textContent = largo ? largo + ' / ' + MAX_REF : '';
+      cuenta.classList.toggle('limite', largo >= MAX_REF * 0.95);
+      $('refDetectado').innerHTML = detectarRef(area.value).map((d, i) =>
+        '<span class="dato" style="animation-delay:' + (i * 40) + 'ms"><b>' + esc(d.etq) + '</b><span>' + esc(d.valor) + '</span></span>').join('');
+      const cambio = normalizarRef(area.value) !== refAbierta.original;
+      const btn = $('btnGuardarRef');
+      btn.disabled = !cambio;
+      btn.innerHTML = !normalizarRef(area.value) && refAbierta.original
+        ? '<i class="bi bi-trash3"></i> Quitar datos'
+        : 'Guardar datos';
+      $('btnRefCopiar').disabled = !area.value.trim();
+    }
+
+    function abrirRef(rango) {
+      if (!borrador) return;
+      const alias = limpiar(borrador.rangos[rango]);
+      if (!alias) return;
+      const original = referenciaDe(alias);
+      const v = biblioteca[alias];
+      refAbierta = { rango, alias, original };
+      $('hojaRef').dataset.rango = rango;
+      $('hojaRefAlias').querySelector('span').textContent = alias;
+      $('refEstado').textContent = v && v.ts
+        ? 'Guardados el ' + fechaHora(v.ts)
+        : 'Pegá los datos tal como te los pasaron';
+      $('refTexto').value = original;
+      $('errorRef').textContent = '';
+      $('btnRefPegar').hidden = !(navigator.clipboard && navigator.clipboard.readText);
+      renderRef();
+      abrirHoja('hojaRef');
+      // Sin datos, se deja listo para pegar (en el celular sólo con teclado físico)
+      if (!original && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+        setTimeout(() => $('refTexto').focus(), 250);
+      }
+    }
+
+    $('refTexto').addEventListener('input', renderRef);
+    // Al pegar se ordena el texto (espacios y renglones de más)
+    $('refTexto').addEventListener('paste', () => {
+      setTimeout(() => {
+        const area = $('refTexto');
+        if (area.value.trim() && normalizarRef(area.value) !== area.value) area.value = normalizarRef(area.value);
+        renderRef();
+      }, 0);
+    });
+    $('btnRefPegar').addEventListener('click', async () => {
+      try {
+        const t = await navigator.clipboard.readText();
+        if (!t || !t.trim()) { avisar('El portapapeles está vacío', true); return; }
+        $('refTexto').value = normalizarRef(t);
+        renderRef();
+      } catch (e) {
+        avisar('No se pudo leer el portapapeles. Pegá a mano.', true);
+        $('refTexto').focus();
+      }
+    });
+    $('btnRefCopiar').addEventListener('click', async () => {
+      const t = $('refTexto').value.trim();
+      if (!t) return;
+      try {
+        await navigator.clipboard.writeText(t);
+        avisar('Datos copiados');
+      } catch (e) {
+        $('refTexto').select();
+        document.execCommand && document.execCommand('copy');
+        avisar('Datos copiados');
+      }
+    });
+
+    // Se guarda al momento (no espera a "Confirmar"): son datos del alias,
+    // no de la elección del día. Si ese alias es el confirmado en algún rango,
+    // también se actualiza la copia que leen la caja y los envíos.
+    $('btnGuardarRef').addEventListener('click', async () => {
+      if (!refAbierta || !con) return;
+      const { alias } = refAbierta;
+      const texto = normalizarRef($('refTexto').value);
+      const btn = $('btnGuardarRef');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner" style="width:20px;height:20px;border-width:2px"></span> Guardando…';
+      $('errorRef').textContent = '';
+
+      const updates = {};
+      updates['aliasReferencias/' + aliasAClave(alias)] = texto ? {
+        alias, texto,
+        por: (con.auth.currentUser && con.auth.currentUser.email) || '',
+        ts: firebase.database.ServerValue.TIMESTAMP
+      } : null;
+      const d = A && A.datos();
+      if (d && d.rangos) {
+        RANGOS.forEach(r => {
+          if (limpiar(d.rangos[r]) === alias) updates['aliasDelDia/referencias/' + r] = texto || null;
+        });
+      }
+      try {
+        await con.db.ref().update(updates);
+        if (navigator.vibrate) navigator.vibrate(15);
+        cerrarHoja();
+        avisar(texto ? 'Datos de ' + alias + ' guardados' : 'Datos de ' + alias + ' quitados');
+      } catch (e) {
+        console.error('Error guardando los datos de la cuenta:', e);
+        $('errorRef').textContent = e && e.code === 'PERMISSION_DENIED'
+          ? 'Sin permiso para guardar. Hay que publicar las reglas nuevas de Firebase.'
+          : 'No se pudo guardar. Revisá la conexión.';
+        renderRef();
+      }
     });
 
     // ================= Cortes =================
@@ -1718,11 +2116,24 @@
           ts: firebase.database.ServerValue.TIMESTAMP
         }
       };
+      // Copia de los datos de cuenta de cada rango: la caja y los envíos la
+      // leen junto con el alias, sin tener que bajar toda la biblioteca.
+      const referencias = {};
+      Object.keys(rangos).forEach(r => { const t = referenciaDe(rangos[r]); if (t) referencias[r] = t; });
+      if (Object.keys(referencias).length) updates.aliasDelDia.referencias = referencias;
       // Registro del día: lo usa la hoja de Totales para ayer
       updates['aliasDelDiaHistorial/' + hoy] = { cortes, rangos };
       const db = con.db;
       try {
-        await db.ref().update(updates);
+        try {
+          await db.ref().update(updates);
+        } catch (e) {
+          // Reglas viejas (sin "referencias"): se guardan los alias igual
+          if (!(e && e.code === 'PERMISSION_DENIED' && updates.aliasDelDia.referencias)) throw e;
+          delete updates.aliasDelDia.referencias;
+          await db.ref().update(updates);
+          console.warn('Alias guardados sin los datos de cuenta: faltan publicar las reglas de Firebase.');
+        }
         // Los alias nuevos se suman a la lista compartida. Va aparte: si esa
         // base no deja escribir en "alias", el alias del día queda guardado igual.
         Object.values(rangos).forEach(a => {

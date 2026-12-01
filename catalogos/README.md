@@ -1,6 +1,6 @@
 # Panel de Catálogos
 
-Administra la interfaz de `CatalogoWeb/catalogo.html` (Mayorista) y `CatalogoWeb/catalogoInterior.html` (Interior) sin tocar su código. Desde acá se manejan anuncios, pop-ups, banners, textos, FAQ, contacto, mínimos y descuento, pausa de pedidos, color de acento, decoración de temporada e insignias. Incluye borrador con autoguardado, vista previa en vivo, historial y plantillas.
+Administra la interfaz de `CatalogoWeb/catalogo.html` (Mayorista) y `CatalogoWeb/catalogoInterior.html` (Interior) sin tocar su código. Desde acá se manejan anuncios, pop-ups, banners, textos, FAQ, contacto, mínimos y descuento, pausa de pedidos, ofertas (sólo Mayorista), color de acento, decoración de temporada e insignias. Incluye borrador con autoguardado, vista previa en vivo, historial y plantillas.
 
 No toca el registro de pedidos ni de clientes: la pausa sólo impide *enviar* desde la web.
 
@@ -38,6 +38,11 @@ CatalogoWeb/cms/catalogo-cms.js
 - **Sumar un texto editable:**
   1. En el HTML del catálogo, ponerle `data-cms="clave"` al nodo.
   2. Agregar `{ clave, etiqueta, original }` en `CATALOGOS[cat].textos`, en `js/schema.js`.
+- **Ofertas (Mayorista):** el precio de oferta se carga en la **columna J** de la hoja; el panel sólo lo lee (`Lista!A2:J`). Desde **Comercial → Ofertas** se pausan (`ofertas.pausadas`, con `desde`/`hasta` opcionales), se oculta la vitrina (`ocultar.ofertasVitrina`) y se editan los textos (grupos «Ofertas · …» en Textos).
+  - Los textos de la vitrina llevan `data-cms` en `catalogo.html`. Los que arma el JS (etiqueta, sello, condición de la tarjeta, nota del carrito, título junto al número) se leen en `catalogoRAW.js` con `textoOferta()`. `#ofertasCuenta` y `#ofertasTitulo` no llevan `data-cms`: los reescribe el JS.
+  - La pausa se resuelve en vivo: `catalogo-cms.js` expone `HPCMS.ofertasPausadas()`, y `catalogoRAW.js` (`ofertasActivas()`) redibuja vitrina, grilla y carrito cuando cambia. El carrito guarda `precioOferta` aunque estén pausadas, para cobrarlo al reanudarlas.
+  - Para llevar a la vitrina: enlace `#ofertas` en anuncios o banners; en pop-ups, acción «Ver las ofertas» (`ctaTipo: 'ofertas'`).
+  - Una sección con `disponible(meta)` en `editores.js` sólo aparece en los catálogos que cumplen (Ofertas usa `tieneOfertas` de `schema.js`).
 - **Probar la vista previa contra un servidor local:** en la consola del panel, correr `localStorage.setItem('hpcms:urlBase', 'http://127.0.0.1:8000/')`. Se vuelve a producción con `localStorage.removeItem('hpcms:urlBase')`.
 
 ## Atajos

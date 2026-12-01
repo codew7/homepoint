@@ -16,6 +16,8 @@ export const CATALOGOS = {
         color: '#376550',
         tieneDescuento: true,
         tieneRetiro: true,
+        // Precio de oferta en la columna J de la hoja (vitrina, tarjetas y carrito)
+        tieneOfertas: true,
         defaults: {
             minimo: { monto: 50000, unidades: 0 },
             descuento: { habilitado: true, umbral: 100000, unidades: 5, porcentaje: 10 }
@@ -34,6 +36,23 @@ export const CATALOGOS = {
             { grupo: 'Pantalla de carga', clave: 'cargando', etiqueta: 'Título', original: 'Cargando catálogo…' },
             { grupo: 'Pantalla de carga', clave: 'cargandoSub', etiqueta: 'Detalle', original: 'Estamos trayendo los productos y el stock actualizado desde el servidor.' },
             { grupo: 'Carrito', clave: 'descuentoNota', etiqueta: 'Nota bajo el descuento', original: 'No acumulable con otros descuentos o vouchers de compra' },
+            { grupo: 'Ofertas · vitrina', clave: 'ofertasEyebrow', etiqueta: 'Etiqueta superior', original: 'Ofertas vigentes' },
+            { grupo: 'Ofertas · vitrina', clave: 'ofertasTituloVarios', etiqueta: 'Título junto al número (varias)', ayuda: 'Va al lado de la cantidad de ofertas, por ejemplo «12 artículos a precio de oferta».', original: 'artículos a precio de oferta' },
+            { grupo: 'Ofertas · vitrina', clave: 'ofertasTituloUno', etiqueta: 'Título junto al número (una sola)', original: 'artículo a precio de oferta' },
+            { grupo: 'Ofertas · vitrina', clave: 'ofertasBajada', etiqueta: 'Bajada', largo: true, ocultable: true, ayuda: 'En celulares no se muestra.', original: 'Precios especiales sobre el valor de lista, hasta agotar stock.' },
+            { grupo: 'Ofertas · vitrina', clave: 'ofertasBoton', etiqueta: 'Botón', original: 'Ver todas las ofertas' },
+            { grupo: 'Ofertas · condiciones', clave: 'ofertasTicketTitulo', etiqueta: 'Encabezado del ticket (izquierda)', original: 'Condiciones' },
+            { grupo: 'Ofertas · condiciones', clave: 'ofertasTicketMarca', etiqueta: 'Encabezado del ticket (derecha)', original: 'Importante' },
+            { grupo: 'Ofertas · condiciones', clave: 'ofertasCond1', etiqueta: 'Condición 1', icono: 'ofertasCond1Icono', iconoOriginal: 'fas fa-money-bill-wave', ocultable: true, original: 'Solo pago en efectivo' },
+            { grupo: 'Ofertas · condiciones', clave: 'ofertasCond2', etiqueta: 'Condición 2', icono: 'ofertasCond2Icono', iconoOriginal: 'fas fa-store', ocultable: true, original: 'Solo retirando en el local' },
+            { grupo: 'Ofertas · condiciones', clave: 'ofertasNota', etiqueta: 'Letra chica', rico: true, largo: true, ocultable: true, original: '<strong>No acumulables</strong> con otros descuentos o beneficios. En pedidos con envío rige el precio de lista.' },
+            { grupo: 'Ofertas · filtro', clave: 'ofertasChip', etiqueta: 'Chip de la barra de filtros', original: 'Ofertas' },
+            { grupo: 'Ofertas · filtro', clave: 'ofertasAvisoTitulo', etiqueta: 'Aviso con el filtro activo · título', original: 'Mostrando ofertas' },
+            { grupo: 'Ofertas · filtro', clave: 'ofertasAviso', etiqueta: 'Aviso con el filtro activo · texto', largo: true, original: 'Válidas únicamente abonando en efectivo y retirando por el local. No acumulables con otros descuentos o beneficios.' },
+            { grupo: 'Ofertas · tarjeta y carrito', clave: 'ofertaEtiqueta', etiqueta: 'Etiqueta de la tarjeta', original: 'Oferta' },
+            { grupo: 'Ofertas · tarjeta y carrito', clave: 'ofertaSello', etiqueta: 'Texto bajo el % del sello', original: 'Ahorro' },
+            { grupo: 'Ofertas · tarjeta y carrito', clave: 'ofertaCondicion', etiqueta: 'Línea bajo el precio de oferta', original: 'Efectivo · retiro en local' },
+            { grupo: 'Ofertas · tarjeta y carrito', clave: 'ofertaNotaCarrito', etiqueta: 'Nota del carrito con envío', ayuda: 'Se muestra después de «Oferta de $X» cuando el pedido es con envío y se cobra el precio de lista.', original: 'solo retirando en el local y abonando en efectivo.' },
             { grupo: 'Pie de página', clave: 'footerMarca', etiqueta: 'Descripción de la marca', largo: true, original: 'Distribuidora mayorista de artículos para el hogar y uso personal, con envíos a todo el país.' },
             { grupo: 'Pie de página', clave: 'legal1', etiqueta: 'Línea legal izquierda', original: 'HomePoint · Distribuidora Mayorista' },
             { grupo: 'Pie de página', clave: 'legal2', etiqueta: 'Línea legal derecha', original: 'Los valores publicados están sujetos a la cotización del día.' }
@@ -60,7 +79,7 @@ export const CATALOGOS = {
         id: 'interior',
         nombre: 'Interior',
         archivo: 'catalogoInterior.html',
-        descripcion: 'Envíos al interior del país · precios de oferta',
+        descripcion: 'Envíos al interior del país · precio único de despacho',
         color: '#2a6a82',
         tieneDescuento: false,
         tieneRetiro: false,
@@ -156,7 +175,8 @@ export const ACCIONES_CTA = [
     { valor: 'cerrar', etiqueta: 'Cerrar el pop-up' },
     { valor: 'url', etiqueta: 'Abrir un enlace' },
     { valor: 'whatsapp', etiqueta: 'Escribir por WhatsApp' },
-    { valor: 'categoria', etiqueta: 'Ir a una categoría' }
+    { valor: 'categoria', etiqueta: 'Ir a una categoría' },
+    { valor: 'ofertas', etiqueta: 'Ver las ofertas', soloOfertas: true }
 ];
 
 export const ESTILOS_POPUP = [
@@ -224,7 +244,10 @@ export function configVacia() {
         condiciones: { minimo: {}, descuento: {} },
         contacto: { whatsapp: {}, email: '', instagram: '', tiktok: '' },
         apariencia: { acento: '', decoracion: { tipo: 'ninguna', intensidad: 'sutil', guirnalda: false, desde: 0, hasta: 0 } },
-        insignias: []
+        insignias: [],
+        // Pausa de las ofertas de la columna J (sólo catálogos con tieneOfertas).
+        // desde/hasta acotan la pausa: vacío = desde ya / hasta que se reanuden a mano.
+        ofertas: { pausadas: false, desde: 0, hasta: 0 }
     };
 }
 
@@ -300,7 +323,8 @@ export function nuevoBanner() {
 }
 
 export function nuevaInsignia() {
-    return { id: nuevoId('n'), activo: true, texto: 'Oferta', color: 'rojo', tipo: 'codigos', valores: '', desde: 0, hasta: 0 };
+    // No «Oferta»: las ofertas reales salen de la columna J y tienen su propia etiqueta
+    return { id: nuevoId('n'), activo: true, texto: 'Nuevo', color: 'acento', tipo: 'codigos', valores: '', desde: 0, hasta: 0 };
 }
 
 export function nuevaPregunta() {
@@ -332,7 +356,8 @@ const ETIQUETAS_SECCION = {
     condiciones: 'Condiciones',
     contacto: 'Contacto',
     apariencia: 'Apariencia',
-    insignias: 'Insignias'
+    insignias: 'Insignias',
+    ofertas: 'Ofertas'
 };
 
 function aplanar(obj, prefijo = '', salida = {}) {
@@ -390,6 +415,7 @@ export function validar(cfg) {
         const n = p.nombre || 'Pop-up';
         if (!String(p.titulo || '').trim() && !String(p.cuerpo || '').trim() && !p.imagen) errores.push(`${n}: necesita título, texto o imagen.`);
         if (p.ctaTipo === 'url' && p.ctaTexto && !/^https:\/\//i.test(p.ctaValor || '')) errores.push(`${n}: el enlace del botón debe empezar con https://`);
+        if (p.ctaTipo === 'categoria' && p.ctaTexto && !String(p.ctaValor || '').trim()) errores.push(`${n}: elegí la categoría del botón.`);
         if (p.ctaTipo === 'whatsapp' && p.ctaTexto && String(p.ctaValor || '').replace(/\D/g, '').length < 10) errores.push(`${n}: el número de WhatsApp del botón no es válido.`);
         if (!esImg(p.imagen)) errores.push(`${n}: la imagen debe ser una URL https.`);
         rango(p, n);
@@ -411,6 +437,7 @@ export function validar(cfg) {
     });
     c.insignias.forEach((n, i) => { if (!n.texto) errores.push(`Insignia ${i + 1}: falta el texto.`); rango(n, `Insignia ${i + 1}`); });
     if (c.apariencia.acento && !/^#[0-9a-f]{6}$/i.test(c.apariencia.acento)) errores.push('Apariencia: el color de acento no es válido.');
+    if (c.ofertas.pausadas) rango(c.ofertas, 'Pausa de ofertas');
     return errores;
 }
 
@@ -442,28 +469,28 @@ export const PLANTILLAS = [
         }
     },
     {
-        id: 'blackfriday', nombre: 'Black Friday', resumen: 'Estética negra, cuenta regresiva y pop-up de ofertas por tiempo limitado.',
+        id: 'blackfriday', nombre: 'Black Friday', resumen: 'Estética negra, cuenta regresiva y pop-up que lleva a la vitrina de ofertas.',
         fondo: 'linear-gradient(135deg,#0a0a0a,#262626 60%,#facc15)', emoji: '🖤',
         aplicar: () => {
             const hasta = enDias(4);
             return {
-                anuncio: { texto: '<b>BLACK FRIDAY</b> · Precios especiales por tiempo limitado', cuentaRegresiva: hasta, hasta },
+                anuncio: { texto: '<b>BLACK FRIDAY</b> · Precios especiales por tiempo limitado', cuentaRegresiva: hasta, hasta, enlace: '#ofertas', enlaceTexto: 'Ver ofertas' },
                 anunciosEstilo: 'oscuro',
-                popup: { nombre: 'Black Friday', estilo: 'oscuro', icono: 'fas fa-bolt', etiqueta: 'Black Friday', titulo: 'Ofertas por tiempo limitado', cuerpo: 'Aprovechá los precios especiales antes de que termine la promoción.', cuentaRegresiva: hasta, ctaTexto: 'Quiero verlas', ctaTipo: 'cerrar', disparador: 'tiempo', segundos: 5, frecuencia: 'sesion', hasta },
+                popup: { nombre: 'Black Friday', estilo: 'oscuro', icono: 'fas fa-bolt', etiqueta: 'Black Friday', titulo: 'Ofertas por tiempo limitado', cuerpo: 'Aprovechá los precios especiales antes de que termine la promoción.', cuentaRegresiva: hasta, ctaTexto: 'Quiero verlas', ctaTipo: 'ofertas', disparador: 'tiempo', segundos: 5, frecuencia: 'sesion', hasta },
                 acento: '#111827',
                 decoracion: { tipo: 'ninguna' }
             };
         }
     },
     {
-        id: 'hotsale', nombre: 'Hot Sale', resumen: 'Anuncio en rotación, acento naranja y confeti al entrar.',
+        id: 'hotsale', nombre: 'Hot Sale', resumen: 'Anuncio con enlace a las ofertas, acento naranja y confeti al entrar.',
         fondo: 'linear-gradient(135deg,#9a3412,#ea580c 55%,#fbbf24)', emoji: '🔥',
         aplicar: () => {
             const hasta = enDias(3);
             return {
-                anuncio: { texto: '🔥 <b>HOT SALE</b> · Descuentos en toda la tienda', cuentaRegresiva: hasta, hasta },
+                anuncio: { texto: '🔥 <b>HOT SALE</b> · Descuentos en toda la tienda', cuentaRegresiva: hasta, hasta, enlace: '#ofertas', enlaceTexto: 'Ver ofertas' },
                 anunciosEstilo: 'acento',
-                popup: { nombre: 'Hot Sale', icono: 'fas fa-fire', etiqueta: 'Hot Sale', titulo: '¡Llegó el Hot Sale!', cuerpo: 'Durante estos días encontrás <b>precios especiales</b> en una selección de productos.', ctaTexto: 'Empezar a comprar', ctaTipo: 'cerrar', disparador: 'carga', frecuencia: 'sesion', hasta },
+                popup: { nombre: 'Hot Sale', icono: 'fas fa-fire', etiqueta: 'Hot Sale', titulo: '¡Llegó el Hot Sale!', cuerpo: 'Durante estos días encontrás <b>precios especiales</b> en una selección de productos.', ctaTexto: 'Ver las ofertas', ctaTipo: 'ofertas', disparador: 'carga', frecuencia: 'sesion', hasta },
                 acento: '#c2410c',
                 decoracion: { tipo: 'confeti', intensidad: 'sutil', guirnalda: false, hasta }
             };
@@ -510,3 +537,38 @@ export const PLANTILLAS = [
         }
     }
 ];
+
+/* --------------------------------------------------------- ofertas (col. J) */
+
+// Mismo criterio que parsearMonto() de CatalogoWeb/catalogoRAW.js: "11,210",
+// "$ 11.210" y "8.900,50" se leen como montos argentinos.
+export function parsearMonto(valor) {
+    const limpio = String(valor ?? '').replace(/[^0-9.,-]+/g, '');
+    if (/^-?\d{1,3}([.,]\d{3})+$/.test(limpio)) return parseFloat(limpio.replace(/[.,]/g, '')) || 0;
+    if (/^-?\d{1,3}(\.\d{3})*,\d{1,2}$/.test(limpio)) return parseFloat(limpio.replace(/\./g, '').replace(',', '.')) || 0;
+    return parseFloat(limpio.replace(/,/g, '')) || 0;
+}
+
+// Fila de la hoja (Lista!A:J) → oferta, o null si la columna J está vacía.
+export function ofertaDeFila(f) {
+    if (!f || !f[3]) return null;
+    const crudo = f[9];
+    if (crudo === undefined || crudo === null || String(crudo).trim() === '') return null;
+    const oferta = parsearMonto(crudo);
+    if (oferta <= 0) return null;
+    const lista = parsearMonto(f[6]);
+    return {
+        codigo: String(f[2] || '').trim(),
+        nombre: String(f[3] || '').trim(),
+        categoria: String(f[0] || '').trim(),
+        lista, oferta,
+        ahorroPct: lista > oferta ? Math.round((1 - oferta / lista) * 100) : 0
+    };
+}
+
+// Pausa vigente ahora (mismo criterio que ofertasPausadas() del runtime)
+export function ofertasPausadasAhora(cfg, ahora = Date.now()) {
+    const o = cfg && cfg.ofertas;
+    if (!o || o.pausadas !== true) return false;
+    return estadoVigencia({ desde: o.desde, hasta: o.hasta }, ahora) === 'activo';
+}

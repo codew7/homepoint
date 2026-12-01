@@ -3,7 +3,7 @@
    Orquesta: acceso root, estado por catálogo, deshacer/rehacer, autoguardado
    del borrador, publicación, historial, vista previa y paleta de comandos.
    ========================================================================== */
-import { CATALOGOS, URL_SITIO, normalizar, clonar, leer, escribir, diferencias, contarCambios, validar, nuevoAnuncio, nuevoPopup, paraGuardar } from './schema.js';
+import { CATALOGOS, URL_SITIO, normalizar, clonar, leer, escribir, diferencias, contarCambios, validar, nuevoAnuncio, nuevoPopup, paraGuardar, ofertaDeFila } from './schema.js';
 import * as store from './store.js';
 import { h, icono, boton, botonIcono, toast, dialogo, confirmar, aviso, fecha, relativo, escapar } from './ui.js';
 import { SECCIONES } from './editores.js';
@@ -24,6 +24,7 @@ const app = {
     ultimoGuardado: 0,
     categorias: null,
     codigos: null,
+    ofertas: null,      // artículos con precio en la columna J (sólo lectura, desde la hoja)
     get borrador() { return this.datos[this.cat].borrador; },
     set borrador(v) { this.datos[this.cat].borrador = v; },
     get publicado() { return this.datos[this.cat].publicado; }
@@ -47,6 +48,7 @@ auth.onAuthStateChanged(async (user) => {
         const hash = location.hash.replace(/^#\/?/, '').split('/');
         if (CATALOGOS[hash[0]]) app.cat = hash[0];
         if (SECCIONES.some((s) => s.id === hash[1])) app.seccion = hash[1];
+        if (!seccionDisponible(app.seccion)) app.seccion = 'resumen';
         await Promise.all(Object.keys(CATALOGOS).map(cargarDatos));
         montar();
     } catch (e) {
@@ -251,23 +253,30 @@ Object.assign(app, {
 /* ======================================================= categorías / códigos */
 
 let cargandoCategorias = null;
-function cargarCategorias() {
+// forzar: vuelve a leer la hoja (botón «Volver a leer la hoja» de Ofertas)
+function cargarCategorias(forzar) {
+    if (forzar === true) { cargandoCategorias = null; app.categorias = null; app.codigos = null; app.ofertas = null; }
     if (app.categorias || cargandoCategorias || typeof GOOGLE_SHEETS_CONFIG === 'undefined') return cargandoCategorias;
     const c = GOOGLE_SHEETS_CONFIG;
-    cargandoCategorias = fetch(`https://sheets.googleapis.com/v4/spreadsheets/${c.SPREADSHEET_ID}/values/${encodeURIComponent('Lista!A2:D')}?key=${c.API_KEY}`)
+    // Hasta la columna J: G = precio de lista, J = precio de oferta
+    cargandoCategorias = fetch(`https://sheets.googleapis.com/v4/spreadsheets/${c.SPREADSHEET_ID}/values/${encodeURIComponent('Lista!A2:J')}?key=${c.API_KEY}`)
         .then((r) => r.json())
         .then((j) => {
-            const cats = new Set(), codigos = new Set(), visibles = new Set();
+            const cats = new Set(), codigos = new Set(), visibles = new Set(), ofertas = [];
             (j.values || []).forEach((f) => {
                 if (!f[3]) return;
                 if (f[0]) { cats.add(String(f[0]).trim().toLowerCase()); visibles.add(String(f[0]).trim()); }
                 if (f[2]) codigos.add(String(f[2]).trim().toLowerCase());
+                const o = ofertaDeFila(f);
+                if (o) ofertas.push(o);
             });
             app.categorias = cats;
             app.codigos = codigos;
+            app.ofertas = ofertas;
             const dl = $('#hp-categorias');
             if (dl) { dl.innerHTML = ''; [...visibles].sort().forEach((v) => dl.appendChild(h('option', { value: v }))); }
-            if (app.seccion === 'insignias') renderSeccion();
+            if (['insignias', 'ofertas', 'resumen'].includes(app.seccion)) renderSeccion();
+            actualizarCromo();
         })
         .catch(() => { cargandoCategorias = null; });
     return cargandoCategorias;
@@ -327,6 +336,7 @@ function montar() {
     document.body.append(topbar, shell, h('datalist', { id: 'hp-categorias' }), h('div', { class: 'nav-velo', onclick: () => document.body.classList.remove('nav-abierta') }));
     app.montado = true;
 
+    actualizarNavDisponible();
     renderSeccion();
     actualizarCromo();
     app.preview.cargar(app.cat);
@@ -371,7 +381,18 @@ function moverPillCats() {
 
 /* ============================================================== navegación */
 
+// Secciones con disponible(meta) (ej.: Ofertas) sólo aparecen en los catálogos que las usan
+function seccionDisponible(id, cat = app.cat) {
+    const s = SECCIONES.find((x) => x.id === id);
+    return !!s && (!s.disponible || s.disponible(CATALOGOS[cat]));
+}
+
+function actualizarNavDisponible() {
+    document.querySelectorAll('.nav-item[data-seccion]').forEach((a) => { a.hidden = !seccionDisponible(a.dataset.seccion); });
+}
+
 function irA(id, render = true) {
+    if (!seccionDisponible(id)) id = 'resumen';
     app.seccion = id;
     history.replaceState(null, '', `#/${app.cat}/${id}`);
     document.body.classList.remove('nav-abierta');
@@ -393,6 +414,8 @@ async function cambiarCatalogo(cat) {
     moverPillCats();
     const ver = $('#navVerSitio');
     if (ver) ver.href = URL_SITIO + CATALOGOS[cat].archivo;
+    actualizarNavDisponible();
+    if (!seccionDisponible(app.seccion)) app.seccion = 'resumen';
     irA(app.seccion, false);
     renderSeccion(true);
     actualizarCromo();
@@ -447,7 +470,7 @@ function actualizarCromo() {
     // Insignias y puntos de "modificado" en la navegación
     const dif = diferencias(app.publicado, app.borrador);
     const seccionesCambiadas = new Set(dif.map((d) => d.seccion));
-    const mapa = { estado: ['estado'], anuncios: ['anuncios'], popups: ['popups'], banners: ['banners'], textos: ['textos', 'ocultar'], faq: ['faq'], contacto: ['contacto'], condiciones: ['condiciones'], insignias: ['insignias'], apariencia: ['apariencia'] };
+    const mapa = { estado: ['estado'], anuncios: ['anuncios'], popups: ['popups'], banners: ['banners'], textos: ['textos', 'ocultar'], faq: ['faq'], contacto: ['contacto'], condiciones: ['condiciones'], insignias: ['insignias'], apariencia: ['apariencia'], ofertas: ['ofertas'] };
     document.querySelectorAll('.nav-item[data-seccion]').forEach((a) => {
         const s = SECCIONES.find((x) => x.id === a.dataset.seccion);
         const ins = s.insignia ? s.insignia(app) : null;
@@ -455,7 +478,8 @@ function actualizarCromo() {
         elI.hidden = !ins;
         if (ins) { elI.textContent = ins.texto; elI.className = 'nav-insignia' + (ins.tipo ? ' nav-insignia--' + ins.tipo : ''); }
         const cambiado = (mapa[s.id] || []).some((k) => seccionesCambiadas.has(k)) ||
-            (s.id === 'contacto' && dif.some((d) => d.seccion === 'textos' && d.cambios.some((c) => /direccion|horario/.test(c.ruta))));
+            (s.id === 'contacto' && dif.some((d) => d.seccion === 'textos' && d.cambios.some((c) => /direccion|horario/.test(c.ruta)))) ||
+            (s.id === 'ofertas' && dif.some((d) => d.seccion === 'ocultar' && d.cambios.some((c) => /ofertasVitrina/.test(c.ruta))));
         a.querySelector('.nav-punto').hidden = !cambiado;
     });
     document.title = (n ? `(${n}) ` : '') + 'Catálogos · HomePoint';
@@ -554,12 +578,16 @@ async function publicarAhora(nota, cambios) {
 
 function comandos() {
     const lista = [];
-    SECCIONES.forEach((s) => lista.push({ texto: s.titulo, detalle: 'Ir a la sección', icono: s.icono, fn: () => irA(s.id) }));
+    SECCIONES.filter((s) => seccionDisponible(s.id)).forEach((s) => lista.push({ texto: s.titulo, detalle: 'Ir a la sección', icono: s.icono, fn: () => irA(s.id) }));
     Object.values(CATALOGOS).forEach((c) => { if (c.id !== app.cat) lista.push({ texto: `Cambiar a ${c.nombre}`, detalle: 'Catálogo', icono: 'fa-solid fa-right-left', fn: () => cambiarCatalogo(c.id) }); });
     const pausado = app.borrador.estado.modo === 'pausado';
     lista.push(
         { texto: 'Publicar cambios', detalle: 'Ctrl+S guarda · Publicar los envía', icono: 'fa-solid fa-paper-plane', fn: abrirPublicar },
         { texto: pausado ? 'Reanudar pedidos' : 'Pausar pedidos', detalle: 'Estado del sitio', icono: pausado ? 'fa-solid fa-play' : 'fa-solid fa-pause', fn: () => { ctx.set('estado.modo', pausado ? 'abierto' : 'pausado', { estructura: true }); irA('estado'); } },
+        ...(CATALOGOS[app.cat].tieneOfertas ? [(() => {
+            const p = app.borrador.ofertas.pausadas === true;
+            return { texto: p ? 'Reanudar ofertas' : 'Pausar ofertas', detalle: 'Ofertas · columna J', icono: p ? 'fa-solid fa-play' : 'fa-solid fa-tags', fn: () => { ctx.set('ofertas.pausadas', !p, { estructura: true }); irA('ofertas'); } };
+        })()] : []),
         { texto: 'Nuevo anuncio', detalle: 'Barra de anuncios', icono: 'fa-solid fa-bullhorn', fn: () => app.nuevo('anuncio') },
         { texto: 'Nuevo pop-up', detalle: 'Pop-ups', icono: 'fa-regular fa-window-restore', fn: () => app.nuevo('popup') },
         { texto: 'Deshacer', detalle: 'Ctrl+Z', icono: 'fa-solid fa-rotate-left', fn: () => app.deshacer() },

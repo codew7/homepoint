@@ -5,7 +5,8 @@
 import {
     CATALOGOS, MODOS_ESTADO, ESTILOS_ANUNCIO, FORMATOS_POPUP, DISPARADORES, FRECUENCIAS, AUDIENCIAS,
     ACCIONES_CTA, ESTILOS_POPUP, COLORES_INSIGNIA, ACENTOS, DECORACIONES, PLANTILLAS, URL_SITIO,
-    nuevoAnuncio, nuevoPopup, nuevoBanner, nuevaInsignia, nuevaPregunta, estadoVigencia, aLista, clonar, diferencias
+    nuevoAnuncio, nuevoPopup, nuevoBanner, nuevaInsignia, nuevaPregunta, estadoVigencia, aLista, clonar, diferencias,
+    ofertasPausadasAhora
 } from './schema.js';
 import {
     h, icono, campo, fila, inputTexto, textarea, inputNumero, interruptor, segmentado, selector, muestras,
@@ -54,7 +55,8 @@ function resumenCatalogo(app, cat) {
         h('div', { class: 'cat-card-stats' },
             stat(anuncios, 'anuncios', 'fa-solid fa-bullhorn'),
             stat(popups, 'pop-ups', 'fa-regular fa-window-restore'),
-            stat(insignias, 'insignias', 'fa-solid fa-certificate')),
+            stat(insignias, 'insignias', 'fa-solid fa-certificate'),
+            meta.tieneOfertas ? stat(app.ofertas ? app.ofertas.length : '–', ofertasPausadasAhora(pub, ahora) ? 'ofertas · en pausa' : 'ofertas', 'fa-solid fa-tags') : null),
         h('footer', { class: 'cat-card-pie' },
             h('span', { class: 'cat-card-meta' }, m && m.actualizado
                 ? ['Publicado ', relativo(m.actualizado, ahora), m.autor ? ' · ' + m.autor.split('@')[0] : ''].join('')
@@ -79,6 +81,7 @@ function eventosProgramados(app) {
         c.popups.forEach((p) => agregar(p, 'Pop-up «' + (p.nombre || p.titulo) + '»', 'fa-regular fa-window-restore', 'popups'));
         ['principal', 'pie'].forEach((k) => c.banners[k].items.forEach((b) => agregar(b, 'Banner ' + (b.alt || k), 'fa-regular fa-images', 'banners')));
         c.insignias.forEach((n) => agregar(n, 'Insignia «' + n.texto + '»', 'fa-solid fa-certificate', 'insignias'));
+        if (CATALOGOS[cat].tieneOfertas && c.ofertas.pausadas) agregar(c.ofertas, 'Pausa de ofertas', 'fa-solid fa-tags', 'ofertas');
         if (c.apariencia.decoracion.tipo !== 'ninguna') agregar(c.apariencia.decoracion, 'Decoración ' + c.apariencia.decoracion.tipo, 'fa-solid fa-snowflake', 'apariencia');
     });
     return eventos.sort((a, b) => a.cuando - b.cuando).slice(0, 12);
@@ -97,6 +100,9 @@ const resumen = {
             return b;
         };
         const pausado = ctx.get('estado.modo') === 'pausado';
+        const conOfertas = !!CATALOGOS[app.cat].tieneOfertas;
+        const ofertasPausadas = ctx.get('ofertas.pausadas') === true;
+        if (conOfertas) app.cargarCategorias();
         return h('div', { class: 'pila' },
             h('div', { class: 'grilla-cats' }, Object.keys(CATALOGOS).map((c) => resumenCatalogo(app, c))),
             tarjeta({
@@ -108,6 +114,11 @@ const resumen = {
                             if (pausado) ctx.set('estado.modo', 'abierto', { estructura: true });
                             else { ctx.set('estado.modo', 'pausado', { estructura: true }); app.ir('estado'); }
                         }),
+                    conOfertas ? accion(ofertasPausadas ? 'Reanudar ofertas' : 'Pausar ofertas', ofertasPausadas ? 'fa-solid fa-play' : 'fa-solid fa-tags',
+                        ofertasPausadas ? 'Vuelven la vitrina y los precios de la columna J' : 'Precio de lista para todos, sin tocar la hoja', () => {
+                            ctx.set('ofertas.pausadas', !ofertasPausadas, { estructura: true });
+                            app.ir('ofertas');
+                        }) : null,
                     accion('Nuevo anuncio', 'fa-solid fa-bullhorn', 'Barra superior con mensaje y enlace', () => app.nuevo('anuncio')),
                     accion('Nuevo pop-up', 'fa-regular fa-window-restore', 'Modal, hoja inferior o aviso flotante', () => app.nuevo('popup')),
                     accion('Aplicar una temporada', 'fa-solid fa-wand-magic-sparkles', 'Navidad, Black Friday, Hot Sale…', () => app.ir('plantillas')),
@@ -248,11 +259,14 @@ const popups = {
                     h('div', { class: 'subseccion' }, h('h4', null, 'Botón'),
                         fila(
                             campo({ etiqueta: 'Texto del botón', control: inputTexto(c, 'ctaTexto', { placeholder: 'Ver productos', max: 30 }), ayuda: 'Vacío = sin botón.' }),
-                            campo({ etiqueta: 'Acción', control: selector(c, 'ctaTipo', ACCIONES_CTA, { alCambiar: () => ctx.render() }) })),
+                            campo({ etiqueta: 'Acción', control: selector(c, 'ctaTipo', ACCIONES_CTA.filter((a) => !a.soloOfertas || CATALOGOS[app.cat].tieneOfertas || a.valor === ctaTipo), { alCambiar: () => ctx.render() }) })),
                         ctaTipo === 'url' ? campo({ etiqueta: 'Enlace', control: inputTexto(c, 'ctaValor', { tipo: 'url', mono: true, placeholder: 'https://…' }) }) : null,
                         ctaTipo === 'whatsapp' ? fila(
                             campo({ etiqueta: 'Número de WhatsApp', control: inputTexto(c, 'ctaValor', { tipo: 'tel', mono: true, placeholder: '5491121891006' }) }),
                             campo({ etiqueta: 'Mensaje inicial', control: inputTexto(c, 'ctaMensaje', { placeholder: 'Hola, quiero consultar por…' }) })) : null,
+                        ctaTipo === 'ofertas' ? h('p', { class: 'campo-ayuda' }, CATALOGOS[app.cat].tieneOfertas
+                            ? 'Activa el filtro «Ofertas» y baja hasta la grilla. Si no hay ofertas vigentes (o están en pausa), el botón sólo cierra el pop-up.'
+                            : 'Este catálogo no tiene ofertas: el botón sólo cierra el pop-up.') : null,
                         ctaTipo === 'categoria' ? campo({ etiqueta: 'Categoría', control: inputTexto(c, 'ctaValor', { placeholder: 'Ej: Cocina', lista: 'hp-categorias' }), ayuda: 'Filtra el catálogo por esa categoría al tocar el botón.' }) : null),
                     h('div', { class: 'subseccion' }, h('h4', null, 'Cuándo y a quién'),
                         fila(
@@ -331,7 +345,7 @@ const textos = {
                 const control = t.rico
                     ? editorRico(ctx, ruta, { unaLinea: !t.largo, placeholder: textoPlano(t.original) })
                     : (t.largo ? textarea(ctx, ruta, { placeholder: t.original, filas: 2 }) : inputTexto(ctx, ruta, { placeholder: t.original }));
-                const partes = [campo({ etiqueta: t.etiqueta, control, extra: h('span', { class: 'campo-extras' }, etiquetaPorDefecto(valor), valor ? botonRestaurar(ctx, ruta) : null,
+                const partes = [campo({ etiqueta: t.etiqueta, control, ayuda: t.ayuda, extra: h('span', { class: 'campo-extras' }, etiquetaPorDefecto(valor), valor ? botonRestaurar(ctx, ruta) : null,
                     t.rico && !valor ? h('button', { type: 'button', class: 'restaurar', onclick: () => ctx.set(ruta, t.original, { estructura: true }) }, icono('fa-solid fa-pen'), 'Editar original') : null) })];
                 if (t.icono) partes.push(campo({ etiqueta: 'Ícono', control: selectorIcono(ctx, 'textos.' + t.icono, { original: t.iconoOriginal }) }));
                 if (t.ocultable) partes.push(interruptor(ctx, 'ocultar.' + t.clave, { etiqueta: 'Mostrar este ítem', invertido: true }));
@@ -537,18 +551,100 @@ const apariencia = {
     }
 };
 
+/* ================================================================ OFERTAS */
+
+const pesos = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+
+function tablaOfertas(app) {
+    if (!app.ofertas) return h('div', { class: 'lista-vacia' }, 'Leyendo la hoja de productos…');
+    if (!app.ofertas.length) return h('div', { class: 'lista-vacia' }, 'Ningún artículo tiene precio en la columna J: el catálogo no muestra la vitrina ni el filtro «Ofertas».');
+    const filas = app.ofertas.slice().sort((a, b) => b.ahorroPct - a.ahorroPct);
+    const sinAhorro = filas.filter((o) => o.ahorroPct <= 0).length;
+    const promedio = Math.round(filas.reduce((n, o) => n + o.ahorroPct, 0) / filas.length);
+    // Insignias del borrador que caen sobre artículos en oferta
+    const codigos = new Set(filas.map((o) => o.codigo.toLowerCase()));
+    const conInsignia = app.borrador.insignias.filter((n) => n.tipo !== 'categoria' && String(n.valores || '').split(/[,\n;]+/).some((v) => codigos.has(v.trim().toLowerCase())));
+    return h('div', { class: 'pila' },
+        h('div', { class: 'ofertas-resumen' },
+            h('span', null, h('strong', null, String(filas.length)), filas.length === 1 ? ' artículo en oferta' : ' artículos en oferta'),
+            h('span', null, 'ahorro promedio ', h('strong', null, promedio + '%'))),
+        sinAhorro ? aviso(`<b>${sinAhorro}</b> ${sinAhorro === 1 ? 'artículo tiene' : 'artículos tienen'} precio de oferta igual o mayor al de lista (marcados abajo). El catálogo los muestra como oferta pero sin sello de ahorro: revisá la columna J.`, 'alerta') : null,
+        conInsignia.length ? aviso(`${conInsignia.length === 1 ? 'La insignia' : 'Las insignias'} ${conInsignia.map((n) => '«' + escapar(n.texto) + '»').join(', ')} también ${conInsignia.length === 1 ? 'cae' : 'caen'} sobre artículos en oferta: se ve debajo de la etiqueta «Oferta».`, 'info') : null,
+        h('div', { class: 'tabla-ofertas-caja' },
+            h('table', { class: 'tabla-ofertas' },
+                h('thead', null, h('tr', null,
+                    h('th', { class: 'cod' }, 'Código'), h('th', null, 'Artículo'), h('th', { class: 'num' }, 'Lista'), h('th', { class: 'num' }, 'Oferta'), h('th', { class: 'num' }, 'Ahorro'))),
+                h('tbody', null, filas.map((o) => h('tr', { class: o.ahorroPct > 0 ? null : 'sin-ahorro' },
+                    h('td', { class: 'cod' }, o.codigo || '—'),
+                    h('td', { class: 'art' }, o.nombre, o.categoria ? h('small', null, o.categoria) : null),
+                    h('td', { class: 'num' }, o.lista ? h('s', null, pesos(o.lista)) : '—'),
+                    h('td', { class: 'num' }, h('strong', null, pesos(o.oferta))),
+                    h('td', { class: 'num ahorro' }, o.ahorroPct > 0 ? '−' + o.ahorroPct + '%' : 'sin ahorro')))))));
+}
+
+const ofertas = {
+    id: 'ofertas', grupo: 'Comercial', titulo: 'Ofertas', icono: 'fa-solid fa-tags',
+    descripcion: 'Los precios de oferta se cargan en la columna J de la hoja. Desde acá se pausan, se oculta la vitrina y se editan sus textos.',
+    disponible: (meta) => !!(meta && meta.tieneOfertas),
+    insignia: (app) => {
+        if (ofertasPausadasAhora(app.borrador, app.ahora())) return { texto: 'Pausa', tipo: 'alerta' };
+        return app.ofertas && app.ofertas.length ? { texto: String(app.ofertas.length) } : null;
+    },
+    render(ctx, app) {
+        app.cargarCategorias();
+        const pausadas = ctx.get('ofertas.pausadas') === true;
+        const pausaVigente = ofertasPausadasAhora(app.borrador, app.ahora());
+        const recargar = boton('Volver a leer la hoja', {
+            variante: 'fantasma', tamano: 'chico', icono: 'fa-solid fa-rotate',
+            accion: () => { app.cargarCategorias(true); ctx.render(); }
+        });
+        return h('div', { class: 'pila' },
+            tarjeta({
+                titulo: 'Estado', icono: 'fa-solid fa-toggle-on',
+                descripcion: 'Pausar no borra nada de la hoja: al reanudarlas, todo vuelve a verse como antes, incluidos los carritos que ya tenían ofertas.',
+                cuerpo: h('div', { class: 'pila' },
+                    interruptor(ctx, 'ofertas.pausadas', {
+                        etiqueta: 'Ofertas activas', invertido: true, alCambiar: () => ctx.render(),
+                        descripcion: 'Apagado: no se ven la vitrina ni el filtro, las tarjetas vuelven al precio de lista y el carrito cobra lista aunque el pedido sea con retiro.'
+                    }),
+                    pausadas ? campo({
+                        etiqueta: 'Período de la pausa', control: vigencia(ctx, 'ofertas', { alCambiar: () => ctx.render() }),
+                        ayuda: 'Sin fechas, la pausa dura hasta que las vuelvas a activar. Con fecha de fin, las ofertas se reanudan solas.'
+                    }) : null,
+                    pausadas && !pausaVigente ? aviso('La pausa está programada para más adelante o ya terminó: en este momento las ofertas se ven.', 'info') : null,
+                    interruptor(ctx, 'ocultar.ofertasVitrina', {
+                        etiqueta: 'Mostrar la vitrina', invertido: true,
+                        descripcion: 'Apagado: se oculta sólo la banda de ofertas de arriba. Las tarjetas mantienen su precio de oferta y el filtro «Ofertas» sigue disponible.'
+                    }))
+            }),
+            tarjeta({
+                titulo: 'Artículos en oferta', icono: 'fa-solid fa-table-list', acciones: recargar,
+                descripcion: 'Leído de la hoja de productos (columnas G y J). Para cambiar precios, editá la hoja: el catálogo los toma al recargar.',
+                cuerpo: tablaOfertas(app)
+            }),
+            tarjeta({
+                titulo: 'Textos y enlaces', icono: 'fa-solid fa-font',
+                cuerpo: h('div', { class: 'pila' },
+                    h('div', { class: 'barra-acciones' },
+                        boton('Editar los textos de las ofertas', { variante: 'secundario', icono: 'fa-solid fa-pen', accion: () => app.ir('textos') })),
+                    aviso('Las condiciones son texto. La regla está en el código del catálogo: el precio de oferta se cobra <b>sólo con retiro en el local</b>, con envío rige el de lista y nunca se suma al descuento por volumen. Si cambiás la redacción, que siga diciendo eso.', 'alerta'),
+                    aviso('Para llevar a la vitrina desde un anuncio o un banner, usá el enlace <code>#ofertas</code>. En un pop-up, elegí la acción «Ver las ofertas»: activa el filtro y baja hasta la grilla.', 'info'))
+            }));
+    }
+};
+
 /* =============================================================== INSIGNIAS */
 
 const insignias = {
     id: 'insignias', grupo: 'Comercial', titulo: 'Insignias', icono: 'fa-solid fa-certificate',
-    descripcion: 'Etiquetas sobre las fotos de productos («Oferta», «Nuevo», «Últimas unidades») por código o por categoría.',
+    descripcion: 'Etiquetas sobre las fotos de productos («Nuevo», «Últimas unidades», «Más vendido») por código o por categoría.',
     insignia: (app) => { const n = app.borrador.insignias.filter((a) => estadoVigencia(a, app.ahora()) === 'activo').length; return n ? { texto: String(n) } : null; },
     render(ctx, app) {
         app.cargarCategorias();
         const lista = listaEditable(ctx, 'insignias', {
             crear: nuevaInsignia,
             etiquetaAgregar: 'Agregar insignia',
-            vacio: 'Sin insignias. Destacá productos en oferta o recién llegados.',
+            vacio: 'Sin insignias. Destacá productos recién llegados o con pocas unidades.',
             titulo: (n) => n.texto || 'Insignia',
             subtitulo: (n) => h('span', { class: 'item-sub-linea' }, chipVigencia(n, app.ahora()),
                 h('span', { class: 'item-sub-texto' }, (n.tipo === 'categoria' ? 'Categoría: ' : 'Códigos: ') + (String(n.valores || '').split(/[,\n;]+/).filter((x) => x.trim()).length || 'ninguno'))),
@@ -566,6 +662,12 @@ const insignias = {
                     validacion.innerHTML = faltan.length
                         ? `<span class="txt-alerta">No encontrados en la lista: ${faltan.slice(0, 6).map(escapar).join(', ')}${faltan.length > 6 ? '…' : ''}</span>`
                         : `<span class="txt-ok">${vals.length} ${tipo === 'categoria' ? 'categoría(s)' : 'código(s)'} encontrados.</span>`;
+                    // Cruce con las ofertas de la columna J (la insignia se corre debajo de «Oferta»)
+                    if (CATALOGOS[app.cat].tieneOfertas && app.ofertas && app.ofertas.length) {
+                        const set = new Set(vals.map((v) => v.toLowerCase()));
+                        const cruzan = app.ofertas.filter((o) => set.has((tipo === 'categoria' ? o.categoria : o.codigo).toLowerCase()));
+                        if (cruzan.length) validacion.innerHTML += ` <span class="txt-alerta">${cruzan.length} ${cruzan.length === 1 ? 'está' : 'están'} en oferta: se verá debajo de la etiqueta «Oferta».</span>`;
+                    }
                 };
                 validar();
                 return h('div', { class: 'pila' },
@@ -579,14 +681,22 @@ const insignias = {
                     campo({ etiqueta: 'Vigencia', control: vigencia(c, '', { alCambiar: () => ctx.render() }) }));
             }
         });
-        return h('div', { class: 'pila' }, tarjeta({ titulo: 'Insignias', icono: 'fa-solid fa-certificate', descripcion: 'Si un producto coincide con varias, se usa la primera de la lista.', cuerpo: lista }));
+        return h('div', { class: 'pila' },
+            CATALOGOS[app.cat].tieneOfertas ? aviso('Para marcar una oferta no hace falta una insignia: cargá el precio en la columna J de la hoja y el catálogo agrega la etiqueta «Oferta», el sello de ahorro y la vitrina. Ver <b>Comercial → Ofertas</b>.', 'info') : null,
+            tarjeta({ titulo: 'Insignias', icono: 'fa-solid fa-certificate', descripcion: 'Si un producto coincide con varias, se usa la primera de la lista.', cuerpo: lista }));
     }
 };
 
 /* ============================================================== PLANTILLAS */
 
-function aplicarCambiosPlantilla(cfg, cambios) {
+function aplicarCambiosPlantilla(cfg, cambios, cat) {
     const c = clonar(cfg);
+    cambios = clonar(cambios);
+    if (!CATALOGOS[cat] || !CATALOGOS[cat].tieneOfertas) {
+        // #ofertas y «Ver las ofertas» sólo existen en el catálogo con vitrina
+        if (cambios.anuncio && cambios.anuncio.enlace === '#ofertas') { delete cambios.anuncio.enlace; delete cambios.anuncio.enlaceTexto; }
+        if (cambios.popup && cambios.popup.ctaTipo === 'ofertas') { cambios.popup.ctaTipo = 'cerrar'; cambios.popup.ctaTexto = 'Ver productos'; }
+    }
     if (cambios.anuncio) {
         c.anuncios.items.unshift(Object.assign(nuevoAnuncio(), cambios.anuncio));
         if (cambios.anunciosEstilo) c.anuncios.estilo = cambios.anunciosEstilo;
@@ -611,7 +721,7 @@ const plantillas = {
                     boton('Aplicar al borrador', { variante: 'secundario', tamano: 'chico', icono: 'fa-solid fa-wand-magic-sparkles', accion: async () => {
                         const ok = await confirmar(`Aplicar «${p.nombre}»`, `Se agregan elementos al borrador de <b>${CATALOGOS[app.cat].nombre}</b> con fechas sugeridas. Nada se publica hasta que vos lo decidas, y podés deshacerlo con Ctrl+Z.`, { aceptar: 'Aplicar' });
                         if (!ok) return;
-                        ctx.reemplazar(aplicarCambiosPlantilla(app.borrador, p.aplicar()));
+                        ctx.reemplazar(aplicarCambiosPlantilla(app.borrador, p.aplicar(), app.cat));
                         toast(`Plantilla «${p.nombre}» aplicada. Revisala en la vista previa.`, 'ok', { accion: { texto: 'Deshacer', fn: () => app.deshacer() } });
                     } })));
             return b;
@@ -638,7 +748,7 @@ const plantillas = {
             });
         });
 
-        const SECCIONES = [['anuncios', 'Anuncios'], ['popups', 'Pop-ups'], ['banners', 'Banners'], ['textos', 'Textos'], ['faq', 'Preguntas'], ['apariencia', 'Apariencia'], ['insignias', 'Insignias'], ['condiciones', 'Condiciones'], ['estado', 'Estado'], ['contacto', 'Contacto']];
+        const SECCIONES = [['anuncios', 'Anuncios'], ['popups', 'Pop-ups'], ['banners', 'Banners'], ['textos', 'Textos'], ['faq', 'Preguntas'], ['apariencia', 'Apariencia'], ['insignias', 'Insignias'], ['ofertas', 'Ofertas'], ['condiciones', 'Condiciones'], ['estado', 'Estado'], ['contacto', 'Contacto']];
         const elegirSecciones = (preseleccion) => {
             const caja = h('div', { class: 'checks' });
             SECCIONES.forEach(([k, n]) => caja.appendChild(h('label', { class: 'check' }, h('input', { type: 'checkbox', value: k, checked: preseleccion.includes(k) || null }), h('span', null, n))));
@@ -723,5 +833,5 @@ const historial = {
     }
 };
 
-export const SECCIONES = [resumen, estado, anuncios, popups, banners, textos, faq, contacto, condiciones, insignias, apariencia, plantillas, historial];
+export const SECCIONES = [resumen, estado, anuncios, popups, banners, textos, faq, contacto, condiciones, ofertas, insignias, apariencia, plantillas, historial];
 export { sanear };
