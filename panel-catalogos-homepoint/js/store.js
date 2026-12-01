@@ -1,5 +1,5 @@
 /* ==========================================================================
-   store.js · Firebase (RTDB + Storage) para el Panel de Catálogos
+   store.js · Firebase (RTDB + Storage) para Panel Catálogos HomePoint
    --------------------------------------------------------------------------
    catalogoCMS/
      publicado/{cat}            lo que ven los clientes (lectura pública)

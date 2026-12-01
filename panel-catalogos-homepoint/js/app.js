@@ -1,5 +1,5 @@
 /* ==========================================================================
-   app.js · Panel de Catálogos
+   app.js · Panel Catálogos HomePoint
    Orquesta: acceso root, estado por catálogo, deshacer/rehacer, autoguardado
    del borrador, publicación, historial, vista previa y paleta de comandos.
    ========================================================================== */
@@ -25,6 +25,8 @@ const app = {
     categorias: null,
     codigos: null,
     ofertas: null,      // artículos con precio en la columna J (sólo lectura, desde la hoja)
+    filas: null,        // { categoria, codigo, nombre } de cada artículo (para las reglas de artículos)
+    listaCategorias: null, // [{ nombre, n }] ordenadas, con cantidad de artículos
     get borrador() { return this.datos[this.cat].borrador; },
     set borrador(v) { this.datos[this.cat].borrador = v; },
     get publicado() { return this.datos[this.cat].publicado; }
@@ -255,16 +257,19 @@ Object.assign(app, {
 let cargandoCategorias = null;
 // forzar: vuelve a leer la hoja (botón «Volver a leer la hoja» de Ofertas)
 function cargarCategorias(forzar) {
-    if (forzar === true) { cargandoCategorias = null; app.categorias = null; app.codigos = null; app.ofertas = null; }
+    if (forzar === true) { cargandoCategorias = null; app.categorias = null; app.codigos = null; app.ofertas = null; app.filas = null; app.listaCategorias = null; }
     if (app.categorias || cargandoCategorias || typeof GOOGLE_SHEETS_CONFIG === 'undefined') return cargandoCategorias;
     const c = GOOGLE_SHEETS_CONFIG;
     // Hasta la columna J: G = precio de lista, J = precio de oferta
     cargandoCategorias = fetch(`https://sheets.googleapis.com/v4/spreadsheets/${c.SPREADSHEET_ID}/values/${encodeURIComponent('Lista!A2:J')}?key=${c.API_KEY}`)
         .then((r) => r.json())
         .then((j) => {
-            const cats = new Set(), codigos = new Set(), visibles = new Set(), ofertas = [];
+            const cats = new Set(), codigos = new Set(), visibles = new Set(), ofertas = [], filas = [], porCategoria = new Map();
             (j.values || []).forEach((f) => {
                 if (!f[3]) return;
+                const fila = { categoria: String(f[0] || '').trim(), codigo: String(f[2] || '').trim(), nombre: String(f[3] || '').trim() };
+                filas.push(fila);
+                if (fila.categoria) porCategoria.set(fila.categoria, (porCategoria.get(fila.categoria) || 0) + 1);
                 if (f[0]) { cats.add(String(f[0]).trim().toLowerCase()); visibles.add(String(f[0]).trim()); }
                 if (f[2]) codigos.add(String(f[2]).trim().toLowerCase());
                 const o = ofertaDeFila(f);
@@ -273,9 +278,11 @@ function cargarCategorias(forzar) {
             app.categorias = cats;
             app.codigos = codigos;
             app.ofertas = ofertas;
+            app.filas = filas;
+            app.listaCategorias = [...porCategoria].map(([nombre, n]) => ({ nombre, n })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
             const dl = $('#hp-categorias');
             if (dl) { dl.innerHTML = ''; [...visibles].sort().forEach((v) => dl.appendChild(h('option', { value: v }))); }
-            if (['insignias', 'ofertas', 'resumen'].includes(app.seccion)) renderSeccion();
+            if (['insignias', 'ofertas', 'resumen', 'articulos'].includes(app.seccion)) renderSeccion();
             actualizarCromo();
         })
         .catch(() => { cargandoCategorias = null; });
@@ -303,7 +310,7 @@ function montar() {
             h('button', { type: 'button', class: 'btn-icono solo-movil', 'aria-label': 'Menú', onclick: () => document.body.classList.toggle('nav-abierta') }, icono('fa-solid fa-bars')),
             h('a', { class: 'marca', href: '../index.html', title: 'Volver a HomePoint' },
                 h('span', { class: 'marca-logo' }, 'hp'),
-                h('span', { class: 'marca-textos' }, h('strong', null, 'Catálogos'), h('span', null, 'Panel de contenido'))),
+                h('span', { class: 'marca-textos' }, h('strong', null, 'Panel Catálogos'), h('span', null, 'HomePoint'))),
             segCats),
         h('div', { class: 'topbar-der' },
             h('span', { class: 'guardado', id: 'guardado' }, h('span', { class: 'guardado-luz' }), h('span', { class: 'guardado-texto' }, 'Al día')),
@@ -470,7 +477,7 @@ function actualizarCromo() {
     // Insignias y puntos de "modificado" en la navegación
     const dif = diferencias(app.publicado, app.borrador);
     const seccionesCambiadas = new Set(dif.map((d) => d.seccion));
-    const mapa = { estado: ['estado'], anuncios: ['anuncios'], popups: ['popups'], banners: ['banners'], textos: ['textos', 'ocultar'], faq: ['faq'], contacto: ['contacto'], condiciones: ['condiciones'], insignias: ['insignias'], apariencia: ['apariencia'], ofertas: ['ofertas'] };
+    const mapa = { estado: ['estado'], anuncios: ['anuncios'], popups: ['popups'], banners: ['banners'], textos: ['textos', 'ocultar'], faq: ['faq'], contacto: ['contacto'], condiciones: ['condiciones'], insignias: ['insignias'], apariencia: ['apariencia'], ofertas: ['ofertas'], articulos: ['articulos'] };
     document.querySelectorAll('.nav-item[data-seccion]').forEach((a) => {
         const s = SECCIONES.find((x) => x.id === a.dataset.seccion);
         const ins = s.insignia ? s.insignia(app) : null;
@@ -482,7 +489,7 @@ function actualizarCromo() {
             (s.id === 'ofertas' && dif.some((d) => d.seccion === 'ocultar' && d.cambios.some((c) => /ofertasVitrina/.test(c.ruta))));
         a.querySelector('.nav-punto').hidden = !cambiado;
     });
-    document.title = (n ? `(${n}) ` : '') + 'Catálogos · HomePoint';
+    document.title = (n ? `(${n}) ` : '') + 'Panel Catálogos HomePoint';
 }
 
 function marcarGuardado(estado) {
@@ -665,7 +672,7 @@ function pantallaRestringida(user) {
         h('div', { class: 'puerta-caja' },
             h('span', { class: 'puerta-icono' }, icono('fa-solid fa-lock')),
             h('h1', null, 'Acceso restringido'),
-            h('p', null, 'El Panel de Catálogos es sólo para usuarios con rol ', h('b', null, 'root'), '.'),
+            h('p', null, 'Panel Catálogos HomePoint es sólo para usuarios con rol ', h('b', null, 'root'), '.'),
             h('p', { class: 'puerta-mail' }, user.email),
             h('div', { class: 'puerta-acciones' },
                 boton('Volver a HomePoint', { variante: 'secundario', icono: 'fa-solid fa-arrow-left', accion: () => { location.href = '../index.html'; } }),

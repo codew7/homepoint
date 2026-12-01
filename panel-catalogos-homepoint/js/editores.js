@@ -6,7 +6,7 @@ import {
     CATALOGOS, MODOS_ESTADO, ESTILOS_ANUNCIO, FORMATOS_POPUP, DISPARADORES, FRECUENCIAS, AUDIENCIAS,
     ACCIONES_CTA, ESTILOS_POPUP, COLORES_INSIGNIA, ACENTOS, DECORACIONES, PLANTILLAS, URL_SITIO,
     nuevoAnuncio, nuevoPopup, nuevoBanner, nuevaInsignia, nuevaPregunta, estadoVigencia, aLista, clonar, diferencias,
-    ofertasPausadasAhora
+    ofertasPausadasAhora, ACCIONES_ARTICULO, TIPOS_REGLA_ARTICULO, nuevaReglaArticulo, valoresRegla, coincideRegla, reglaDeFila, normalizarTxt
 } from './schema.js';
 import {
     h, icono, campo, fila, inputTexto, textarea, inputNumero, interruptor, segmentado, selector, muestras,
@@ -82,6 +82,7 @@ function eventosProgramados(app) {
         ['principal', 'pie'].forEach((k) => c.banners[k].items.forEach((b) => agregar(b, 'Banner ' + (b.alt || k), 'fa-regular fa-images', 'banners')));
         c.insignias.forEach((n) => agregar(n, 'Insignia «' + n.texto + '»', 'fa-solid fa-certificate', 'insignias'));
         if (CATALOGOS[cat].tieneOfertas && c.ofertas.pausadas) agregar(c.ofertas, 'Pausa de ofertas', 'fa-solid fa-tags', 'ofertas');
+        c.articulos.forEach((r) => agregar(r, (r.accion === 'sinStock' ? 'Sin stock forzado' : 'Ocultar artículos') + (r.nota ? ' «' + r.nota + '»' : ''), 'fa-solid fa-eye-slash', 'articulos'));
         if (c.apariencia.decoracion.tipo !== 'ninguna') agregar(c.apariencia.decoracion, 'Decoración ' + c.apariencia.decoracion.tipo, 'fa-solid fa-snowflake', 'apariencia');
     });
     return eventos.sort((a, b) => a.cuando - b.cuando).slice(0, 12);
@@ -122,6 +123,7 @@ const resumen = {
                     accion('Nuevo anuncio', 'fa-solid fa-bullhorn', 'Barra superior con mensaje y enlace', () => app.nuevo('anuncio')),
                     accion('Nuevo pop-up', 'fa-regular fa-window-restore', 'Modal, hoja inferior o aviso flotante', () => app.nuevo('popup')),
                     accion('Aplicar una temporada', 'fa-solid fa-wand-magic-sparkles', 'Navidad, Black Friday, Hot Sale…', () => app.ir('plantillas')),
+                    accion('Ocultar artículos', 'fa-solid fa-eye-slash', 'Categorías o productos que no van en este catálogo', () => app.ir('articulos')),
                     accion('Cambiar el mínimo', 'fa-solid fa-scale-balanced', 'Monto y unidades para envíos', () => app.ir('condiciones')),
                     accion('Ver el catálogo', 'fa-solid fa-arrow-up-right-from-square', 'Abre la versión publicada', () => window.open(URL_SITIO + CATALOGOS[app.cat].archivo, '_blank', 'noopener')))
             }),
@@ -633,6 +635,131 @@ const ofertas = {
     }
 };
 
+/* ===================================================== OCULTAR ARTÍCULOS */
+
+const accionTexto = (a) => (a === 'sinStock' ? 'Sin stock' : 'Oculto');
+
+// Selector de categorías con casillas: guarda los nombres separados por coma.
+function selectorCategorias(c, app, alCambiar) {
+    const elegidas = () => valoresRegla(c.get('')).slice();
+    if (!app.listaCategorias) return h('div', { class: 'lista-vacia' }, 'Leyendo las categorías de la hoja…');
+    const conocidas = new Set(app.listaCategorias.map((x) => normalizarTxt(x.nombre)));
+    // Categorías guardadas que ya no están en la hoja: se muestran para poder quitarlas
+    const huerfanas = elegidas().filter((v) => !conocidas.has(v));
+    const filtro = h('input', { class: 'control', type: 'search', placeholder: 'Buscar categoría…' });
+    const caja = h('div', { class: 'checks checks--categorias' });
+    const opciones = app.listaCategorias.map((x) => ({ nombre: x.nombre, n: x.n })).concat(huerfanas.map((v) => ({ nombre: v, n: 0, huerfana: true })));
+    opciones.forEach((o) => {
+        const input = h('input', { type: 'checkbox', value: o.nombre, checked: elegidas().includes(normalizarTxt(o.nombre)) || null });
+        input.addEventListener('change', () => {
+            const actuales = new Map(String(c.get('valores') || '').split(/[,\n;]+/).map((v) => v.trim()).filter(Boolean).map((v) => [normalizarTxt(v), v]));
+            if (input.checked) actuales.set(normalizarTxt(o.nombre), o.nombre); else actuales.delete(normalizarTxt(o.nombre));
+            c.set('valores', [...actuales.values()].join(', '), { inmediato: true });
+            if (alCambiar) alCambiar();
+        });
+        caja.appendChild(h('label', { class: 'check' + (o.huerfana ? ' check--huerfana' : ''), 'data-nombre': normalizarTxt(o.nombre), title: o.huerfana ? 'Ya no está en la hoja' : null },
+            input, h('span', { class: 'check-texto' }, o.nombre), h('small', { class: 'check-n' }, o.huerfana ? 'no está' : String(o.n))));
+    });
+    filtro.addEventListener('input', () => {
+        const q = normalizarTxt(filtro.value);
+        caja.querySelectorAll('.check').forEach((l) => { l.hidden = !!q && !l.dataset.nombre.includes(q); });
+    });
+    return h('div', { class: 'pila pila--chica' }, app.listaCategorias.length > 12 ? filtro : null, caja);
+}
+
+// Qué artículos toca la regla, con los primeros nombres de muestra
+function vistaCoincidencias(app, regla) {
+    const caja = h('div', { class: 'regla-coincidencias' });
+    const pintar = (r) => {
+        caja.innerHTML = '';
+        if (!app.filas) { caja.appendChild(h('p', { class: 'campo-ayuda' }, 'Leyendo la hoja para mostrar qué artículos coinciden…')); return; }
+        const vals = valoresRegla(r);
+        if (!vals.length) { caja.appendChild(h('p', { class: 'campo-ayuda' }, 'Elegí qué artículos alcanza la regla.')); return; }
+        const hits = app.filas.filter((f) => coincideRegla(r, f, vals));
+        if (!hits.length) { caja.appendChild(h('p', { class: 'campo-ayuda' }, h('span', { class: 'txt-alerta' }, 'Ningún artículo de la hoja coincide.'))); return; }
+        caja.appendChild(h('p', { class: 'campo-ayuda' }, h('span', { class: 'txt-ok' }, `${hits.length} ${hits.length === 1 ? 'artículo' : 'artículos'} ${r.accion === 'sinStock' ? 'se verán sin stock' : 'quedarán ocultos'}.`)));
+        caja.appendChild(h('ul', { class: 'regla-muestra' }, hits.slice(0, 8).map((f) =>
+            h('li', null, h('span', { class: 'regla-muestra-cod' }, f.codigo || '—'), h('span', null, f.nombre), h('small', null, f.categoria)))));
+        if (hits.length > 8) caja.appendChild(h('p', { class: 'campo-ayuda' }, `y ${hits.length - 8} más.`));
+    };
+    pintar(regla);
+    caja.actualizar = pintar;
+    return caja;
+}
+
+// Totales del catálogo con todas las reglas vigentes del borrador
+function resumenReglas(app) {
+    if (!app.filas) return null;
+    const reglas = app.borrador.articulos;
+    let ocultos = 0, sinStock = 0;
+    app.filas.forEach((f) => {
+        const r = reglaDeFila(reglas, f, app.ahora());
+        if (r === 'ocultar') ocultos++; else if (r === 'sinStock') sinStock++;
+    });
+    return h('div', { class: 'ofertas-resumen' },
+        h('span', null, h('strong', null, String(ocultos)), ocultos === 1 ? ' artículo oculto' : ' artículos ocultos'),
+        h('span', null, h('strong', null, String(sinStock)), ' sin stock forzado'),
+        h('span', null, 'de ', h('strong', null, String(app.filas.length)), ' en la hoja'));
+}
+
+const articulos = {
+    id: 'articulos', grupo: 'Comercial', titulo: 'Ocultar artículos', icono: 'fa-solid fa-eye-slash',
+    descripcion: 'Ocultá artículos o categorías enteras sólo en este catálogo, o mostralos sin stock aunque haya. No cambia la hoja ni el stock real.',
+    insignia: (app) => { const n = app.borrador.articulos.filter((a) => estadoVigencia(a, app.ahora()) === 'activo').length; return n ? { texto: String(n) } : null; },
+    render(ctx, app) {
+        app.cargarCategorias();
+        const otro = Object.keys(CATALOGOS).find((c) => c !== app.cat);
+        const lista = listaEditable(ctx, 'articulos', {
+            crear: nuevaReglaArticulo,
+            etiquetaAgregar: 'Agregar regla',
+            vacio: 'Sin reglas: en este catálogo se ve todo lo que está en la hoja.',
+            titulo: (r) => r.nota || (valoresRegla(r).length ? String(r.valores).split(/[,\n;]+/).map((v) => v.trim()).filter(Boolean).slice(0, 3).join(', ') + (valoresRegla(r).length > 3 ? '…' : '') : 'Nueva regla'),
+            subtitulo: (r) => {
+                const vals = valoresRegla(r);
+                const n = app.filas ? app.filas.filter((f) => coincideRegla(r, f, vals)).length : null;
+                const tipo = (TIPOS_REGLA_ARTICULO.find((t) => t.valor === r.tipo) || TIPOS_REGLA_ARTICULO[0]).etiqueta;
+                return h('span', { class: 'item-sub-linea' }, chipVigencia(r, app.ahora()),
+                    h('span', { class: 'item-sub-texto' }, `${accionTexto(r.accion)} · ${tipo}${n === null ? '' : ` · ${n} ${n === 1 ? 'artículo' : 'artículos'}`}`));
+            },
+            cuerpo: (c) => {
+                const tipo = c.get('tipo') || 'categoria';
+                const vista = vistaCoincidencias(app, c.get(''));
+                const refrescar = () => vista.actualizar(c.get(''));
+                const valores = tipo === 'categoria'
+                    ? selectorCategorias(c, app, refrescar)
+                    : textarea(c, 'valores', {
+                        filas: 3, mono: tipo === 'codigos', alCambiar: refrescar,
+                        placeholder: tipo === 'nombre' ? 'mopa, balde escurridor' : 'A102\nB220\nC015'
+                    });
+                return h('div', { class: 'pila' },
+                    campo({ etiqueta: 'Qué hacer', control: segmentado(c, 'accion', ACCIONES_ARTICULO, { alCambiar: () => ctx.render() }),
+                        ayuda: c.get('accion') === 'sinStock'
+                            ? 'Se ven con la etiqueta de sin stock y no se pueden agregar al carrito.'
+                            : 'No aparecen en la grilla, la búsqueda, las categorías ni la vitrina de ofertas.' }),
+                    campo({ etiqueta: 'Aplicar a', control: segmentado(c, 'tipo', TIPOS_REGLA_ARTICULO, { alCambiar: () => { c.set('valores', '', { inmediato: true }); ctx.render(); }, tamano: 'chico' }) }),
+                    campo({
+                        etiqueta: tipo === 'categoria' ? 'Categorías' : tipo === 'nombre' ? 'Palabras del nombre' : 'Códigos de artículo',
+                        control: valores,
+                        ayuda: tipo === 'nombre' ? 'Separadas por coma. Alcanza con que el nombre contenga la palabra («mopa» toma «Mopa giratoria» y «Repuesto mopa»); no distingue mayúsculas ni acentos.'
+                            : tipo === 'codigos' ? 'Un código por renglón o separados por coma.' : null
+                    }),
+                    vista,
+                    campo({ etiqueta: 'Nota interna (opcional)', control: inputTexto(c, 'nota', { placeholder: 'Ej: Cristalería no viaja bien al interior', max: 80 }), ayuda: 'Sólo la ves vos.' }),
+                    campo({ etiqueta: 'Vigencia', control: vigencia(c, '', { alCambiar: () => ctx.render() }) }));
+            }
+        });
+        return h('div', { class: 'pila' },
+            tarjeta({
+                titulo: `Reglas de ${CATALOGOS[app.cat].nombre}`, icono: 'fa-solid fa-eye-slash',
+                descripcion: `Sólo afectan a <b>${CATALOGOS[app.cat].nombre}</b>. Para ${CATALOGOS[otro].nombre}, cambiá de catálogo arriba o copiá la sección desde Plantillas.`,
+                acciones: resumenReglas(app),
+                cuerpo: lista
+            }),
+            aviso('Si alguien ya tenía uno de estos artículos en el carrito, se le quita al publicar. Al enviar el pedido el catálogo vuelve a revisar el stock, así que un artículo oculto o sin stock nunca entra en un pedido nuevo. Si un artículo coincide con una regla de ocultar y otra de sin stock, queda oculto.', 'info'),
+            aviso('Los pedidos que ya existen no cambian, y la hoja tampoco: al borrar o pausar la regla, los artículos vuelven a verse con su stock real.', 'info'));
+    }
+};
+
 /* =============================================================== INSIGNIAS */
 
 const insignias = {
@@ -748,7 +875,7 @@ const plantillas = {
             });
         });
 
-        const SECCIONES = [['anuncios', 'Anuncios'], ['popups', 'Pop-ups'], ['banners', 'Banners'], ['textos', 'Textos'], ['faq', 'Preguntas'], ['apariencia', 'Apariencia'], ['insignias', 'Insignias'], ['ofertas', 'Ofertas'], ['condiciones', 'Condiciones'], ['estado', 'Estado'], ['contacto', 'Contacto']];
+        const SECCIONES = [['anuncios', 'Anuncios'], ['popups', 'Pop-ups'], ['banners', 'Banners'], ['textos', 'Textos'], ['faq', 'Preguntas'], ['apariencia', 'Apariencia'], ['insignias', 'Insignias'], ['ofertas', 'Ofertas'], ['articulos', 'Ocultar artículos'], ['condiciones', 'Condiciones'], ['estado', 'Estado'], ['contacto', 'Contacto']];
         const elegirSecciones = (preseleccion) => {
             const caja = h('div', { class: 'checks' });
             SECCIONES.forEach(([k, n]) => caja.appendChild(h('label', { class: 'check' }, h('input', { type: 'checkbox', value: k, checked: preseleccion.includes(k) || null }), h('span', null, n))));
@@ -833,5 +960,5 @@ const historial = {
     }
 };
 
-export const SECCIONES = [resumen, estado, anuncios, popups, banners, textos, faq, contacto, condiciones, ofertas, insignias, apariencia, plantillas, historial];
+export const SECCIONES = [resumen, estado, anuncios, popups, banners, textos, faq, contacto, condiciones, ofertas, articulos, insignias, apariencia, plantillas, historial];
 export { sanear };

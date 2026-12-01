@@ -1,4 +1,4 @@
-# Panel de Catálogos
+# Panel Catálogos HomePoint
 
 Administra la interfaz de `CatalogoWeb/catalogo.html` (Mayorista) y `CatalogoWeb/catalogoInterior.html` (Interior) sin tocar su código. Desde acá se manejan anuncios, pop-ups, banners, textos, FAQ, contacto, mínimos y descuento, pausa de pedidos, ofertas (sólo Mayorista), color de acento, decoración de temporada e insignias. Incluye borrador con autoguardado, vista previa en vivo, historial y plantillas.
 
@@ -7,7 +7,7 @@ No toca el registro de pedidos ni de clientes: la pausa sólo impide *enviar* de
 ## Cómo funciona
 
 ```
-homepoint/catalogos (solo root)
+homepoint/panel-catalogos-homepoint (solo root)
   ├─ borrador  → catalogoCMS/borrador/{mayorista|interior}   (autosave)
   ├─ publicar  → catalogoCMS/publicado/{cat} + historial/{cat}/{id}
   └─ preview   → iframe del catálogo con ?cmsPreview=1 + postMessage
@@ -29,7 +29,7 @@ CatalogoWeb/cms/catalogo-cms.js
    }
    ```
 3. **Publicar `CatalogoWeb`** (push a GitHub Pages). Sube la carpeta `cms/`, los HTML con los atributos `data-cms` y el `catalogo.js` regenerado.
-4. **Publicar `homepoint`**. El panel queda en **Administración → Catálogos Web**.
+4. **Publicar `homepoint`**. El panel queda en **Administración → Panel Catálogos HomePoint** (carpeta `panel-catalogos-homepoint/`, que hasta el 2026-12-01 se llamaba `catalogos/`).
 
 ## Mantenimiento
 
@@ -43,6 +43,10 @@ CatalogoWeb/cms/catalogo-cms.js
   - La pausa se resuelve en vivo: `catalogo-cms.js` expone `HPCMS.ofertasPausadas()`, y `catalogoRAW.js` (`ofertasActivas()`) redibuja vitrina, grilla y carrito cuando cambia. El carrito guarda `precioOferta` aunque estén pausadas, para cobrarlo al reanudarlas.
   - Para llevar a la vitrina: enlace `#ofertas` en anuncios o banners; en pop-ups, acción «Ver las ofertas» (`ctaTipo: 'ofertas'`).
   - Una sección con `disponible(meta)` en `editores.js` sólo aparece en los catálogos que cumplen (Ofertas usa `tieneOfertas` de `schema.js`).
+- **Ocultar artículos (por catálogo):** reglas en `articulos[]` con `accion` (`ocultar` | `sinStock`), `tipo` (`categoria` | `nombre` | `codigos`), `valores`, `nota` y vigencia. No distinguen mayúsculas ni acentos; «nombre» busca el texto dentro del nombre. Si coinciden las dos acciones, gana ocultar.
+  - El runtime las resuelve con `HPCMS.reglaArticulo(fila)` (cacheado por fila). Los catálogos (`catalogoRAW.js`, `catalogoInteriorRAW.js` y `catalogoInterior.js`) guardan la hoja completa en `productosHoja`, arman `productos` sin los ocultos y hacen que `getStockDe()` devuelva 0. Así también los frena `validarStockCarrito()`, que relee la hoja al enviar.
+  - «Sin stock» se comporta como un agotado real: con «Solo disponibles» activado (el valor por defecto) no se ve; al apagarlo aparece con «Sin stock» y el botón bloqueado.
+  - `catalogoInterior.js` sigue ocultando la categoría «Moda» en el código. Se puede reemplazar por una regla del panel: primero publicar la regla y después sacar esa línea.
 - **Probar la vista previa contra un servidor local:** en la consola del panel, correr `localStorage.setItem('hpcms:urlBase', 'http://127.0.0.1:8000/')`. Se vuelve a producción con `localStorage.removeItem('hpcms:urlBase')`.
 
 ## Atajos

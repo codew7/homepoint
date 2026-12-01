@@ -194,6 +194,17 @@ export const COLORES_INSIGNIA = [
     { valor: 'festivo', etiqueta: 'Festivo', muestra: 'linear-gradient(120deg,#b91c1c,#15803d)' }
 ];
 
+export const ACCIONES_ARTICULO = [
+    { valor: 'ocultar', etiqueta: 'Ocultar', icono: 'fa-solid fa-eye-slash' },
+    { valor: 'sinStock', etiqueta: 'Mostrar sin stock', icono: 'fa-solid fa-ban' }
+];
+
+export const TIPOS_REGLA_ARTICULO = [
+    { valor: 'categoria', etiqueta: 'Categorías' },
+    { valor: 'nombre', etiqueta: 'Nombre contiene' },
+    { valor: 'codigos', etiqueta: 'Códigos' }
+];
+
 export const ACENTOS = [
     { valor: '', etiqueta: 'Original del catálogo' },
     { valor: '#376550', etiqueta: 'Verde HomePoint' },
@@ -247,11 +258,13 @@ export function configVacia() {
         insignias: [],
         // Pausa de las ofertas de la columna J (sólo catálogos con tieneOfertas).
         // desde/hasta acotan la pausa: vacío = desde ya / hasta que se reanuden a mano.
-        ofertas: { pausadas: false, desde: 0, hasta: 0 }
+        ofertas: { pausadas: false, desde: 0, hasta: 0 },
+        // Reglas por catálogo: ocultar artículos o mostrarlos sin stock (ver nuevaReglaArticulo)
+        articulos: []
     };
 }
 
-const LISTAS = ['anuncios.items', 'popups', 'banners.principal.items', 'banners.pie.items', 'faq.extra', 'insignias'];
+const LISTAS = ['anuncios.items', 'popups', 'banners.principal.items', 'banners.pie.items', 'faq.extra', 'insignias', 'articulos'];
 
 function esObjeto(v) { return v && typeof v === 'object' && !Array.isArray(v); }
 
@@ -327,6 +340,13 @@ export function nuevaInsignia() {
     return { id: nuevoId('n'), activo: true, texto: 'Nuevo', color: 'acento', tipo: 'codigos', valores: '', desde: 0, hasta: 0 };
 }
 
+// accion: 'ocultar' | 'sinStock' · tipo: 'categoria' | 'nombre' | 'codigos'
+// valores: separados por coma o renglón. «nombre» busca el texto dentro del nombre
+// del artículo, sin distinguir mayúsculas ni acentos.
+export function nuevaReglaArticulo() {
+    return { id: nuevoId('r'), activo: true, accion: 'ocultar', tipo: 'categoria', valores: '', nota: '', desde: 0, hasta: 0 };
+}
+
 export function nuevaPregunta() {
     return { id: nuevoId('q'), activo: true, pregunta: '', respuesta: '', posicion: 'inicio', desde: 0, hasta: 0 };
 }
@@ -357,7 +377,8 @@ const ETIQUETAS_SECCION = {
     contacto: 'Contacto',
     apariencia: 'Apariencia',
     insignias: 'Insignias',
-    ofertas: 'Ofertas'
+    ofertas: 'Ofertas',
+    articulos: 'Ocultar artículos'
 };
 
 function aplanar(obj, prefijo = '', salida = {}) {
@@ -438,6 +459,11 @@ export function validar(cfg) {
     c.insignias.forEach((n, i) => { if (!n.texto) errores.push(`Insignia ${i + 1}: falta el texto.`); rango(n, `Insignia ${i + 1}`); });
     if (c.apariencia.acento && !/^#[0-9a-f]{6}$/i.test(c.apariencia.acento)) errores.push('Apariencia: el color de acento no es válido.');
     if (c.ofertas.pausadas) rango(c.ofertas, 'Pausa de ofertas');
+    c.articulos.forEach((r, i) => {
+        const n = `Regla de artículos ${i + 1}${r.nota ? ' («' + r.nota + '»)' : ''}`;
+        if (r.activo !== false && !valoresRegla(r).length) errores.push(`${n}: falta indicar qué artículos.`);
+        rango(r, n);
+    });
     return errores;
 }
 
@@ -571,4 +597,36 @@ export function ofertasPausadasAhora(cfg, ahora = Date.now()) {
     const o = cfg && cfg.ofertas;
     if (!o || o.pausadas !== true) return false;
     return estadoVigencia({ desde: o.desde, hasta: o.hasta }, ahora) === 'activo';
+}
+
+/* --------------------------------------------- reglas de artículos (panel) */
+
+// Mismo criterio que reglaArticulo() de CatalogoWeb/cms/catalogo-cms.js
+export function normalizarTxt(v) {
+    let t = String(v == null ? '' : v).toLowerCase();
+    try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) { /* nada */ }
+    return t.replace(/\s+/g, ' ').trim();
+}
+
+export function valoresRegla(r) {
+    return String((r && r.valores) || '').split(/[,\n;]+/).map(normalizarTxt).filter(Boolean);
+}
+
+// fila: { categoria, codigo, nombre }
+export function coincideRegla(r, fila, valores = valoresRegla(r)) {
+    if (!valores.length || !fila) return false;
+    if (r.tipo === 'categoria') return valores.includes(normalizarTxt(fila.categoria));
+    if (r.tipo === 'nombre') { const n = normalizarTxt(fila.nombre); return valores.some((v) => n.includes(v)); }
+    return valores.includes(normalizarTxt(fila.codigo));
+}
+
+// Resultado de todas las reglas vigentes sobre una fila: 'ocultar' gana a 'sinStock'
+export function reglaDeFila(reglas, fila, ahora = Date.now()) {
+    let res = null;
+    for (const r of reglas) {
+        if (estadoVigencia(r, ahora) !== 'activo' || !coincideRegla(r, fila)) continue;
+        res = r.accion === 'sinStock' ? 'sinStock' : 'ocultar';
+        if (res === 'ocultar') break;
+    }
+    return res;
 }
