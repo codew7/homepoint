@@ -1747,10 +1747,28 @@
 
     .pv-alias-row {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 9px;
       margin-top: 4px;
     }
+    /* Datos de la cuenta del alias (aliasReferencias, de ../alias.html): una
+       linea gris debajo del campo, alineada con el input */
+    .pv-alias-ref {
+      flex: 0 0 100%;
+      display: flex;
+      align-items: flex-start;
+      gap: 5px;
+      margin-top: -4px;
+      padding-left: 43px;
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--ink-4);
+      min-width: 0;
+    }
+    .pv-alias-ref[hidden] { display: none; }
+    .pv-alias-ref svg { flex: none; width: 12px; height: 12px; margin-top: 1px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .pv-alias-ref span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .pv-alias-row > span:first-child {
       font-size: 10px;
       font-weight: 700;
@@ -6680,6 +6698,7 @@
               <div class="msg-dropdown-item" data-msg="1"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg><span>Saludo inicial</span></div>
               <div class="msg-dropdown-item" data-msg="2"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="2" x2="12" y2="22"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg><span>Cotizaci&oacute;n</span></div>
               <div class="msg-dropdown-item msg-toggle" id="msgToggleValidez" role="switch" aria-checked="false" title="Agrega &quot;Cotizaci&oacute;n v&aacute;lida por 24 horas&quot; al final de la cotizaci&oacute;n. Vale para todos los vendedores."><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7v5l3 2"></path></svg><span>Validez 24 h</span><span class="mt-sw" aria-hidden="true"></span></div>
+              <div class="msg-dropdown-item msg-toggle" id="msgToggleFaltantes" role="switch" aria-checked="true" title="Agrega &quot;Si al preparar tu pedido alg&uacute;n art&iacute;culo no estuviera disponible...&quot; al final de la cotizaci&oacute;n (solo si quedan art&iacute;culos sin separar). Vale para todos los vendedores."><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg><span>Aviso faltantes</span><span class="mt-sw" aria-hidden="true"></span></div>
               <div class="msg-dropdown-item" data-msg="3"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9 5 3h14l2 6"></path><path d="M3 9h18v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0Z"></path><path d="M5 13v8h14v-8"></path><path d="M10 21v-5h4v5"></path></svg><span>Convertir a retiro</span></div>
             </div>
           </div>
@@ -8785,6 +8804,8 @@
       panel += '<button type="button" class="pv-alias-atajo' + (aliasEsHP ? ' is-on' : '') + '" id="pvAliasHP"' +
         ' aria-pressed="' + aliasEsHP + '" title="Usar ' + ALIAS_HP + ' (titular ' + ALIAS_HP_TITULAR + ')"' +
         ' aria-label="Usar el alias ' + ALIAS_HP + '">' + IC_ALIAS_HP + '<span>HP</span></button>';
+      // Datos de la cuenta del alias (los carga ../alias.html); van en la cotizacion
+      panel += pvAliasRefHtml(pagos.alias);
       panel += '</div>';
       panel += '</div>';
 
@@ -17029,9 +17050,15 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       if (envio      > 0) texto += '\n- Envío $ '     + envio.toLocaleString('es-AR');
       texto += '\n- Total $ ' + totalFinal.toLocaleString('es-AR');
       texto += '\n- Medio de Pago: ' + medioPago;
+      // Alias y datos de la cuenta en un bloque aparte (renglon vacio antes y
+      // despues), cada dato con guion como el resto de la cotizacion.
       if (medioPago === 'Transferencia' && aliasValue) {
-        texto += '\n- ALIAS: ' + aliasValue;
-        if (pvAliasEsHP(aliasValue)) texto += '\n- Titular: ' + ALIAS_HP_TITULAR;
+        texto += '\n\n- ALIAS: ' + aliasValue;
+        const refAlias = pvAliasReferencia(aliasValue);
+        if (refAlias) {
+          texto += refAlias.split('\n').map(l => '\n- ' + l.replace(/^[-–•*·]+\s*/, '')).join('');
+        } else if (pvAliasEsHP(aliasValue)) texto += '\n- Titular: ' + ALIAS_HP_TITULAR;
+        texto += '\n';
       }
       // Entrega elegida en el panel (o la guardada); sin ninguna, retira en el
       // local. Mismos textos que el indicador de la lista de pendientes.
@@ -17048,9 +17075,9 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           'https://www.home-point.com.ar/pedidos.html?id=' + pedidoId;
       }
       // Se cobra antes de separar: si algo no aparece, se devuelve (Faltantes abonados).
-      // Con todo ya separado la aclaracion sobra.
+      // Con todo ya separado la aclaracion sobra. Se apaga desde el menu de WhatsApp.
       const itemsCot = (pedidoActual && pedidoActual.items) || [];
-      if (itemsCot.some(it => it.listo !== 'y')) {
+      if (pvAvisoFaltantes && itemsCot.some(it => it.listo !== 'y')) {
         texto += '\n\n_Si al preparar tu pedido algún artículo no estuviera disponible, te devolvemos ese importe o te ofrecemos un reemplazo._';
       }
       if (pvValidez24h) texto += '\n\n_Cotización válida por 24 horas._';
@@ -17086,6 +17113,36 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         console.warn('No se pudo guardar validez 24 h:', err);
         pvValidez24h = !nuevo;
         pvPintarValidez24h();
+        showToast('No se pudo guardar el ajuste');
+      });
+    }
+
+    // Aclaracion de faltantes ("Si al preparar tu pedido algun articulo no
+    // estuviera disponible..."). Igual que la validez, pero prendida por defecto:
+    // solo se apaga si el nodo vale false.
+    let pvAvisoFaltantes = true;
+    const pvFaltantesRef = db.ref('ajustes/cotizacionAvisoFaltantes');
+    function pvPintarAvisoFaltantes() {
+      const el = document.getElementById('msgToggleFaltantes');
+      if (el) el.setAttribute('aria-checked', pvAvisoFaltantes ? 'true' : 'false');
+    }
+    let pvFaltantesSuscrito = false;
+    firebase.auth().onAuthStateChanged(user => {
+      if (!user || pvFaltantesSuscrito) return;
+      pvFaltantesSuscrito = true;
+      pvFaltantesRef.on('value', snap => { pvAvisoFaltantes = snap.val() !== false; pvPintarAvisoFaltantes(); },
+        err => { pvFaltantesSuscrito = false; console.warn('ajustes/cotizacionAvisoFaltantes:', err); });
+    });
+    function pvToggleAvisoFaltantes() {
+      const nuevo = !pvAvisoFaltantes;
+      pvAvisoFaltantes = nuevo;
+      pvPintarAvisoFaltantes();
+      pvFaltantesRef.set(nuevo).then(() => {
+        showToast(nuevo ? 'Aviso de faltantes activado' : 'Aviso de faltantes desactivado');
+      }).catch(err => {
+        console.warn('No se pudo guardar aviso de faltantes:', err);
+        pvAvisoFaltantes = !nuevo;
+        pvPintarAvisoFaltantes();
         showToast('No se pudo guardar el ajuste');
       });
     }
@@ -17361,6 +17418,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           this.setSelectionRange(start, end);
           programarActualizacion('pedidos/' + pedidoId + '/pagos', { alias: this.value.trim() });
           pvAliasPintarAtajo();
+          pvAliasPintarRef();
         });
         // Atajo HP: completa el alias y lo guarda por el mismo camino que tipearlo.
         const aliasHP = document.getElementById('pvAliasHP');
@@ -17497,6 +17555,41 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         });
         pvAliasRender();
       }, e => console.error('Error cargando uso de alias:', e));
+      // Datos de la cuenta de cada alias (los carga alias.html). Las reglas
+      // solo dejan leerlos a admins, igual que el campo de alias.
+      db.ref('aliasReferencias').on('value', snap => {
+        aliasReferencias = {};
+        Object.values(snap.val() || {}).forEach(v => {
+          if (v && v.alias && typeof v.texto === 'string' && v.texto.trim()) {
+            aliasReferencias[String(v.alias).trim().toUpperCase()] = v.texto;
+          }
+        });
+        pvAliasPintarRef();
+      }, e => console.warn('Sin acceso a datos de cuenta de alias:', e && e.code));
+    }
+
+    // Texto de la cuenta del alias, sin renglones vacios ni espacios de mas
+    let aliasReferencias = {};
+    function pvAliasReferencia(alias) {
+      const t = aliasReferencias[String(alias || '').trim().toUpperCase()] || '';
+      return t.replace(/\r\n?/g, '\n').split('\n')
+        .map(l => l.replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n');
+    }
+
+    const IC_ALIAS_REF = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><circle cx="9" cy="11" r="2"></circle><path d="M6.5 16c.5-1.3 1.4-2 2.5-2s2 .7 2.5 2M14 10h4M14 13.5h3"></path></svg>';
+
+    function pvAliasRefHtml(alias) {
+      const ref = pvAliasReferencia(alias);
+      return '<div class="pv-alias-ref" id="pvAliasRef"' + (ref ? '' : ' hidden') +
+        ' title="' + escapeHtml(ref) + '">' + IC_ALIAS_REF +
+        '<span>' + escapeHtml(ref.split('\n').join(' · ')) + '</span></div>';
+    }
+
+    function pvAliasPintarRef() {
+      const el = document.getElementById('pvAliasRef');
+      const input = document.getElementById('pvAlias');
+      if (!el || !input) return;
+      el.outerHTML = pvAliasRefHtml(input.value);
     }
 
     function guardarAliasEnLocalStorage(nuevoAlias) {
@@ -18288,6 +18381,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       if (!item) return;
       // El interruptor no cierra el menu: se ve el cambio y se puede seguir.
       if (item.id === 'msgToggleValidez') { e.stopPropagation(); pvToggleValidez24h(); return; }
+      if (item.id === 'msgToggleFaltantes') { e.stopPropagation(); pvToggleAvisoFaltantes(); return; }
       msgDropdown.classList.remove('active');
       // "Abrir chat" es un <a> con su propio href: el navegador lo abre solo.
       if (!item.dataset.msg) return;
