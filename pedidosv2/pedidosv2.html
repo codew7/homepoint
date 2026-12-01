@@ -1483,6 +1483,49 @@
     .fa-btn--wa:hover { background: var(--ok); color: #fff; filter: brightness(1.07); }
     .fa-btn:disabled { opacity: .45; pointer-events: none; }
 
+    /* =========================================
+       PANEL DERECHO · CONFIANZA DEL PEDIDO
+       ========================================= */
+    .conf-card {
+      --c: var(--ok); --c-soft: var(--ok-soft);
+      flex: none;
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--c);
+      border-radius: var(--r2);
+      background: var(--surface);
+      padding: 12px 13px 13px;
+    }
+    .conf-card[hidden] { display: none; }
+    .conf-card.conf--warn { --c: var(--warn); --c-soft: var(--warn-soft); }
+    .conf-card.conf--bad  { --c: var(--bad);  --c-soft: var(--bad-soft); }
+    .conf-head { display: flex; align-items: baseline; gap: 8px; }
+    .conf-titulo { flex: 1; font-size: 12px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; color: var(--ink-2); }
+    .conf-pct { font-family: var(--font-mono); font-size: 22px; font-weight: 800; letter-spacing: -.6px; color: var(--c); }
+    .conf-barra { height: 6px; margin-top: 6px; border-radius: 3px; background: var(--c-soft); overflow: hidden; }
+    .conf-barra span { display: block; height: 100%; border-radius: 3px; background: var(--c); transition: width .25s ease-out; }
+    .conf-consejo { margin-top: 7px; font-size: 12px; line-height: 1.4; color: var(--ink-3); text-wrap: pretty; }
+    .conf-lista { list-style: none; margin: 8px 0 0; padding: 0; }
+    .conf-fila { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+    .conf-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .conf-nombre { font-size: 12.5px; font-weight: 600; color: var(--ink); line-height: 1.3; overflow-wrap: anywhere; }
+    .conf-det { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+    .conf-btn {
+      flex: none; height: 32px; padding: 0 12px;
+      border: 1px solid var(--line); border-radius: var(--r2);
+      background: var(--surface); color: var(--ink-2);
+      font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+      transition: background .14s, color .14s, transform .12s;
+    }
+    .conf-btn:hover { background: var(--surface-2); color: var(--ink); }
+    .conf-btn:active { transform: scale(.96); }
+    .conf-reset {
+      display: block; width: 100%; margin-top: 6px; padding: 6px;
+      border: none; background: transparent;
+      font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink-3);
+      text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+    }
+    .conf-reset:hover { color: var(--ink); }
+
     /* Modal de registro */
     .fa-modal .btn-accent {
       height: 46px; border-radius: var(--r2); border: 1px solid transparent;
@@ -8507,6 +8550,7 @@
       const mainContent = document.getElementById('mainContent');
       const sidePanel = document.getElementById('sidePanelCards');
       if (!pedidoActual) return;
+      if (!isBlocked) confSellarBase();
 
       const cliente = pedidoActual.cliente || {};
       const items = pedidoActual.items || [];
@@ -8680,6 +8724,9 @@
         // Comprobantes de pago asignados (lo llena pvCompCargar)
         panel += '<div class="pv-comp" id="pvComprobantes" hidden></div>';
       }
+
+      // Confianza: va antes de los totales, que es donde se decide cobrar.
+      panel += confRenderTarjeta();
 
       // Totales
       const totalSubtotal = pvCalcSubtotal();
@@ -9125,6 +9172,8 @@
       if (!pedidoActual || !pedidoActual.items[idx]) return;
       const qty = Math.max(1, (pedidoActual.items[idx].cantidad || 1) + delta);
       pedidoActual.items[idx].cantidad = qty;
+      // Lo revisado valia para la cantidad anterior: si sube, hay que volver a mirar.
+      if (delta > 0) delete pedidoActual.items[idx].visto;
       const card = document.querySelector('.item-card[data-idx="' + idx + '"]');
       if (card) {
         const display = card.querySelector('.qty-value');
@@ -9138,6 +9187,7 @@
       }
       actualizarContador();
       actualizarCalculosPV();
+      confPintar();
       reiniciarTimerQty();  // ajustes sucesivos no deben cerrar el stepper
       programarActualizacion('pedidos/' + pedidoId, { items: pedidoActual.items });
     }
@@ -9170,6 +9220,8 @@
         console.error('Error al guardar check:', err);
         skipNextListenerUpdate = false;
       });
+
+      confPintar();
 
       // Manipulación directa del DOM en lugar de re-render completo
       if (!card) {
@@ -9294,10 +9346,11 @@
 
       // Eliminar de Firebase inmediatamente
       try {
-        await db.ref('pedidos/' + pedidoId).update({
+        // confQuitados: para el aprendizaje de confianza, borrar = no estaba.
+        await db.ref('pedidos/' + pedidoId).update(Object.assign({
           items: pedidoActual.items,
           lastUpdated: Date.now()
-        });
+        }, confQuitadoUpdates(itemEliminado, parseInt(itemEliminado.cantBase || itemEliminado.cantidad, 10) || 1)));
         // Registrar en log de faltantes (Firebase), despues de guardar items
         // para que el listener no traiga de vuelta la lista vieja.
         guardarFaltante(itemEliminado);
@@ -9600,12 +9653,21 @@
       else nuevosItems[faIdx] = Object.assign({}, it, { cantidad: (it.cantidad || 1) - qty });
 
       faCerrarModal();
+      // Aprendizaje: si el pedido ya se conto al despachar, la falta se anota
+      // directo (y se descuenta el "salio completo"); si no, queda en
+      // confQuitados para contarse en el despacho.
+      const yaContado = !!pedidoActual.confContado;
+      const extraConf = yaContado ? {} : confQuitadoUpdates(it, qty);
       try {
-        await db.ref('pedidos/' + pedidoId).update({
+        await db.ref('pedidos/' + pedidoId).update(Object.assign({
           items: nuevosItems,
           faltantesAbonados: lista,
           lastUpdated: Date.now()
-        });
+        }, extraConf));
+        if (yaContado) {
+          const k = confClave(it.codigo);
+          if (k) confRegistrar({ [k]: { codigo: it.codigo, nombre: it.nombre || '', pidio: it.cantidad || qty, salio: (it.cantidad || qty) - qty, falla: true } }, true);
+        }
         pedidoActual.items = nuevosItems;
         pedidoActual.faltantesAbonados = lista;
         guardarFaltante({ nombre: it.nombre, codigo: it.codigo, cantidad: qty });
@@ -9662,6 +9724,266 @@
 
     // Tarjeta del panel derecho, debajo de los totales. Solo aparece si hay
     // algun faltante registrado.
+    // ==========================================
+    // CONFIANZA DEL PEDIDO
+    // Estima que tan probable es que haya toda la mercaderia, para poder pedir
+    // el pago ANTES de separar. El stock de la planilla no siempre es real, asi
+    // que no alcanza con "hay stock": cuanto mas sobra (Munro + Caseros, mismo
+    // peso) despues de cubrir lo pedido, mas confiable. Los articulos dudosos se
+    // listan para revisarlos a mano; "Lo vi" los deja en 100% (items[].visto).
+    // El % del pedido es el producto de los de cada articulo: muchos articulos
+    // "casi seguros" juntos suman riesgo, igual que en la realidad.
+    // ==========================================
+    const CONF_VERDE = 90;     // desde aca se puede cobrar sin revisar
+    const CONF_AMARILLO = 70;  // entre 70 y 89: revisar los dudosos
+    const CONF_DUDOSO = 0.95;  // por debajo de esto el articulo se lista
+
+    function confStockTotal(codigo) {
+      const s = sheetsData[codigo] || {};
+      const m = Number.isFinite(s.stock) ? s.stock : null;
+      const c = Number.isFinite(s.stockCaseros) ? s.stockCaseros : null;
+      if (m === null && c === null) return null;
+      return Math.max(0, m || 0) + Math.max(0, c || 0);
+    }
+
+    // Probabilidad (0..1) de un articulo y el motivo corto que se muestra.
+    function confItem(it) {
+      if (it.listo === 'y') return { p: 1, motivo: 'Separado' };
+      if (it.visto === 'y') return { p: 1, motivo: 'Visto' };
+      const base = confItemBase(it);
+      // Historial (etapa 2): si el articulo falto hace poco, pesa menos.
+      const h = confHistFactor(it.codigo);
+      if (h.factor < 1) {
+        return { p: base.p * h.factor, motivo: base.motivo + ' · faltó ' + h.fallas + ' de ' + h.veces };
+      }
+      return base;
+    }
+
+    function confItemBase(it) {
+      const stock = confStockTotal(it.codigo);
+      const cant = parseInt(it.cantidad, 10) || 1;
+      if (stock === null) return { p: 0.5, motivo: 'Sin dato de stock' };
+      if (stock <= 0) return { p: 0.05, motivo: 'Sin stock' };
+      const margen = stock - cant;
+      if (margen < 0) return { p: 0.2, motivo: 'Pide ' + cant + ', hay ' + stock };
+      if (margen === 0) return { p: 0.7, motivo: 'Justo: hay ' + stock };
+      if (margen <= 2) return { p: 0.88, motivo: 'Sobran ' + margen };
+      if (margen <= 9) return { p: 0.96, motivo: 'Sobran ' + margen };
+      return { p: 0.99, motivo: 'Stock holgado' };
+    }
+
+    function confCalcular() {
+      const items = (pedidoActual && pedidoActual.items) || [];
+      let p = 1;
+      const dudosos = [];
+      items.forEach((it, idx) => {
+        const r = confItem(it);
+        p *= r.p;
+        if (r.p < CONF_DUDOSO) dudosos.push({ idx, it, p: r.p, motivo: r.motivo });
+      });
+      dudosos.sort((a, b) => a.p - b.p);
+      const vistos = items.filter(it => it.visto === 'y' && it.listo !== 'y');
+      return { pct: Math.round(p * 100), dudosos, vistos };
+    }
+
+    // Solo tiene sentido mientras el pedido se puede cobrar y no esta todo separado.
+    function confAplica() {
+      if (!pedidoActual || isBlocked) return false;
+      const items = pedidoActual.items || [];
+      if (!items.length || items.every(it => it.listo === 'y')) return false;
+      return estadoPago(pedidoActual.nota) !== 'pagado';
+    }
+
+    function confRenderTarjeta() {
+      if (!confAplica()) return '<div id="confCard" hidden></div>';
+      const r = confCalcular();
+      const nivel = r.pct >= CONF_VERDE ? 'ok' : r.pct >= CONF_AMARILLO ? 'warn' : 'bad';
+      const consejo = nivel === 'ok'
+        ? 'Se puede pedir el pago antes de separar.'
+        : nivel === 'warn'
+          ? 'Revis&aacute; los dudosos y marc&aacute; &laquo;Lo vi&raquo; antes de cobrar.'
+          : 'Avis&aacute; al cliente qu&eacute; art&iacute;culos est&aacute;n en duda.';
+      let h = '<section id="confCard" class="conf-card conf--' + nivel + '" aria-label="Confianza del pedido">';
+      h += '<div class="conf-head"><span class="conf-titulo">Confianza</span>' +
+        '<span class="conf-pct">' + r.pct + '%</span></div>';
+      h += '<div class="conf-barra"><span style="width:' + r.pct + '%"></span></div>';
+      h += '<div class="conf-consejo">' + consejo + '</div>';
+      if (r.dudosos.length) {
+        h += '<ul class="conf-lista">';
+        r.dudosos.forEach(d => {
+          h += '<li class="conf-fila">' +
+            '<div class="conf-info">' +
+              '<span class="conf-nombre">' + escapeHtml(d.it.nombre || 'Sin nombre') + '</span>' +
+              '<span class="conf-det">' + escapeHtml(d.motivo) + ' &middot; ' + Math.round(d.p * 100) + '%</span>' +
+            '</div>' +
+            '<button type="button" class="conf-btn" onclick="confMarcarVisto(' + d.idx + ', true)" title="Lo revis&eacute; y est&aacute;">Lo vi</button>' +
+          '</li>';
+        });
+        h += '</ul>';
+      }
+      if (r.vistos.length) {
+        h += '<button type="button" class="conf-reset" onclick="confLimpiarVistos()">' +
+          r.vistos.length + ' revisado' + (r.vistos.length > 1 ? 's' : '') + ' &middot; deshacer</button>';
+      }
+      h += '</section>';
+      return h;
+    }
+
+    // Repinta solo la tarjeta (cambios de cantidad o de check no rehacen todo).
+    function confPintar() {
+      const el = document.getElementById('confCard');
+      if (el) el.outerHTML = confRenderTarjeta();
+    }
+
+    function confGuardarItems() {
+      skipNextListenerUpdate = true;
+      db.ref('pedidos/' + pedidoId).update({ items: pedidoActual.items, lastUpdated: Date.now() }).catch(err => {
+        console.error('Error al guardar revisado:', err);
+        skipNextListenerUpdate = false;
+        showToast('No se pudo guardar');
+      });
+    }
+
+    function confMarcarVisto(idx, visto) {
+      if (!pedidoActual || isBlocked || !pedidoActual.items[idx]) return;
+      if (visto) pedidoActual.items[idx].visto = 'y';
+      else delete pedidoActual.items[idx].visto;
+      confGuardarItems();
+      confPintar();
+    }
+
+    function confLimpiarVistos() {
+      if (!pedidoActual || isBlocked) return;
+      pedidoActual.items.forEach(it => { delete it.visto; });
+      confGuardarItems();
+      confPintar();
+    }
+
+    // ==========================================
+    // CONFIANZA · APRENDIZAJE (etapa 2)
+    // Por articulo se lleva cuantas veces salio completo (ok) y cuantas falto
+    // (falla), en stockConfianza/{codigo}. Se cuenta una sola vez por pedido,
+    // al despachar, comparando lo que pidio el cliente (items[].cantBase) con
+    // lo que salio. Borrar un articulo o bajarle la cantidad en esta pantalla
+    // es siempre por falta de stock (el cliente cambia su pedido desde otro
+    // archivo, que reescribe los items y con eso renueva cantBase).
+    // Los borrados se anotan en pedidos/{id}/confQuitados: el log de
+    // faltantes se puede limpiar, esto no. Las fallas de mas de 30 dias se
+    // olvidan. La lista para recontar vive en auditoriaStock.html.
+    // ==========================================
+    const CONF_OLVIDO_MS = 30 * 24 * 60 * 60 * 1000;
+    const CONF_COLCHON = 5;   // un solo error aislado no hunde al articulo
+    let confHist = {};
+
+    function confClave(codigo) {
+      return String(codigo || '').trim().replace(/[.#$\[\]\/]/g, '_');
+    }
+
+    // Una lectura al iniciar sesion: el nodo es chico y cambia poco.
+    let confHistPedido = false;
+    firebase.auth().onAuthStateChanged(user => {
+      if (!user || confHistPedido) return;
+      confHistPedido = true;
+      db.ref('stockConfianza').once('value').then(snap => {
+        confHist = snap.val() || {};
+        if (pedidoActual) confPintar();
+      }).catch(err => {
+        confHistPedido = false;
+        console.warn('stockConfianza:', err);
+      });
+    });
+
+    function confFallasVigentes(h) {
+      if (!h || !h.falla || !h.ultFalla) return 0;
+      return (Date.now() - h.ultFalla) <= CONF_OLVIDO_MS ? h.falla : 0;
+    }
+
+    function confHistFactor(codigo) {
+      const h = confHist[confClave(codigo)];
+      const fallas = confFallasVigentes(h);
+      if (!fallas) return { factor: 1, fallas: 0, veces: 0 };
+      const ok = h.ok || 0;
+      return { factor: (ok + CONF_COLCHON) / (ok + fallas + CONF_COLCHON), fallas, veces: ok + fallas };
+    }
+
+    // Lo que pidio el cliente: se fija la primera vez que esta pantalla ve el
+    // item y viaja con la proxima escritura de items.
+    function confSellarBase() {
+      ((pedidoActual && pedidoActual.items) || []).forEach(it => {
+        if (it && it.cantBase == null) it.cantBase = parseInt(it.cantidad, 10) || 1;
+      });
+    }
+
+    // Campos para sumar a un update de pedidos/{id} al quitar un articulo.
+    function confQuitadoUpdates(it, cant) {
+      const k = confClave(it && it.codigo);
+      if (!k) return {};
+      const up = {};
+      up['confQuitados/' + k + '/codigo'] = it.codigo;
+      up['confQuitados/' + k + '/nombre'] = it.nombre || '';
+      up['confQuitados/' + k + '/cant'] = firebase.database.ServerValue.increment(cant);
+      return up;
+    }
+
+    // Arma { clave: {codigo, nombre, ok, falla, pidio, salio} } del pedido despachado.
+    function confResultadoPedido(items, quitados) {
+      const res = {};
+      (items || []).forEach(it => {
+        const k = confClave(it.codigo);
+        if (!k) return;
+        const r = res[k] || (res[k] = { codigo: it.codigo, nombre: it.nombre || '', pidio: 0, salio: 0 });
+        const cant = parseInt(it.cantidad, 10) || 0;
+        const base = it.cantBase != null ? (parseInt(it.cantBase, 10) || cant) : cant;
+        r.pidio += Math.max(base, cant);
+        r.salio += cant;
+      });
+      Object.values(quitados || {}).forEach(q => {
+        const k = confClave(q && q.codigo);
+        if (!k || res[k]) return;   // si volvio al pedido, lo decide la cantidad
+        res[k] = { codigo: q.codigo, nombre: q.nombre || '', pidio: parseInt(q.cant, 10) || 1, salio: 0 };
+      });
+      Object.values(res).forEach(r => { r.falla = r.salio < r.pidio; });
+      return res;
+    }
+
+    // Escribe el resultado en stockConfianza. Va aparte del despacho: si
+    // falla (o faltan las reglas) el pedido igual queda despachado.
+    function confRegistrar(res, restarOk) {
+      const up = {};
+      const ahora = Date.now();
+      Object.keys(res).forEach(k => {
+        const r = res[k];
+        const h = confHist[k] || {};
+        const base = 'stockConfianza/' + k + '/';
+        up[base + 'codigo'] = r.codigo;
+        up[base + 'nombre'] = r.nombre;
+        if (!r.falla) {
+          up[base + 'ok'] = firebase.database.ServerValue.increment(1);
+          h.ok = (h.ok || 0) + 1;
+        } else {
+          // Pasados 30 dias sin fallar, la cuenta de fallas arranca de nuevo.
+          const vigentes = confFallasVigentes(h);
+          up[base + 'falla'] = vigentes ? firebase.database.ServerValue.increment(1) : 1;
+          h.falla = vigentes + 1;
+          if (restarOk && (h.ok || 0) > 0) {
+            up[base + 'ok'] = firebase.database.ServerValue.increment(-1);
+            h.ok -= 1;
+          }
+          const stock = confStockTotal(r.codigo);
+          up[base + 'ultFalla'] = ahora;
+          up[base + 'ultPidio'] = r.pidio;
+          up[base + 'ultSalio'] = r.salio;
+          up[base + 'ultStock'] = stock === null ? null : stock;
+          up[base + 'ultPedido'] = pedidoId || '';
+          h.ultFalla = ahora;
+        }
+        h.codigo = r.codigo;
+        confHist[k] = h;
+      });
+      if (!Object.keys(up).length) return;
+      db.ref().update(up).catch(err => console.warn('No se pudo guardar stockConfianza:', err));
+    }
+
     function faRenderTarjeta(totalFinal) {
       const lista = faLista();
       if (!lista.length) return '';
@@ -16725,6 +17047,12 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         texto += '\n\nPodés revisar el detalle de tu pedido en este link:\n' +
           'https://www.home-point.com.ar/pedidos.html?id=' + pedidoId;
       }
+      // Se cobra antes de separar: si algo no aparece, se devuelve (Faltantes abonados).
+      // Con todo ya separado la aclaracion sobra.
+      const itemsCot = (pedidoActual && pedidoActual.items) || [];
+      if (itemsCot.some(it => it.listo !== 'y')) {
+        texto += '\n\n_Si al preparar tu pedido algún artículo no estuviera disponible, te devolvemos ese importe o te ofrecemos un reemplazo._';
+      }
       if (pvValidez24h) texto += '\n\n_Cotización válida por 24 horas._';
       return texto;
     }
@@ -17902,6 +18230,16 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         rootUpdates['pedidos/' + pedidoId + '/fecha'] = getFechaActual();
         rootUpdates['pedidos/' + pedidoId + '/pagos'] = pagoData;
         rootUpdates['pedidos/' + pedidoId + '/movimientosRegistrados'] = true;
+        // Aprendizaje de confianza: una sola vez por pedido (re-despachos no suman).
+        // confQuitados se lee de Firebase: el listener no lo trae a pedidoActual
+        // cuando el borrado no cambia nada mas que la vista ya tenia.
+        const confPendiente = !pedidoActual.confContado;
+        let confQuitados = null;
+        if (confPendiente) {
+          try { confQuitados = (await db.ref('pedidos/' + pedidoId + '/confQuitados').once('value')).val(); } catch (e) {}
+        }
+        const confRes = confPendiente ? confResultadoPedido(pedidoActual.items, confQuitados) : null;
+        if (confPendiente) rootUpdates['pedidos/' + pedidoId + '/confContado'] = true;
 
         // Sucursal del movimiento ('1' Munro, '2' Caseros), solo el id como en
         // ingresoPedidoV2.js. Si el pedido no la trae, '1': esta app usa la
@@ -17922,6 +18260,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         const verify = await conTimeout(() => db.ref('movimientos').orderByChild('pedidoId').equalTo(pedidoId).once('value'));
         const verifCount = verify.exists() ? Object.keys(verify.val()).length : 0;
         if (verifCount < movCount) throw new Error('Movimientos incompletos (' + verifCount + '/' + movCount + ')');
+        if (confRes) confRegistrar(confRes, false);
 
         desbloquearInterfaz();
         showToast('Despachado ✔ ' + movCount + ' movimientos registrados');

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Auditoría de stock</title>
+  <link rel="icon" href="favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <!--
+    AUDITORIA DE STOCK
+    Lista los articulos que faltaron al preparar pedidos aunque la planilla
+    decia que habia. Los datos los escribe pedidosv2.html al despachar
+    (nodo stockConfianza/{codigo}: ok, falla, ultFalla, ultPidio, ultSalio,
+    ultStock, ultPedido). Sirve para mandar a recontar y corregir la planilla.
+    "Ya lo conté" borra el historial del articulo: arranca de cero.
+    Las fallas de mas de 30 dias no se muestran (pedidosv2 tampoco las usa).
+  -->
+  <style>
+    :root {
+      --font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+      --bg: #f5f5f2; --surface: #ffffff; --surface-2: #fafaf7; --line: #e2e2dc;
+      --ink: #17181a; --ink-2: #4b4d51; --ink-3: #75777d; --ink-4: #9c9ea4;
+      --accent: #c2620f; --ok: #2e7d5b; --ok-soft: #eaf3ee;
+      --warn: #a8730c; --warn-soft: #faf2e2; --bad: #b3453f; --bad-soft: #fbeeec;
+      --r1: 8px; --r2: 12px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214; --surface: #191b1e; --surface-2: #202327; --line: #2d3036;
+        --ink: #f0f0ee; --ink-2: #c0c2c7; --ink-3: #8b8e94; --ink-4: #696c72;
+        --accent: #dd8438; --ok: #4aa47c; --ok-soft: rgba(74, 164, 124, .13);
+        --warn: #cc9b3f; --warn-soft: rgba(204, 155, 63, .13); --bad: #d1706a; --bad-soft: rgba(209, 112, 106, .13);
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 14px; -webkit-font-smoothing: antialiased; }
+    button, input { font: inherit; color: inherit; }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+    h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.4px; }
+    .sub { margin: 4px 0 18px; color: var(--ink-3); font-size: 13px; line-height: 1.45; text-wrap: pretty; }
+
+    .barra { display: flex; gap: 8px; margin-bottom: 14px; }
+    .barra input {
+      flex: 1; min-width: 0; height: 40px; padding: 0 12px;
+      border: 1px solid var(--line); border-radius: var(--r2); background: var(--surface);
+    }
+    .barra input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+    .btn {
+      flex: none; height: 40px; padding: 0 14px;
+      border: 1px solid var(--line); border-radius: var(--r2);
+      background: var(--surface); color: var(--ink-2); font-weight: 700; font-size: 13px; cursor: pointer;
+      transition: background .14s, transform .12s;
+    }
+    .btn:hover { background: var(--surface-2); color: var(--ink); }
+    .btn:active { transform: scale(.97); }
+    .btn--ok { background: var(--ok); border-color: transparent; color: #fff; }
+    .btn--ok:hover { background: var(--ok); color: #fff; filter: brightness(1.07); }
+
+    .resumen { margin-bottom: 10px; font-size: 12.5px; color: var(--ink-3); }
+    .lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+    .art {
+      --c: var(--warn); --c-soft: var(--warn-soft);
+      display: flex; gap: 12px; align-items: flex-start;
+      padding: 13px 14px; border: 1px solid var(--line); border-left: 3px solid var(--c);
+      border-radius: var(--r2); background: var(--surface);
+    }
+    .art.grave { --c: var(--bad); --c-soft: var(--bad-soft); }
+    .art-info { flex: 1; min-width: 0; }
+    .art-nombre { font-weight: 700; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+    .art-cod { margin-top: 2px; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); }
+    .art-tasa {
+      display: inline-block; margin-top: 8px; padding: 3px 9px; border-radius: 999px;
+      background: var(--c-soft); color: var(--c); font-size: 12px; font-weight: 800;
+    }
+    .art-det { margin-top: 7px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+    .art-det b { font-family: var(--font-mono); font-weight: 700; }
+    .art .btn { align-self: center; }
+
+    .vacio, .estado { padding: 40px 16px; text-align: center; color: var(--ink-3); line-height: 1.5; }
+    .vacio strong { display: block; margin-bottom: 4px; color: var(--ink); font-size: 15px; }
+
+    .login { max-width: 340px; margin: 60px auto; display: flex; flex-direction: column; gap: 10px; }
+    .login input { height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--surface); }
+    .login .err { min-height: 18px; color: var(--bad); font-size: 12.5px; }
+    [hidden] { display: none !important; }
+
+    .toast {
+      position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+      padding: 10px 16px; border-radius: var(--r2); background: var(--ink); color: var(--bg);
+      font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    .toast.ver { opacity: 1; }
+
+    @media (max-width: 520px) {
+      .art { flex-direction: column; }
+      .art .btn { align-self: stretch; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Auditoría de stock</h1>
+    <p class="sub">Artículos que faltaron al preparar pedidos aunque la planilla decía que había (últimos 30 días). Conviene recontarlos y corregir la planilla. Al tocar «Ya lo conté» el artículo arranca de cero.</p>
+
+    <form class="login" id="login" hidden>
+      <input type="email" id="lgEmail" placeholder="Email" autocomplete="username" required>
+      <input type="password" id="lgPass" placeholder="Contraseña" autocomplete="current-password" required>
+      <button type="submit" class="btn btn--ok">Ingresar</button>
+      <div class="err" id="lgErr"></div>
+    </form>
+
+    <div id="app" hidden>
+      <div class="barra">
+        <input type="search" id="filtro" placeholder="Buscar por nombre o código" aria-label="Buscar">
+        <button type="button" class="btn" id="btnCopiar">Copiar lista</button>
+      </div>
+      <div class="resumen" id="resumen"></div>
+      <ul class="lista" id="lista"></ul>
+    </div>
+    <div class="estado" id="estado">Cargando…</div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+  <script src="config.js"></script>
+  <script>
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const OLVIDO_MS = 30 * 24 * 60 * 60 * 1000;
+
+    let datos = [];        // [{clave, codigo, nombre, ok, falla, ...}]
+    let planilla = {};     // codigo -> { m, c }
+
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+    function toast(msg) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.classList.add('ver');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => t.classList.remove('ver'), 2200);
+    }
+
+    function fecha(ts) {
+      const d = new Date(ts);
+      const p = n => String(n).padStart(2, '0');
+      return p(d.getDate()) + '/' + p(d.getMonth() + 1);
+    }
+
+    firebase.auth().onAuthStateChanged(user => {
+      $('estado').hidden = true;
+      $('login').hidden = !!user;
+      $('app').hidden = !user;
+      if (user) cargar();
+    });
+
+    $('login').addEventListener('submit', e => {
+      e.preventDefault();
+      $('lgErr').textContent = '';
+      firebase.auth().signInWithEmailAndPassword($('lgEmail').value.trim(), $('lgPass').value)
+        .catch(() => { $('lgErr').textContent = 'Email o contraseña incorrectos'; });
+    });
+
+    async function cargarPlanilla() {
+      try {
+        const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + GOOGLE_SHEETS_CONFIG.SPREADSHEET_ID +
+          '/values/Lista!C2:S?key=' + GOOGLE_SHEETS_CONFIG.API_KEY;
+        const res = await fetch(url);
+        const data = await res.json();
+        (data.values || []).forEach(row => {
+          const codigo = (row[0] || '').trim();
+          if (!codigo) return;
+          const m = parseInt(row[15], 10);
+          const c = parseInt(row[16], 10);
+          planilla[codigo] = { m: Number.isFinite(m) ? m : null, c: Number.isFinite(c) ? c : null };
+        });
+      } catch (err) {
+        console.warn('No se pudo leer la planilla:', err);
+      }
+    }
+
+    async function cargar() {
+      $('lista').innerHTML = '<li class="estado">Cargando…</li>';
+      try {
+        const [snap] = await Promise.all([db.ref('stockConfianza').once('value'), cargarPlanilla()]);
+        const val = snap.val() || {};
+        const ahora = Date.now();
+        datos = Object.keys(val).map(k => Object.assign({ clave: k }, val[k]))
+          .filter(d => d.falla > 0 && d.ultFalla && (ahora - d.ultFalla) <= OLVIDO_MS)
+          .map(d => {
+            d.veces = (d.ok || 0) + d.falla;
+            d.tasa = d.falla / d.veces;
+            return d;
+          })
+          .sort((a, b) => b.falla - a.falla || b.tasa - a.tasa || b.ultFalla - a.ultFalla);
+        pintar();
+      } catch (err) {
+        console.error(err);
+        $('lista').innerHTML = '<li class="estado">No se pudo cargar. Revisá que las reglas de Firebase incluyan <b>stockConfianza</b>.</li>';
+      }
+    }
+
+    function visibles() {
+      const q = $('filtro').value.trim().toLowerCase();
+      if (!q) return datos;
+      return datos.filter(d => (d.nombre || '').toLowerCase().includes(q) || String(d.codigo || '').toLowerCase().includes(q));
+    }
+
+    function hoyTexto(codigo) {
+      const p = planilla[codigo];
+      if (!p) return '';
+      const total = Math.max(0, p.m || 0) + Math.max(0, p.c || 0);
+      return 'Hoy la planilla dice <b>' + total + '</b> (Munro ' + (p.m ?? '–') + ' · Caseros ' + (p.c ?? '–') + ').';
+    }
+
+    function pintar() {
+      const lista = visibles();
+      $('resumen').textContent = datos.length
+        ? datos.length + ' artículo' + (datos.length > 1 ? 's' : '') + ' para revisar'
+        : '';
+      if (!datos.length) {
+        $('lista').innerHTML = '<li class="vacio"><strong>Nada para revisar</strong>En los últimos 30 días no faltó ningún artículo que figurara con stock.</li>';
+        return;
+      }
+      if (!lista.length) {
+        $('lista').innerHTML = '<li class="vacio">Sin resultados para la búsqueda.</li>';
+        return;
+      }
+      $('lista').innerHTML = lista.map(d => {
+        const grave = d.tasa >= 0.3 || d.falla >= 3;
+        let det = 'Última vez el ' + fecha(d.ultFalla) + ': pidieron <b>' + (d.ultPidio ?? '?') + '</b>, salieron <b>' + (d.ultSalio ?? '?') + '</b>';
+        if (d.ultStock != null) det += ' y la planilla decía <b>' + d.ultStock + '</b>';
+        det += '.';
+        const hoy = hoyTexto(d.codigo);
+        if (hoy) det += '<br>' + hoy;
+        return '<li class="art' + (grave ? ' grave' : '') + '">' +
+          '<div class="art-info">' +
+            '<div class="art-nombre">' + esc(d.nombre || 'Sin nombre') + '</div>' +
+            '<div class="art-cod">' + esc(d.codigo) + '</div>' +
+            '<span class="art-tasa">Faltó ' + d.falla + ' de ' + d.veces + ' ' + (d.veces > 1 ? 'veces' : 'vez') + '</span>' +
+            '<div class="art-det">' + det + '</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn--ok" data-clave="' + esc(d.clave) + '">Ya lo conté</button>' +
+        '</li>';
+      }).join('');
+    }
+
+    $('filtro').addEventListener('input', pintar);
+
+    $('lista').addEventListener('click', async e => {
+      const btn = e.target.closest('button[data-clave]');
+      if (!btn) return;
+      const d = datos.find(x => x.clave === btn.dataset.clave);
+      if (!d) return;
+      if (!confirm('¿Ya contaste y corregiste «' + (d.nombre || d.codigo) + '» en la planilla?\nSu historial vuelve a cero.')) return;
+      btn.disabled = true;
+      try {
+        await db.ref('stockConfianza/' + d.clave).remove();
+        datos = datos.filter(x => x !== d);
+        pintar();
+        toast('Listo: ' + (d.nombre || d.codigo) + ' arranca de cero');
+      } catch (err) {
+        console.error(err);
+        btn.disabled = false;
+        toast('No se pudo guardar');
+      }
+    });
+
+    $('btnCopiar').addEventListener('click', async () => {
+      const lista = visibles();
+      if (!lista.length) { toast('No hay nada para copiar'); return; }
+      const texto = 'Recontar estos artículos:\n' + lista.map(d => {
+        const p = planilla[d.codigo];
+        const hoy = p ? ' (planilla: ' + (Math.max(0, p.m || 0) + Math.max(0, p.c || 0)) + ')' : '';
+        return '- ' + (d.nombre || 'Sin nombre') + ' · ' + d.codigo + hoy;
+      }).join('\n');
+      try {
+        await navigator.clipboard.writeText(texto);
+        toast('Lista copiada');
+      } catch (err) {
+        toast('No se pudo copiar');
+      }
+    });
+  </script>
+</body>
+</html>
