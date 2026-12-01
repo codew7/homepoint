@@ -850,9 +850,18 @@ async function idbGuardarLote(registros, diasCompletos){
   const t = tx(['pedidos','dias'], 'readwrite');
   if (!t) return;
   const sp = t.objectStore('pedidos'), sd = t.objectStore('dias');
+  const fin = new Promise(res => { t.oncomplete = res; t.onerror = res; t.onabort = res; });
+  // Primero se borra la copia vieja de los días re-descargados, después se
+  // guarda la nueva (todo en la misma transacción, en ese orden).
+  try{
+    const idx = sp.index('dia');
+    const claves = await Promise.all(agruparTramos([...diasCompletos].sort())
+      .map(([a, b]) => prom(idx.getAllKeys(IDBKeyRange.bound(a, b)))));
+    claves.flat().forEach(k => { try{ sp.delete(k); }catch(e){} });
+  }catch(e){}
   registros.forEach(r => { try{ sp.put(r); }catch(e){} });
   diasCompletos.forEach(dia => { try{ sd.put({ dia, ts: Date.now() }); }catch(e){} });
-  return new Promise(res => { t.oncomplete = res; t.onerror = res; t.onabort = res; });
+  return fin;
 }
 
 async function idbLeerRango(desde, hasta){
@@ -909,6 +918,30 @@ function esc(s){
 }
 function norm(s){
   return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+}
+/* Normalización para buscar texto libre: minúsculas, sin acentos, sin signos
+   (comas, puntos, guiones, barras…) y con los espacios colapsados.
+   "  PÉREZ,  Juan " → "perez juan". */
+function normTexto(s){
+  return norm(s).replace(/[^a-z0-9]+/g, ' ').trim();
+}
+/* Para códigos: sólo letras y números, todo junto. "AB-12 3" → "ab123". */
+function compacto(s){
+  return norm(s).replace(/[^a-z0-9]+/g, '');
+}
+/* Arma la consulta una sola vez por filtrado:
+   palabras  cada palabra tiene que aparecer (en cualquier orden y campo)
+   junto     el texto sin separadores, para códigos escritos con o sin guiones
+   id        el texto tal cual (sin espacios), para comparar contra el ID */
+function armarConsulta(raw){
+  const txt = String(raw == null ? '' : raw);
+  const plano = normTexto(txt);
+  return {
+    vacia: !plano && !txt.trim(),
+    palabras: plano ? plano.split(' ') : [],
+    junto: compacto(txt),
+    id: norm(txt).replace(/\s+/g, '')
+  };
 }
 /* El medio de pago se carga a mano y llega con mayúsculas, acentos y espacios
    dispares ("TRANSFERENCIA", "transferencia ", "Transferencia"). Para el filtro
@@ -984,9 +1017,9 @@ function normalizar(id, p){
   for (const it of items){
     if (!it) continue;
     unidades += Number(it.cantidad) || 0;
-    if (it.nombre) blobArt += norm(it.nombre) + SEP;
-    if (it.codigo) blobCod += String(it.codigo).toLowerCase() + SEP;
-    if (it.codigoBarras) blobCod += String(it.codigoBarras).toLowerCase() + SEP;
+    if (it.nombre) blobArt += normTexto(it.nombre) + SEP;
+    if (it.codigo) blobCod += compacto(it.codigo) + SEP;
+    if (it.codigoBarras) blobCod += compacto(it.codigoBarras) + SEP;
   }
   const fecha = p.fecha || '';
   return {
@@ -1005,8 +1038,8 @@ function normalizar(id, p){
     total: Number(pagos.totalFinal != null ? pagos.totalFinal : pagos.subtotal) || 0,
     unidades,
     lineas: items.length,
-    _n: norm(nombre),
-    _i: norm(id),               // ID del pedido, para buscar completo o por sus últimos 6
+    _n: normTexto(nombre),
+    _i: norm(id),             // ID del pedido, para buscar completo o por sus últimos 6
     _a: blobArt,                // nombres de los artículos, normalizados
     _c: blobCod,                // código interno + código de barras
     d: p                        // crudo completo, para el detalle
@@ -1061,14 +1094,24 @@ async function traerTramo(desde, hasta){
   return regs;
 }
 
-/** Días del rango que hay que pedir a Firebase. Hoy se revalida por TTL. */
+/** ¿La copia guardada de un día está completa?
+    Un día sólo se da por cerrado si se descargó DESPUÉS de terminar (hora
+    Argentina) con un margen. Antes, un día bajado a media mañana quedaba
+    guardado para siempre con los pedidos de esa mañana solamente: los
+    cargados después nunca aparecían salvo buscándolos por ID. */
+const MARGEN_CIERRE = 15 * 60 * 1000;
+function diaCompleto(d, ts){
+  if (d >= hoyISO()) return Date.now() - ts <= TTL_HOY;
+  const fin = Date.parse(sumarDias(d, 1) + 'T00:00:00-03:00');
+  return ts >= fin + MARGEN_CIERRE;
+}
+
+/** Días del rango que hay que pedir a Firebase. */
 function faltantesDe(desde, hasta, forzar){
-  const hoy = hoyISO();
   return diasEntre(desde, hasta).filter(d => {
     if (forzar) return true;
     const t = diasEnCache.get(d);
-    if (t == null) return true;
-    return (d === hoy) && (Date.now() - t > TTL_HOY);
+    return t == null || !diaCompleto(d, t);
   });
 }
 
@@ -1083,6 +1126,10 @@ async function cargarPeriodo(desde, hasta, forzar){
   const faltantes = faltantesDe(desde, hasta, forzar);
 
   if (faltantes.length){
+    // Lo que había de esos días se descarta: la descarga nueva es la verdad
+    // (así también desaparecen los pedidos borrados o movidos de fecha).
+    const set = new Set(faltantes);
+    memoria.forEach((r, id) => { if (set.has(r.dia)) memoria.delete(id); });
     const nuevos = [];
     for (const [a, b] of agruparTramos(faltantes)){
       nuevos.push(...await traerTramo(a, b));
@@ -1251,7 +1298,8 @@ async function traerPorId(id){
 function filtrar(recalcularSelects, silencioso){
   const t0 = performance.now();
 
-  const texto = norm($('q').value.trim());
+  const consulta = armarConsulta($('q').value);
+  const texto = consulta.vacia ? null : consulta;
   const c = camposActivos();
   const fEntrega = $('fEntrega').value;
   const fMedio = $('fMedio').value, fVendedor = $('fVendedor').value;
@@ -1300,14 +1348,19 @@ function camposActivos(){
   };
 }
 
-/* Todo contra blobs precalculados: un indexOf por campo, sin recorrer ítems. */
-function coincide(r, texto, c){
-  if (c.nombre && r._n.includes(texto)) return true;
-  if (c.articulo && r._a.includes(texto)) return true;
-  if (c.codigo && r._c.includes(texto)) return true;
+/* Todo contra blobs precalculados, sin recorrer ítems.
+   Cada palabra buscada tiene que aparecer en alguno de los campos activos,
+   en cualquier orden: "juan perez" encuentra "PEREZ, JUAN" y "Juan  Pérez". */
+function coincide(r, q, c){
   // ID: completo, o sus últimos 6 caracteres (o más) tal como se ven al final
-  if (c.id && (r._i === texto || (texto.length >= 6 && r._i.endsWith(texto)))) return true;
-  return false;
+  if (c.id && q.id && (r._i === q.id || (q.id.length >= 6 && r._i.endsWith(q.id)))) return true;
+  // Código escrito con o sin guiones/espacios: "AB-123" = "ab123"
+  if (c.codigo && q.junto.length >= 3 && r._c.includes(q.junto)) return true;
+  if (!q.palabras.length) return false;
+  return q.palabras.every(w =>
+    (c.nombre && r._n.includes(w)) ||
+    (c.articulo && r._a.includes(w)) ||
+    (c.codigo && r._c.includes(w)));
 }
 
 function poblarSelects(){
@@ -1335,12 +1388,32 @@ function poblarSelects(){
 
 /* ───────────────────────── Render de la tabla ───────────────────────── */
 
-function resaltar(texto, q){
+/* Marca cada palabra buscada dentro del texto original. Se arma una versión
+   "plana" del texto con la misma longitud (una letra por carácter, signos
+   como espacio) para que las posiciones coincidan con el original. */
+function resaltar(texto, palabras){
   if (!texto) return '<span class="sin">—</span>';
-  if (!q) return esc(texto);
-  const i = norm(texto).indexOf(q);
-  if (i === -1) return esc(texto);
-  return esc(texto.slice(0,i)) + '<mark>' + esc(texto.slice(i, i+q.length)) + '</mark>' + esc(texto.slice(i+q.length));
+  texto = String(texto);
+  if (!palabras || !palabras.length) return esc(texto);
+  let plano = '';
+  for (let i = 0; i < texto.length; i++){
+    const n = norm(texto[i]).replace(/[^a-z0-9]/g, '');
+    plano += n.length === 1 ? n : ' ';
+  }
+  const marca = new Array(texto.length).fill(false);
+  palabras.forEach(w => {
+    if (!w) return;
+    for (let i = plano.indexOf(w); i !== -1; i = plano.indexOf(w, i + 1))
+      for (let k = i; k < i + w.length; k++) marca[k] = true;
+  });
+  let out = '', i = 0;
+  while (i < texto.length){
+    let j = i;
+    while (j < texto.length && marca[j] === marca[i]) j++;
+    out += marca[i] ? '<mark>' + esc(texto.slice(i, j)) + '</mark>' : esc(texto.slice(i, j));
+    i = j;
+  }
+  return out;
 }
 
 function claseEstado(e){
@@ -1353,7 +1426,7 @@ function claseEstado(e){
 
 function render(){
   const marco = $('marco');
-  const q = norm($('q').value.trim());
+  const q = armarConsulta($('q').value).palabras;
   const total = filtrados.length;
 
   // ── Vacíos
@@ -1497,9 +1570,10 @@ function pintarDetalle(r){
   }
 
   /* Artículos — si la búsqueda fue por artículo o código, se marca cuál coincide */
-  const qDet = norm($('q').value.trim());
+  const consDet = armarConsulta($('q').value);
+  const qDet = consDet.palabras;
   const cDet = camposActivos();
-  const buscaItem = !!qDet && (cDet.articulo || cDet.codigo);
+  const buscaItem = !!qDet.length && (cDet.articulo || cDet.codigo);
 
   let subt = 0;
   const filasItems = items.map((it, i) => {
@@ -1507,9 +1581,11 @@ function pintarDetalle(r){
     const vu = Number(it.valorU != null ? it.valorU : it.valorUSD) || 0;
     const sub = cant * vu;
     subt += sub;
-    const pegaNombre = buscaItem && cDet.articulo && norm(it.nombre).includes(qDet);
+    const nomIt = normTexto(it.nombre);
+    const pegaNombre = buscaItem && cDet.articulo && qDet.some(w => nomIt.includes(w));
+    const codsIt = compacto(it.codigo) + SEP + compacto(it.codigoBarras);
     const pegaCodigo = buscaItem && cDet.codigo &&
-      ((String(it.codigo || '').toLowerCase().includes(qDet)) || (String(it.codigoBarras || '').toLowerCase().includes(qDet)));
+      ((consDet.junto.length >= 3 && codsIt.includes(consDet.junto)) || qDet.some(w => codsIt.includes(w)));
     const clases = [];
     if (norm(it.seleccionado) === 'si') clases.push('sel');
     if (pegaNombre || pegaCodigo) clases.push('pega');

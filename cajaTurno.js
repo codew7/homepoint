@@ -1,8 +1,14 @@
 // === CAJA: TURNOS Y CIERRE DE EFECTIVO ===
-// Cada cajón de plata es una "caja" (Caja 1, Caja 2…) de la base del punto
-// de venta. Un equipo que cobra se marca una vez como esa caja (lo hacen
-// Alejandro o Javier desde el botón Caja del encabezado). Los equipos sin marcar sólo
-// ingresan pedidos y no tocan nada de esto.
+// Cada equipo que cobra tiene su propia "caja", que lleva el nombre del
+// equipo: cajas/eq_{id del equipo}. El id lo da el programa de escritorio
+// (CajaLocal, window.cajaApp.equipo), así que una caja nunca se comparte
+// entre equipos y un navegador común no puede ser puesto de cobro. Lo
+// marcan Alejandro o Javier desde el botón Caja del encabezado. Los equipos
+// sin marcar sólo ingresan pedidos y no tocan nada de esto.
+// Aparte está la "Caja de pruebas" (cajas/pruebas): sólo la ve y la usa
+// Alejandro; con otro usuario el equipo vuelve a su caja de siempre.
+// Las cajas de antes (elegidas de una lista, compartibles) pasan solas a la
+// caja del equipo en cuanto no tienen un turno abierto.
 //
 // Turno: se abre contando el cambio inicial y se cierra contando la plata
 // "a ciegas": el cajero no ve cuánto debería haber hasta que guarda su
@@ -35,6 +41,11 @@
   const SUFIJO_PV = PUNTO_VENTA && PUNTO_VENTA !== '1' ? '_' + PUNTO_VENTA : '';
   // Caja que cobra este equipo (vacío = sólo ingresa pedidos).
   const LS_PUESTO = 'hpCajaPuesto' + SUFIJO_PV;
+  // Caja de pruebas: aparte del puesto, porque sólo vale con Alejandro.
+  const LS_PRUEBAS = 'hpCajaPruebas' + SUFIJO_PV;
+  const ID_PRUEBAS = 'pruebas';
+  const NOMBRE_PRUEBAS = 'Caja de pruebas';
+  const USUARIO_PRUEBAS = 'alejandro';
   const BILLETES = [20000, 10000, 2000, 1000, 500, 200, 100];
 
   const ICONO_CAJA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="10" width="18" height="10" rx="2"/><path d="M7 10V6.5A1.5 1.5 0 0 1 8.5 5h7A1.5 1.5 0 0 1 17 6.5V10"/><path d="M3 14h18"/><path d="M10.5 17h3"/></svg>';
@@ -69,6 +80,37 @@
     return !!(window.UsuarioActivo && typeof UsuarioActivo.esGenerico === 'function' && UsuarioActivo.esGenerico(usuario()));
   }
   function puedeConfigurar() { return CONFIGURAN_PUESTO.includes(String(usuario() || '').trim().toLowerCase()); }
+  function esUsuarioPruebas() { return String(usuario() || '').trim().toLowerCase() === USUARIO_PRUEBAS; }
+
+  // Equipo donde corre la caja: sólo lo conoce el programa de escritorio.
+  function equipo() {
+    const e = window.cajaApp && window.cajaApp.equipo;
+    return e && e.id ? e : null;
+  }
+  function idCajaEquipo() {
+    const e = equipo();
+    const id = e ? String(e.id).replace(/[^\w-]/g, '') : '';
+    return id ? 'eq_' + id : '';
+  }
+  // Nombre que le pusieron al equipo (Actividad de las cajas) o, si no tiene,
+  // el nombre de Windows de la PC. Las reglas limitan el nombre a 30 letras.
+  function nombreEquipo() {
+    const e = equipo();
+    return e ? (String(e.nombre || e.host || '').trim().slice(0, 30) || 'Caja') : '';
+  }
+  // Cajas con nombre fijo: la del equipo y la de pruebas.
+  function nombreDeseado(id) {
+    if (!id) return '';
+    if (id === ID_PRUEBAS) return NOMBRE_PRUEBAS;
+    return id === idCajaEquipo() ? nombreEquipo() : '';
+  }
+  function cajaPropia(id) { return !!nombreDeseado(id); }
+  // Caja con la que trabaja este equipo ahora, según quién está en la caja.
+  function calcularCajaId() {
+    if (lsGet(LS_PRUEBAS) === '1' && esUsuarioPruebas()) return ID_PRUEBAS;
+    const p = lsGet(LS_PUESTO) || '';
+    return p === ID_PRUEBAS ? '' : p;
+  }
   function hayFirebase() { return typeof firebase !== 'undefined' && !!firebase.apps && firebase.apps.length > 0; }
   function db() { return firebase.database(); }
   function reg(texto) { if (window.Registro) window.Registro.anotar('CAJA', texto); }
@@ -99,7 +141,7 @@
   function modoWhatsapp() { try { return sessionStorage.getItem('hpModoWhatsapp') === '1'; } catch (_) { return false; } }
 
   // --------------------------------------------------------------- estado --
-  let cajaId = lsGet(LS_PUESTO) || '';
+  let cajaId = calcularCajaId();
   let caja = null;          // último valor de cajas/{cajaId}
   let refCaja = null;
   // ¿Hay alguna caja en esta sucursal? Sin cajas, nada queda "por cobrar".
@@ -121,10 +163,15 @@
     if (!hayFirebase()) return;
     db().ref('cajas').once('value')
       .then(s => {
-        hayCajas = s.exists();
-        if (hayCajas) lsSet(LS_HAY_CAJAS, '1'); else lsDel(LS_HAY_CAJAS);
         nombresCajas = {};
-        s.forEach(ch => { nombresCajas[ch.key] = (ch.val() || {}).nombre || 'Caja'; });
+        // La caja de pruebas no cuenta: sin cajas reales nada queda "por cobrar".
+        let hay = false;
+        s.forEach(ch => {
+          nombresCajas[ch.key] = (ch.val() || {}).nombre || 'Caja';
+          if (ch.key !== ID_PRUEBAS) hay = true;
+        });
+        hayCajas = hay;
+        if (hayCajas) lsSet(LS_HAY_CAJAS, '1'); else lsDel(LS_HAY_CAJAS);
         avisarCambio();
       })
       .catch(err => console.warn('Cajas no disponibles:', err));
@@ -186,6 +233,14 @@
 
   function alCambiarCaja(snap) {
     caja = snap.val();
+    // Caja de antes (de la lista compartida): sin turno abierto, el equipo
+    // pasa a su propia caja. Con turno, sigue hasta que lo cierren.
+    if (cajaId && !cajaPropia(cajaId) && !(caja && caja.turno)) { migrarCajaVieja(); return; }
+    // La caja del equipo se crea sola y sigue el nombre del equipo.
+    const nombre = nombreDeseado(cajaId);
+    if (nombre && (!caja || caja.nombre !== nombre)) {
+      db().ref('cajas/' + cajaId + '/nombre').set(nombre).catch(err => console.warn('Nombre de la caja:', err));
+    }
     if (!caja) {
       // La caja se borró desde otro lado: el equipo vuelve a sólo ingresar.
       console.warn('Caja: la caja de este equipo ya no existe.');
@@ -202,6 +257,29 @@
     if (!cajaId || !hayFirebase()) { pintarBoton(); return; }
     refCaja = db().ref('cajas/' + cajaId);
     refCaja.on('value', alCambiarCaja, err => console.warn('Caja no disponible:', err));
+  }
+
+  function haySesion() { return hayFirebase() && !!firebase.auth && !!firebase.auth().currentUser; }
+
+  // Vuelve a calcular la caja (cambió el usuario o la configuración).
+  function actualizarCaja() {
+    const nuevo = calcularCajaId();
+    if (nuevo === cajaId) { pintarBoton(); return; }
+    cajaId = nuevo;
+    caja = null;
+    // Sin sesión todavía: la escucha arranca al iniciar sesión.
+    if (haySesion()) { escucharCaja(); escucharPendientes(); } else pintarBoton();
+    avisarCambio();
+  }
+
+  function migrarCajaVieja() {
+    const vieja = nombresCajas[cajaId] || cajaId;
+    const nueva = idCajaEquipo();
+    if (nueva) lsSet(LS_PUESTO, nueva); else lsDel(LS_PUESTO);
+    reg(nueva
+      ? `La caja "${vieja}" pasó a ser la caja del equipo: ${nombreEquipo()}`
+      : `La caja "${vieja}" quedó sin equipo (navegador): este equipo pasa a sólo ingresar pedidos`);
+    actualizarCaja();
   }
 
   // ------------------------------------------------------ botón del header --
@@ -304,6 +382,11 @@
   async function leerCaja() {
     const snap = await conLimite(db().ref('cajas/' + cajaId).once('value'), 8000);
     caja = snap.val();
+    const nombre = nombreDeseado(cajaId);
+    if (nombre && (!caja || caja.nombre !== nombre)) {
+      await conLimite(db().ref('cajas/' + cajaId + '/nombre').set(nombre), 8000);
+      caja = Object.assign({}, caja, { nombre });
+    }
     pintarBoton();
     return caja;
   }
@@ -430,14 +513,14 @@
       </div>`, '[data-accion="cerrarTurno"]', null);
     dlg.querySelector('[data-accion="retiro"]').addEventListener('click', () => pasoMovimiento('retiro'));
     dlg.querySelector('[data-accion="ingreso"]').addEventListener('click', () => pasoMovimiento('ingreso'));
-    dlg.querySelector('[data-accion="cerrarTurno"]').addEventListener('click', () => pasoAntesDeContar(turno));
+    dlg.querySelector('[data-accion="cerrarTurno"]').addEventListener('click', () => pasoCerrar(turno));
     conectarPie();
   }
 
   // ------------------------------------------------------------ por cobrar --
   // Pedidos en efectivo cargados en un puesto de sólo ingreso: el cliente
   // paga acá. Se marcan como cobrados desde el Historial (historialRecientes
-  // .html): botón "Cobrado", imprimir el ticket o usar la calculadora de vuelto.
+  // .html): botón "Cobrado" o imprimir el ticket.
   function ticketCorto(id) { return String(id || '').slice(-8).toUpperCase(); }
 
   // Quita una ficha que ya no corresponde (pedido borrado, cancelado, ya cobrado…).
@@ -608,17 +691,20 @@
     }
     const mov = { t: ev.t, monto: ev.monto, pedido: id, por: quien, ts, porCobrar: true };
     if (ev.tipo === 'offline') mov.offline = true;
+    const movId = db().ref().push().key;
     const escrituras = {
       ['cajaPendientes/' + id]: null,
-      ['cajaTurnos/' + turnoId + '/movs/' + db().ref().push().key]: mov
+      ['cajaTurnos/' + turnoId + '/movs/' + movId]: mov
     };
     // Primer cobro: el pedido queda cobrado en esta caja (las reglas impiden
-    // cobrarlo dos veces). Ajuste o anulación: el cobro original se mantiene
-    // y sólo cambia cuánto efectivo quedó.
+    // cobrarlo dos veces). Ajuste o anulación: el cobro original se mantiene,
+    // cambia cuánto efectivo quedó y se anota en qué caja y turno entró (o
+    // salió) la diferencia, para que al revertir cada caja devuelva lo suyo.
     if (ev.tipo === 'cobro' || ev.tipo === 'offline') {
       escrituras['pedidos/' + id + '/cobro'] = { caja: cajaId, turno: turnoId, por: quien, ts, efectivo: ev.efectivoFinal };
     } else {
       escrituras['pedidos/' + id + '/cobro/efectivo'] = ev.efectivoFinal;
+      escrituras['pedidos/' + id + '/cobro/ajustes/' + movId] = { caja: cajaId, turno: turnoId, monto: ev.monto, ts };
     }
     try {
       await conLimite(db().ref().update(escrituras), 8000);
@@ -761,69 +847,6 @@
     });
   }
 
-  // ------------------------------------------------- antes de contar el cierre --
-  // Lo que quedó en efectivo sin marcar (de cualquier día): si alguien se
-  // olvidó de tocar "Cobrado", al cierre esa plata aparecería como "sobra"
-  // sin explicación. Se muestra antes de contar y se puede marcar ahí mismo.
-  // Son de toda la sucursal: sólo se marca lo que se cobró en ESTA caja.
-  function pasoAntesDeContar(turno) {
-    const ids = Object.keys(pendientes).sort((a, b) => (pendientes[a].ts || 0) - (pendientes[b].ts || 0));
-    if (!ids.length) { pasoCerrar(turno); return; }
-    const aviso = avisoPend;
-    avisoPend = '';
-    mostrar(`
-      <div class="usr-clave-card caja-card">
-        ${cabecera('Antes de contar · ' + nombreCaja(),
-          `Quedan <strong>${ids.length}</strong> ${ids.length === 1 ? 'venta' : 'ventas'} en efectivo sin marcar. Marcá sólo las que se cobraron (o devolvieron) en esta caja; el resto queda para quien corresponda.`)}
-        ${aviso ? `<p class="caja-aviso-ok" role="status">${esc(aviso)}</p>` : ''}
-        <ul class="caja-sinmarcar">${ids.map(id => {
-          const f = pendientes[id];
-          const tipo = tipoFicha(f);
-          const monto = Math.round(Number(f.efectivo) || 0);
-          const devolver = monto < 0;
-          return `
-            <li>
-              <span class="caja-sinmarcar-det">
-                <strong>${esc(f.cliente || 'Sin nombre')}</strong>
-                <small>${tipo !== 'cobro' ? esc(TIPOS_FICHA[tipo]) + ' · ' : ''}${esc(mismoDia(f.ts) ? hora(f.ts) : fechaHora(f.ts))}${f.vendedor ? ' · ' + esc(f.vendedor) : ''}</small>
-              </span>
-              <span class="caja-sinmarcar-monto${devolver ? ' neg' : ''}">${pesos(Math.abs(monto))}</span>
-              <button type="button" class="usr-clave-btn usr-clave-cancelar" data-marcar="${esc(id)}">${devolver ? 'Devuelto' : 'Cobrado'}</button>
-            </li>`;
-        }).join('')}</ul>
-        <div class="usr-clave-error" role="alert"></div>
-        <div class="usr-clave-acciones">
-          <button type="button" class="usr-clave-btn usr-clave-cancelar" data-accion="volver">Volver</button>
-          <button type="button" class="usr-clave-btn caja-btn-pri" data-accion="contar">Seguir al conteo</button>
-        </div>
-      </div>`, '[data-accion="contar"]', null);
-    dlg.querySelector('[data-accion="volver"]').addEventListener('click', abrirPanel);
-    dlg.querySelector('[data-accion="contar"]').addEventListener('click', () => pasoCerrar(turno));
-    dlg.querySelectorAll('[data-marcar]').forEach(b => b.addEventListener('click', async () => {
-      b.disabled = true;
-      b.textContent = '…';
-      await marcarFichaEnTurno(b.dataset.marcar);
-      pasoAntesDeContar(turno);
-    }));
-  }
-
-  // Marca una ficha cualquiera (venta, sin conexión, diferencia o devolución)
-  // en el turno abierto de esta caja, sin ventana.
-  async function marcarFichaEnTurno(id) {
-    try {
-      const pedido = (await conLimite(db().ref('pedidos/' + id).once('value'), 8000)).val();
-      await leerCaja();
-      if (!caja || !caja.turno) { avisoPend = 'El turno ya no está abierto.'; return; }
-      const ev = evaluarFicha(pendientes[id] || {}, pedido);
-      if (ev.motivo) { await soltarPendiente(id, ev.motivo); delete pendientes[id]; return; }
-      // La lista se vuelve a pintar ya: no espera a que Firebase avise.
-      if (await cobrarPendiente(id, pedido, ev, caja.turno, true)) delete pendientes[id];
-    } catch (err) {
-      console.warn('Marcar antes del cierre:', err);
-      avisoPend = 'No se pudo marcar. Revisá internet e intentá de nuevo.';
-    }
-  }
-
   // ------------------------------------------------------- revertir un cobro --
   // Para cuando alguien se adjudicó por error una venta en efectivo que no le
   // correspondía. El pedido vuelve a quedar "por cobrar" (con su botón en el
@@ -832,6 +855,30 @@
   // ya se cerró, ese efectivo quedó contado en su cierre.
   // Lo usa "Deshacer" (al momento, en el mismo equipo) y el modo Admin del
   // Historial (con confirmación y clave personal ya validada).
+  // Si hubo diferencias por edición sumadas en otras cajas, cada turno resta
+  // sólo lo que entró en él, y todos tienen que seguir abiertos.
+
+  // Efectivo del pedido repartido por turno: el cobro original (lo que queda
+  // después de descontar las diferencias) y cada diferencia en su turno.
+  // Pedidos de antes de anotar las diferencias: todo va al cobro original.
+  function partesDelCobro(cobro) {
+    cobro = cobro || {};
+    const ajustes = Object.values(cobro.ajustes || {}).filter(a => a && a.turno && Math.round(Number(a.monto) || 0));
+    const sumaAjustes = ajustes.reduce((s, a) => s + Math.round(Number(a.monto) || 0), 0);
+    const porTurno = {};
+    const sumar = (caja, turno, monto) => {
+      if (!turno) return;
+      porTurno[turno] = porTurno[turno] || { caja, turno, monto: 0 };
+      porTurno[turno].monto += monto;
+    };
+    sumar(cobro.caja, cobro.turno, Math.round(Number(cobro.efectivo) || 0) - sumaAjustes);
+    ajustes.forEach(a => sumar(a.caja, a.turno, Math.round(Number(a.monto) || 0)));
+    return Object.values(porTurno).filter(p => p.monto !== 0);
+  }
+  function textoPartes(partes) {
+    return partes.map(p => `${nombresCajas[p.caja] || p.nombre || 'Caja'} ${pesos(p.monto)}`).join(' + ');
+  }
+
   async function revertirCobro(id, motivo, conVentana) {
     const quien = usuario();
     const fallar = texto => {
@@ -843,10 +890,16 @@
       const cobro = (pedido && pedido.cobro) || {};
       if (!pedido || !cobro.caja) return fallar('Ese pedido no estaba cobrado en ninguna caja.');
       if (String(pedido.status || '').toUpperCase() === 'CANCELADO') return fallar('El pedido está cancelado: no se puede revertir el cobro.');
-      const cajaCobro = (await conLimite(db().ref('cajas/' + cobro.caja).once('value'), 8000)).val() || {};
-      const nombre = cajaCobro.nombre || 'la caja';
-      if (!cobro.turno || cajaCobro.turno !== cobro.turno) {
-        return fallar(`El turno de ${nombre} donde se cobró ya se cerró: no se puede revertir (ese efectivo quedó en su cierre).`);
+      if (!cobro.turno) return fallar('Ese pedido no tiene el turno donde se cobró: no se puede revertir.');
+      // Cada caja devuelve lo suyo: todos los turnos involucrados tienen que
+      // seguir abiertos (si alguno cerró, ese efectivo quedó en su cierre).
+      const partes = partesDelCobro(cobro);
+      for (const p of partes) {
+        const c = (await conLimite(db().ref('cajas/' + p.caja).once('value'), 8000)).val() || {};
+        p.nombre = c.nombre || nombresCajas[p.caja] || 'la caja';
+        if (c.turno !== p.turno) {
+          return fallar(`El turno de ${p.nombre} donde entraron ${pesos(p.monto)} de este pedido ya se cerró: no se puede revertir (ese efectivo quedó en su cierre).`);
+        }
       }
       const efectivo = Math.round(Number(cobro.efectivo) || 0);
       const actual = efectivoDe(pedido.pagos);
@@ -855,13 +908,14 @@
         ['pedidos/' + id + '/cobro']: actual ? { pendiente: true } : { sinEfectivo: true },
         ['cajaPendientes/' + id]: actual ? ficha(pedido.sinConexion ? 'offline' : 'cobro', actual, pedido, pedido.timestamp) : null
       };
-      if (efectivo) {
-        escrituras['cajaTurnos/' + cobro.turno + '/movs/' + db().ref().push().key] = {
-          t: 'reversion', monto: -efectivo, pedido: id, por: quien, ts, motivo: String(motivo || '').slice(0, 80)
+      partes.forEach(p => {
+        escrituras['cajaTurnos/' + p.turno + '/movs/' + db().ref().push().key] = {
+          t: 'reversion', monto: -p.monto, pedido: id, por: quien, ts, motivo: String(motivo || '').slice(0, 80)
         };
-      }
+      });
       await conLimite(db().ref().update(escrituras), 8000);
       const cliente = (pedido.cliente && pedido.cliente.nombre) || 'Sin nombre';
+      const nombre = partes.length ? textoPartes(partes) : (nombresCajas[cobro.caja] || 'la caja');
       reg(`Revirtió el cobro de ${pesos(efectivo)} del ticket ${ticketCorto(id)} (${cliente}) en ${nombre}${motivo ? ': ' + motivo : ''} (${quien})`);
       const texto = `Cobro revertido: ${pesos(efectivo)} de ${cliente} vuelve a quedar por cobrar.`;
       if (conVentana) { avisoPend = texto; volverDeCobro(); } else toast(texto);
@@ -878,11 +932,15 @@
     const cobro = (pedidoVisto && pedidoVisto.cobro) || {};
     const cliente = (pedidoVisto && pedidoVisto.cliente && pedidoVisto.cliente.nombre) || 'Sin nombre';
     const nombre = nombresCajas[cobro.caja] || 'la caja';
+    const partes = partesDelCobro(cobro);
+    const repartido = partes.length > 1;
     mostrar(`
       <form class="usr-clave-card caja-card" novalidate>
         ${cabecera('Revertir cobro', `${esc(cliente)} · Ticket ${esc(ticketCorto(id))}`)}
         <div class="caja-dif-grande caja-dif-falta">${pesos(cobro.efectivo)}</div>
-        <p class="caja-ayuda">Se cobró en <strong>${esc(nombre)}</strong>${cobro.por ? ' por ' + esc(cobro.por) : ''}${cobro.ts ? ' a las ' + esc(hora(cobro.ts)) : ''}. Al revertirlo se resta de ese turno y la venta vuelve a quedar por cobrar.</p>
+        ${repartido
+          ? `<p class="caja-ayuda">Se cobró en partes: <strong>${esc(textoPartes(partes))}</strong> (con las diferencias por edición). Al revertirlo cada caja resta sólo lo suyo y la venta vuelve a quedar por cobrar.</p>`
+          : `<p class="caja-ayuda">Se cobró en <strong>${esc(nombre)}</strong>${cobro.por ? ' por ' + esc(cobro.por) : ''}${cobro.ts ? ' a las ' + esc(hora(cobro.ts)) : ''}. Al revertirlo se resta de ese turno y la venta vuelve a quedar por cobrar.</p>`}
         <label class="caja-campo-label" for="cajaRevMotivo">Motivo</label>
         <input id="cajaRevMotivo" class="caja-input caja-input-texto" maxlength="80" autocomplete="off" placeholder="Ej.: lo marcó otra caja por error">
         <div class="usr-clave-error" role="alert"></div>
@@ -919,8 +977,8 @@
               <input class="caja-billete-cant" data-valor="${b}" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Cantidad de billetes de ${pesos(b)}">
             </label>`).join('')}
           <label class="caja-billete">
-            <span class="caja-billete-valor">Monedas / otros</span>
-            <input class="caja-billete-otros" inputmode="numeric" autocomplete="off" placeholder="$ 0" aria-label="Monedas y otros, en pesos">
+            <span class="caja-billete-valor">Otros</span>
+            <input class="caja-billete-otros" inputmode="numeric" autocomplete="off" placeholder="$ 0" aria-label="Otros, en pesos">
           </label>
         </div>
         <div class="caja-total-contado">Total contado <strong data-total>$ 0</strong></div>
@@ -1140,68 +1198,44 @@
   }
 
   // ------------------------------------------------------ configurar puesto --
-  async function pasoConfig() {
+  // Cada equipo tiene una sola caja posible: la suya, con su nombre. No se
+  // elige de una lista ni se crea a mano, así dos equipos nunca comparten
+  // caja. Alejandro, además, puede pasar el equipo a la caja de pruebas.
+  function pasoConfig() {
     if (!puedeConfigurar()) return;
-    mostrar(`<div class="usr-clave-card caja-card">${cabecera('Puesto de cobro', 'Cargando cajas…')}</div>`, null, null);
-    let cajas = {};
-    try {
-      cajas = (await conLimite(db().ref('cajas').once('value'), 8000)).val() || {};
-    } catch (err) {
-      mostrar(`<div class="usr-clave-card caja-card">${cabecera('Puesto de cobro', 'No se pudieron leer las cajas. Revisá internet.')}${pieAcciones('')}</div>`);
-      conectarPie();
-      return;
-    }
-    const ids = Object.keys(cajas).sort((a, b) => String(cajas[a].nombre || '').localeCompare(String(cajas[b].nombre || ''), 'es', { numeric: true }));
+    const propia = idCajaEquipo();
+    const opciones = [];
+    if (propia) opciones.push({ id: propia, html: `Cobra este equipo · <strong>${esc(nombreEquipo())}</strong>` });
+    if (esUsuarioPruebas()) opciones.push({ id: ID_PRUEBAS, html: `${esc(NOMBRE_PRUEBAS)} <small>· sólo la ves vos</small>` });
     mostrar(`
-      <form class="usr-clave-card caja-card" novalidate>
-        ${cabecera('Puesto de cobro', '¿Qué cajón de plata cobra este equipo? Dos equipos pueden compartir la misma caja.')}
+      <div class="usr-clave-card caja-card">
+        ${cabecera('Puesto de cobro', propia
+          ? 'La caja de cada equipo lleva el nombre del equipo y no se comparte con otro.'
+          : 'Sólo una PC con el programa Caja HomePoint puede cobrar: su caja lleva el nombre del equipo. Desde el navegador no se puede.')}
         <div class="caja-opciones">
-          ${ids.map(id => `
-            <button type="button" class="caja-opcion${id === cajaId ? ' es-actual' : ''}" data-caja="${esc(id)}">
-              ${esc(cajas[id].nombre || id)}${cajas[id].turno ? ' <small>· turno abierto</small>' : ''}
-            </button>`).join('')}
+          ${opciones.map(o => `
+            <button type="button" class="caja-opcion${o.id === cajaId ? ' es-actual' : ''}" data-caja="${esc(o.id)}">${o.html}</button>`).join('')}
           <button type="button" class="caja-opcion caja-opcion-no${!cajaId ? ' es-actual' : ''}" data-caja="">Este equipo no cobra</button>
-        </div>
-        <label class="caja-campo-label" for="cajaNueva">O crear una caja nueva</label>
-        <div class="caja-nueva">
-          <input id="cajaNueva" class="caja-input caja-input-texto" maxlength="30" autocomplete="off" placeholder="Ej.: Caja ${ids.length + 1}">
-          <button type="submit" class="usr-clave-btn caja-btn-pri">Crear</button>
         </div>
         <div class="usr-clave-error" role="alert"></div>
         ${pieAcciones('')}
-      </form>`, '.caja-opcion', null);
+      </div>`, '.caja-opcion', null);
     conectarPie();
-    dlg.querySelectorAll('[data-caja]').forEach(b => b.addEventListener('click', () => asignar(b.dataset.caja, cajas)));
-    dlg.querySelector('form').addEventListener('submit', async e => {
-      e.preventDefault();
-      const nombre = dlg.querySelector('#cajaNueva').value.trim();
-      if (!nombre) { error('Escribí el nombre de la caja.'); return; }
-      if (ids.some(id => String(cajas[id].nombre || '').toLowerCase() === nombre.toLowerCase())) {
-        error('Ya hay una caja con ese nombre: elegila de la lista.');
-        return;
-      }
-      ocupado(true);
-      try {
-        const ref = db().ref('cajas').push();
-        await conLimite(ref.set({ nombre }), 8000);
-        reg(`Creó la caja "${nombre}" (${usuario()})`);
-        asignar(ref.key, Object.assign({}, cajas, { [ref.key]: { nombre } }));
-      } catch (err) {
-        console.warn('Crear caja:', err);
-        ocupado(false);
-        error('No se pudo crear la caja. Revisá internet.');
-      }
-    });
+    dlg.querySelectorAll('[data-caja]').forEach(b => b.addEventListener('click', () => asignar(b.dataset.caja)));
   }
 
-  function asignar(id, cajas) {
-    cajaId = id || '';
-    if (cajaId) lsSet(LS_PUESTO, cajaId); else lsDel(LS_PUESTO);
-    reg(cajaId ? `Equipo marcado como puesto de cobro: ${(cajas[cajaId] || {}).nombre || cajaId}` : 'Equipo marcado como sólo ingreso de pedidos');
-    caja = cajaId ? (cajas[cajaId] || null) : null;
-    hayCajas = true;
-    escucharCaja();
-    escucharPendientes();
+  function asignar(id) {
+    if (id === ID_PRUEBAS) {
+      // El puesto real del equipo queda guardado para los demás usuarios.
+      lsSet(LS_PRUEBAS, '1');
+      reg(`Equipo en la ${NOMBRE_PRUEBAS} (${usuario()})`);
+    } else {
+      lsDel(LS_PRUEBAS);
+      if (id) lsSet(LS_PUESTO, id); else lsDel(LS_PUESTO);
+      reg(id ? `Equipo marcado como puesto de cobro: ${nombreEquipo()}` : 'Equipo marcado como sólo ingreso de pedidos');
+      if (id) { hayCajas = true; lsSet(LS_HAY_CAJAS, '1'); }
+    }
+    actualizarCaja();
     if (cajaId) abrirPanel(); else cerrarDlg(null);
   }
 
@@ -1328,10 +1362,11 @@
 
   // Cobrar desde una fila del Historial. Modos:
   //   'boton'     el botón "Cobrado" de la fila: cobra en un toque.
-  //   'auto'      imprimir el ticket o usar la calculadora con el pago
-  //               completo: si había efectivo por cobrar, se da por cobrado.
-  //               Sólo ventas en efectivo pendientes; no toca diferencias
-  //               ni devoluciones, ni molesta si no hay nada que hacer.
+  //   'auto'      imprimir el ticket: si había efectivo por cobrar, se da
+  //               por cobrado. También una diferencia por edición, a cobrar
+  //               o a devolver: se suma o se resta sólo la diferencia, en la
+  //               caja que imprime. No toca anulaciones (pedido cancelado)
+  //               ni molesta si no hay nada que hacer.
   //   'confirmar' diferencia por edición o devolución: con ventana.
   // Sin turno abierto, en cualquier modo se pide abrirlo.
   const cobrando = new Set();
@@ -1344,7 +1379,8 @@
     // Sin nada pendiente a la vista no se consulta nada (imprimir un ticket
     // de transferencia, por ejemplo).
     const visto = estadoCobro(id, opciones && opciones.pedido);
-    if (auto && (!visto || visto.estado !== 'pendiente')) return;
+    const autoAjuste = v => v && v.estado === 'ajuste' && !!v.monto;
+    if (auto && (!visto || (visto.estado !== 'pendiente' && !autoAjuste(visto)))) return;
     if (!usuario()) { if (!auto) toast('Elegí quién está en la caja antes de cobrar.', true); return; }
     cobrando.add(id);
     try {
@@ -1362,7 +1398,8 @@
         if (!auto) toast('No hay nada para cobrar: ' + ev.motivo, true);
         return;
       }
-      if (ev.tipo !== 'cobro' && ev.tipo !== 'offline') {
+      const ajusteAlImprimir = auto && ev.tipo === 'ajuste' && !!ev.monto;
+      if (ev.tipo !== 'cobro' && ev.tipo !== 'offline' && !ajusteAlImprimir) {
         if (!auto) pasoConfirmarCobro(id);
         return;
       }
@@ -1441,8 +1478,9 @@
       });
     }
   });
-  // Cambiar de usuario puede mostrar u ocultar el botón (sólo Alejandro y Javier configuran).
-  document.addEventListener('usuarioactivo:cambio', pintarBoton);
+  // Cambiar de usuario puede mostrar u ocultar el botón (sólo Alejandro y
+  // Javier configuran) y entrar o salir de la caja de pruebas (sólo Alejandro).
+  document.addEventListener('usuarioactivo:cambio', actualizarCaja);
   // esUsuarioAdmin lo define ingresoPedidoV2.js, que corre después.
   window.addEventListener('load', pintarBoton);
   // Pasada la medianoche, un turno abierto pasa a "de otro día" (sin leer nada).
