@@ -796,11 +796,17 @@
                     ${opcion('costo', 'Valor Costo', '')}
                     ${opcion('costoPct', 'Costo %', 'Valor Costo más un porcentaje (0 % = mismo Valor Costo).')}
                     ${opcion('lista', 'Precio de Lista', 'Columna G de la hoja.')}
+                    ${opcion('listaPct', 'Descuento %', 'Precio de Lista menos un porcentaje (0 % = mismo Precio de Lista).')}
                 </div>
                 <div class="campo" id="vcPctCampo" style="margin-top:12px" ${t.costo.modo === 'costoPct' ? '' : 'hidden'}>
                     <label for="vcPct">Porcentaje sobre el Valor Costo</label>
                     <div class="con-sufijo"><input type="number" id="vcPct" min="-90" max="500" step="0.5" value="${esc(t.costo.modo === 'costoPct' ? t.costo.pct : '')}" placeholder="0"><span>%</span></div>
                     <small id="vcEj"></small>
+                </div>
+                <div class="campo" id="vcDescCampo" style="margin-top:12px" ${t.costo.modo === 'listaPct' ? '' : 'hidden'}>
+                    <label for="vcDesc">Descuento sobre el Precio de Lista</label>
+                    <div class="con-sufijo"><input type="number" id="vcDesc" min="0" max="90" step="0.5" value="${esc(t.costo.modo === 'listaPct' ? t.costo.pct : '')}" placeholder="0"><span>%</span></div>
+                    <small id="vcDescEj"></small>
                 </div>
                 <p class="ayuda">Los catálogos que ya estén abiertos toman el cambio al recargar la página.</p>`,
             pie: `<button type="button" class="btn" data-cerrar>Cancelar</button>
@@ -813,12 +819,22 @@
                 ? `Ej.: un artículo con Valor Costo de $10.000 queda con costo ${T.formatearMonto(T.costoDeFila({ [T.COLUMNA_COSTO.H]: 10000 }, { modo: 'costoPct', pct }))}.`
                 : '';
         };
+        const pintarEjDesc = () => {
+            const txt = m.q('#vcDesc').value, pct = Number(txt);
+            m.q('#vcDescEj').textContent = txt !== '' && isFinite(pct) && pct >= 0 && pct <= 90
+                ? `Ej.: un artículo con Precio de Lista de $10.000 queda con costo ${T.formatearMonto(T.costoDeFila({ [T.COLUMNA_COSTO.G]: 10000 }, { modo: 'listaPct', pct }))}.`
+                : '';
+        };
         m.el.querySelectorAll('input[name="vcModo"]').forEach(r => r.addEventListener('change', () => {
             m.q('#vcPctCampo').hidden = modo() !== 'costoPct';
+            m.q('#vcDescCampo').hidden = modo() !== 'listaPct';
             if (modo() === 'costoPct') m.q('#vcPct').focus();
+            if (modo() === 'listaPct') m.q('#vcDesc').focus();
         }));
         m.q('#vcPct').addEventListener('input', pintarEj);
+        m.q('#vcDesc').addEventListener('input', pintarEjDesc);
         pintarEj();
+        pintarEjDesc();
 
         m.form.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -827,8 +843,15 @@
             if (md === 'costoPct' && (!isFinite(pct) || pct < -90 || pct > 500)) {
                 avisoModal(m, 'El porcentaje sobre el Valor Costo tiene que estar entre -90 y 500 (0 = sin recargo).'); m.q('#vcPct').focus(); return;
             }
+            const txtDesc = m.q('#vcDesc').value.trim(), desc = txtDesc === '' ? 0 : Number(txtDesc);   // vacío = 0 %
+            if (md === 'listaPct' && (!isFinite(desc) || desc < 0 || desc > 90)) {
+                avisoModal(m, 'El descuento sobre el Precio de Lista tiene que estar entre 0 y 90 (0 = sin descuento).'); m.q('#vcDesc').focus(); return;
+            }
             // Descuento Interior = sin nodo (lo mínimo en la base)
-            const valor = md === 'interior' ? null : (md === 'costoPct' ? { modo: md, pct } : { modo: md });
+            const valor = md === 'interior' ? null
+                : md === 'costoPct' ? { modo: md, pct }
+                : md === 'listaPct' ? { modo: md, pct: desc }
+                : { modo: md };
             cargando(m.q('#vcGuardar'), true);
             try { await actualizar({ [`tiendas/${id}/costo`]: valor }, 'Variable de costos actualizada.'); m.cerrar(); }
             catch (err) { cargando(m.q('#vcGuardar'), false); avisoModal(m, esc(window.TiendaAuth.mensajeDe(err))); }

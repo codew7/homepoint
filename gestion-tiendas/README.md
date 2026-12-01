@@ -118,7 +118,7 @@ tiendas/<id>/
                      pausadaPor 'tienda' = la pausó su responsable (Panel → Tienda → Estado) y la puede reactivar;
                      si la pausaste vos ('admin'), sólo vos la reactivás (lo exigen las reglas)
   baja/              { fecha, uid, email, borrarUsuario, motivo? } ← el responsable pide eliminar la tienda (y opcionalmente su usuario)
-  costo/             { modo: 'costo' | 'costoPct' | 'lista', pct? } ← público, sólo lo escribe el admin global. Sin nodo = columna E
+  costo/             { modo: 'costo' | 'costoPct' | 'lista' | 'listaPct', pct? } (listaPct = G menos pct %) ← público, sólo lo escribe el admin global. Sin nodo = columna E
   interior/          { habilitado? (sólo lo escribe el admin global), pedido } ← último pedido que la tienda le solicitó a Home Point (base pedidos-87064). Lo escribe el panel del vendedor
   pedidos/<clave>/   { numero, fecha, status, entregado?, solicitado? (fecha en que se pidió la mercadería a Home Point), total, cliente{nombre, telefono (sólo dígitos), email, provincia, localidad, dni? (7-8 dígitos), entrega?, direccion?, notas?},
                        items[{nombre, cantidad, precio, costo?, codigo?}] }

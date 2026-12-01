@@ -16,6 +16,7 @@
      · Valor Costo (H):        real = costo → no te deja ganancia.
      · Costo % (H + %):        real = costo / (1 + %). Exacto.
      · Precio de Lista (G):    igual que Descuento Interior, con H / G.
+     · Descuento % (G − %):    real = costo × H / (G × (1 − %)).
      · Descuento Interior (E): real = costo × H / E de la fila actual de la hoja.
                                Se usa la proporción y no H directo, así un
                                aumento de precios en la hoja no distorsiona
@@ -36,7 +37,7 @@
     const pct = (a, b) => (b > 0 ? Math.round(a / b * 1000) / 10 : 0);
     const fmPct = (n) => (Math.round(n * 10) / 10).toLocaleString('es-AR') + '%';
     const reducirMovimiento = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const NOMBRE_MODO = { interior: 'Descuento Interior', costo: 'Valor Costo', costoPct: 'Costo %', lista: 'Precio de Lista' };
+    const NOMBRE_MODO = { interior: 'Descuento Interior', costo: 'Valor Costo', costoPct: 'Costo %', lista: 'Precio de Lista', listaPct: 'Descuento %' };
 
     const est = {
         ctx: null,
@@ -85,11 +86,14 @@
         const r = T.normalizarReglaCosto(regla);
         if (r.modo === 'costo') return { real: costo, estimado: false };
         if (r.modo === 'costoPct') return { real: costo / (1 + r.pct / 100), estimado: false };
-        const base = r.modo === 'lista' ? 'g' : 'e';   // columna de la que salió el costo
+        const deLista = r.modo === 'lista' || r.modo === 'listaPct';
+        const base = deLista ? 'g' : 'e';   // columna de la que salió el costo
+        // Descuento %: el costo es G × (1 − %), así que se divide por ese factor
+        const factor = r.modo === 'listaPct' ? 1 - r.pct / 100 : 1;
         const fila = hoja && codigo ? hoja.get(String(codigo).trim()) : null;
-        if (fila && fila[base] > 0 && fila.h > 0) return { real: costo * fila.h / fila[base], estimado: false };
-        const ratio = ratioPromedio && ratioPromedio[r.modo];
-        if (ratio) return { real: costo * ratio, estimado: true };
+        if (fila && fila[base] > 0 && fila.h > 0) return { real: costo * fila.h / (fila[base] * factor), estimado: false };
+        const ratio = ratioPromedio && ratioPromedio[deLista ? 'lista' : 'interior'];
+        if (ratio) return { real: costo * ratio / factor, estimado: true };
         return { real: null, estimado: true };
     }
 
@@ -130,7 +134,7 @@
     function calcular(pedidosPorTienda, tiendas, hoja, ratio, desde, hasta) {
         const total = nuevoAcum();
         const porTienda = {};
-        const porModo = { interior: nuevoAcum(), costo: nuevoAcum(), costoPct: nuevoAcum(), lista: nuevoAcum() };
+        const porModo = { interior: nuevoAcum(), costo: nuevoAcum(), costoPct: nuevoAcum(), lista: nuevoAcum(), listaPct: nuevoAcum() };
         const productos = new Map();
         const entregados = [];      // { fecha, compro, ganancia, facturado } para el gráfico
         const pendiente = nuevoAcum();
@@ -442,9 +446,9 @@
 
     function pintarModos(r) {
         const total = r.total.compro - r.total.real;
-        const tiendasPorModo = { interior: 0, costo: 0, costoPct: 0, lista: 0 };
+        const tiendasPorModo = { interior: 0, costo: 0, costoPct: 0, lista: 0, listaPct: 0 };
         Object.values(r.porTienda).forEach(a => { tiendasPorModo[a.modo]++; });
-        $('estModos').innerHTML = `<ul class="est-modos">${['interior', 'lista', 'costoPct', 'costo'].map(m => {
+        $('estModos').innerHTML = `<ul class="est-modos">${['interior', 'lista', 'listaPct', 'costoPct', 'costo'].map(m => {
             const a = r.porModo[m];
             const g = a.compro - a.real;
             const parte = total > 0 ? Math.max(0, g / total * 100) : 0;
@@ -468,7 +472,7 @@
         const mejor = filas.filter(f => f.pedidos).sort((a, b) => b.ganancia - a.ganancia)[0];
         const totalGan = r.total.compro - r.total.real;
         if (mejor && totalGan > 0 && filas.filter(f => f.pedidos).length > 1) items.push(['fa-trophy', `<strong>${esc(mejor.nombre)}</strong> es la que más te dejó: ${fm(mejor.ganancia)} (${fmPct(pct(mejor.ganancia, totalGan))} de tu ganancia).`]);
-        if (r.total.estimados) items.push(['fa-circle-info', `${r.total.estimados} ${r.total.estimados === 1 ? 'unidad vendida' : 'unidades vendidas'} con Descuento Interior o Precio de Lista ya no ${r.total.estimados === 1 ? 'está' : 'están'} en la hoja: su costo real se estimó con la proporción promedio.`]);
+        if (r.total.estimados) items.push(['fa-circle-info', `${r.total.estimados} ${r.total.estimados === 1 ? 'unidad vendida' : 'unidades vendidas'} con Descuento Interior, Precio de Lista o Descuento % ya no ${r.total.estimados === 1 ? 'está' : 'están'} en la hoja: su costo real se estimó con la proporción promedio.`]);
         if (r.total.sinCosto) items.push(['fa-circle-question', `${r.total.sinCosto} ${r.total.sinCosto === 1 ? 'unidad no tiene' : 'unidades no tienen'} costo guardado (pedidos viejos o artículos sin costo en la hoja): no suman a tus cifras.`]);
         $('estAlertasTarjeta').hidden = !items.length;
         $('estAlertas').innerHTML = items.map(([i, t]) => `<li><i class="fas ${i}"></i><span>${t}</span></li>`).join('');

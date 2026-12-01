@@ -420,21 +420,28 @@
     //   · 'costo'               → columna H (Valor Costo)
     //   · 'costoPct'            → columna H + un % (Costo %; 0 % = Valor Costo)
     //   · 'lista'               → columna G (Precio de Lista)
+    //   · 'listaPct'            → columna G menos un % (Descuento %; 0 % = Precio de Lista)
     // Ese costo es la base de las escalas y el que queda en cada pedido.
     // ---------------------------------------------------------------------
     const COLUMNA_COSTO = { E: 4, G: 6, H: 7 };   // índices base 0 en la fila de la hoja
-    const MODOS_COSTO = ['interior', 'costo', 'costoPct', 'lista'];
+    const MODOS_COSTO = ['interior', 'costo', 'costoPct', 'lista', 'listaPct'];
 
     function normalizarReglaCosto(r) {
         const modo = r && MODOS_COSTO.includes(r.modo) ? r.modo : 'interior';
-        const pct = Number(r && r.pct);
-        return { modo, pct: modo === 'costoPct' && isFinite(pct) ? pct : 0 };
+        let pct = Number(r && r.pct);
+        if (!isFinite(pct) || (modo !== 'costoPct' && modo !== 'listaPct')) pct = 0;
+        if (modo === 'listaPct') pct = Math.min(90, Math.max(0, pct));   // descuento entre 0 y 90 %
+        return { modo, pct };
     }
 
     function costoDeFila(fila, regla) {
         const r = normalizarReglaCosto(regla);
         if (r.modo === 'interior') return parsearMonto(fila && fila[COLUMNA_COSTO.E]);
         if (r.modo === 'lista') return parsearMonto(fila && fila[COLUMNA_COSTO.G]);
+        if (r.modo === 'listaPct') {
+            const g = parsearMonto(fila && fila[COLUMNA_COSTO.G]);
+            return isFinite(g) ? Math.round(g * (1 - r.pct / 100) * 100) / 100 : NaN;
+        }
         const h = parsearMonto(fila && fila[COLUMNA_COSTO.H]);
         if (!isFinite(h)) return NaN;
         return r.modo === 'costoPct' ? Math.round(h * (1 + r.pct / 100) * 100) / 100 : h;
@@ -444,6 +451,7 @@
         const r = normalizarReglaCosto(regla);
         if (r.modo === 'costo') return 'Valor Costo';
         if (r.modo === 'lista') return 'Precio de Lista';
+        if (r.modo === 'listaPct') return `Descuento ${r.pct}%`;
         if (r.modo === 'costoPct') return `Costo % ${r.pct >= 0 ? '+' : '−'}${Math.abs(r.pct)}%`;
         return 'Descuento Interior';
     }
