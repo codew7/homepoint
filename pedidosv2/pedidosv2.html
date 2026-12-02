@@ -4765,8 +4765,6 @@
       transition: background .12s;
     }
     .nec-ped:hover { background: var(--surface-2); }
-    .nec-ped--fija { cursor: default; }
-    .nec-ped--fija:hover { background: none; }
     /* El input invisible queda anclado a su fila (position: relative en
        .nec-ped): si no, se posiciona contra la hoja y al enfocarlo el
        navegador desplazaba la caja entera, subiendo cabecera y boton. */
@@ -6973,7 +6971,7 @@
           </select>
         </label>
         <label class="nec-chk-env" title="Ocultar los artículos ya pedidos a Caseros: los enviados y los pendientes"><input type="checkbox" id="necChkEnviados"><span>Ocultar solicitados <span class="nec-seg-n" id="necNEnviados">0</span></span></label>
-        <button type="button" class="nec-btn-pedidos" id="necBtnPedidos" title="Ver los pedidos aptos que entran en el cálculo"><svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 5h16"></path><path d="M7 12h10"></path><path d="M10 19h4"></path></svg><span id="necBtnPedidosTxt">Pedidos</span></button>
+        <button type="button" class="nec-btn-pedidos" id="necBtnPedidos" title="Elegir qué pedidos aptos entran en el cálculo"><svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 5h16"></path><path d="M7 12h10"></path><path d="M10 19h4"></path></svg><span id="necBtnPedidosTxt">Pedidos</span></button>
       </div>
 
       <div class="nec-list-wrap">
@@ -6997,8 +6995,12 @@
         </div>
         <button type="button" class="nec-ibtn nec-ibtn--cerrar" id="necSubClose" title="Cerrar">&times;</button>
       </div>
-      <!-- Solo lectura: el calculo toma siempre los pedidos con nota "Esperando
-           cierre", "Pedido Confirmado", "Pago Solicitado" o "Pago". -->
+      <!-- Solo se listan los pedidos aptos (nota "Esperando cierre", "Pedido
+           Confirmado", "Pago Solicitado" o "Pago"). Arrancan todos tildados. -->
+      <div class="nec-sub-acciones">
+        <button type="button" id="necSubTodos" title="Tildar todos los pedidos aptos">Todos</button>
+        <button type="button" id="necSubNinguno">Ninguno</button>
+      </div>
       <div class="nec-sub-list" id="necSubList"></div>
     </div>
   </div>
@@ -19566,8 +19568,11 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     // clave. No toca pedidos ni ningun otro nodo.
     //
     // Solo cuentan los pedidos APTOS (nota "Esperando cierre", "Pedido
-    // Confirmado", "Pago Solicitado" o "Pago"): no hay seleccion a mano. Un
-    // pedido entra o sale en vivo cuando le cambian la nota.
+    // Confirmado", "Pago Solicitado" o "Pago"). Un pedido entra o sale en vivo
+    // cuando le cambian la nota. Todos los aptos arrancan tildados; los que se
+    // destildan a mano se guardan, compartidos, en
+    // armadoIncluidos/excluidos/<pedidoId>: true. Se guardan los EXCLUIDOS para
+    // que un pedido apto nuevo entre tildado solo.
     //
     // La lista de pedidos tambien es en vivo: listeners sobre las consultas de
     // pedidos ABIERTOS y CERRADOS, que ademas mantienen al dia el tilde verde
@@ -19607,6 +19612,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // Ids de TODOS los pedidos web pendientes, aptos o no: lo juntado (OK)
       // para un pedido que hoy no es apto se conserva por si vuelve a serlo.
       let idsPendientes = new Set();
+      let excluidos = new Set();     // ids de pedidos aptos destildados a mano
       let articulos = {};            // { codigo: { codigo, nombre, cantidad, pedidos: [{id, cliente, cantidad}] } }
       let pedidosEnCalculo = 0;
       let soloFaltan = true;
@@ -19815,6 +19821,56 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // sale apenas le cambian la nota.
       const entraPorNota = (p) => notaApta(p.nota);
 
+      // ---------- Pedidos destildados (compartido en Firebase) ----------
+      // armadoIncluidos/excluidos/<pedidoId>: true. Va dentro de
+      // armadoIncluidos porque ese nodo ya tiene permiso de escritura; lo demas
+      // que haya ahi (la seleccion vieja: ids sueltos y _modo) se borra al cargar.
+      const refInclRaiz = db.ref('armadoIncluidos');
+      const refExcl = refInclRaiz.child('excluidos');
+      let escuchandoExcl = false;
+      const estaTildado = (p) => !excluidos.has(p.id);
+      const nTildados = () => pedidos.reduce((n, p) => n + (estaTildado(p) ? 1 : 0), 0);
+
+      // Se aplica en memoria al instante y se escribe en segundo plano; si el
+      // servidor lo rechaza se vuelve atras.
+      function escribirExcluidos(nuevos, op) {
+        const previos = excluidos;
+        excluidos = nuevos;
+        op().catch(err => {
+          console.error('Error guardando pedidos destildados:', err);
+          excluidos = previos;
+          if (cargado) refrescar();
+          showToast('No se pudo guardar la selección de pedidos');
+        });
+      }
+
+      function escucharExcluidos() {
+        if (escuchandoExcl) return;
+        escuchandoExcl = true;
+        refExcl.on('value', snap => {
+          const nuevos = new Set(Object.keys(snap.val() || {}));
+          // El eco de un cambio propio no redibuja.
+          const igual = nuevos.size === excluidos.size && [...nuevos].every(k => excluidos.has(k));
+          excluidos = nuevos;
+          if (igual || !cargado) return;
+          refrescar();
+        }, err => {
+          console.error('Error escuchando pedidos destildados:', err);
+          escuchandoExcl = false;
+        });
+      }
+
+      // Al cargar: borra la seleccion vieja y los destildados de pedidos que ya
+      // no estan pendientes (armados, despachados o cancelados), asi el nodo no crece.
+      function limpiarExcluidos(raiz) {
+        const updates = {};
+        Object.keys(raiz || {}).forEach(k => { if (k !== 'excluidos') updates[k] = null; });
+        excluidos.forEach(id => { if (!idsPendientes.has(id)) updates['excluidos/' + id] = null; });
+        if (!Object.keys(updates).length) return;
+        excluidos = new Set([...excluidos].filter(id => idsPendientes.has(id)));
+        refInclRaiz.update(updates).catch(err => console.error('Error limpiando pedidos destildados:', err));
+      }
+
       // Recalcula y redibuja lo que este a la vista; con el panel cerrado solo
       // el globo del boton de la barra.
       // No migra los OK viejos: con la cantidad nueva se tragaria lo que se sumo.
@@ -19962,12 +20018,16 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           // inicial en vez de disparar otra.
           if (!sheetsLoaded) await sheetsInicial;
 
-          const [snapAbierto, snapCerrado] = await conTimeout(() => Promise.all([
+          const [snapAbierto, snapCerrado, snapIncl] = await conTimeout(() => Promise.all([
             db.ref('pedidos').orderByChild('status').equalTo('ABIERTO').once('value'),
-            db.ref('pedidos').orderByChild('status').equalTo('CERRADO').once('value')
+            db.ref('pedidos').orderByChild('status').equalTo('CERRADO').once('value'),
+            refInclRaiz.once('value')
           ]));
 
           pedidos = soloAptos(pedidosDesde(snapAbierto, snapCerrado));
+          const raizIncl = snapIncl.val() || {};
+          excluidos = new Set(Object.keys(raizIncl.excluidos || {}));
+          limpiarExcluidos(raizIncl);
           cargado = true;
           construir();
           migrarVerificados(true);
@@ -19986,11 +20046,13 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         }
       }
 
-      // Suma por articulo los pedidos aptos.
+      // Suma por articulo los pedidos aptos que estan tildados.
       function construir() {
         articulos = {};
-        pedidosEnCalculo = pedidos.length;
+        pedidosEnCalculo = 0;
         pedidos.forEach(p => {
+          if (!estaTildado(p)) return;
+          pedidosEnCalculo++;
           p.items.forEach(it => {
             if (!articulos[it.codigo]) {
               articulos[it.codigo] = { codigo: it.codigo, nombre: it.nombre, cantidad: 0, pedidos: [] };
@@ -20047,6 +20109,13 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           (!ocultarEnviados || !esEnviado(a.codigo)) &&
           pasaStock(a));
 
+        // Hay pedidos aptos pero ninguno tildado: no es lo mismo que "no hay nada".
+        if (!todos.length && pedidos.length && !pedidosEnCalculo) {
+          lista.innerHTML = '<div class="nec-empty">' + IC_VACIO +
+            '<b>Ningún pedido seleccionado</b><span>Tocá "Pedidos" para elegir cuáles entran.</span></div>';
+          actualizarStats(todos);
+          return;
+        }
         if (!todos.length) {
           lista.innerHTML = '<div class="nec-empty">' + IC_VACIO +
             '<b>No hay artículos pendientes</b><span>Ningún pedido apto (Esperando cierre, Pedido Confirmado, Pago Solicitado o Pago) tiene items sin empacar.</span></div>';
@@ -20184,6 +20253,11 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         document.getElementById('necNFaltan').textContent = faltan;
         document.getElementById('necNTodos').textContent = total;
 
+        const nExcl = pedidos.length - pedidosEnCalculo;
+        btnPedidos.classList.toggle('has-filtro', nExcl > 0);
+        document.getElementById('necBtnPedidosTxt').textContent = nExcl > 0
+          ? (pedidosEnCalculo + ' de ' + pedidos.length)
+          : 'Pedidos';
 
         // El globo del boton de la barra superior muestra cuanto queda por juntar.
         // En naranja mientras haya algo en "Se sumaron".
@@ -20200,6 +20274,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         filtroStock = 'total';
         selStock.value = 'total';
         escucharVerificados();
+        escucharExcluidos();
         escucharSolicitudes();
         if (!cargado) cargar();
         else render();
@@ -20354,20 +20429,23 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         }
       });
 
-      // ---------- Sub-hoja: pedidos aptos (solo lectura) ----------
+      // ---------- Sub-hoja: pedidos aptos, con tilde ----------
+      const resumenSub = () => nTildados() + ' de ' + pedidos.length + (pedidos.length === 1 ? ' pedido apto' : ' pedidos aptos');
       function renderSub() {
         const orden = [...pedidos].sort((a, b) => a.cliente.localeCompare(b.cliente, 'es'));
         let html = '';
         orden.forEach(p => {
+          const on = estaTildado(p);
           const n = p.items.reduce((s, it) => s + it.cantidad, 0);
-          html += '<div class="nec-ped is-on nec-ped--fija" data-id="' + escapeHtml(p.id) + '">' +
+          html += '<label class="nec-ped' + (on ? ' is-on' : '') + '" data-id="' + escapeHtml(p.id) + '">' +
+            '<input type="checkbox"' + (on ? ' checked' : '') + '><i>' + IC_CHECK + '</i>' +
             '<span class="nec-ped-nombre">' + escapeHtml(p.cliente) + '</span>' +
             (p.confirmado ? htmlConfirmado() : '') +
             htmlNotaSub(p.nota) +
-            '<span class="nec-ped-n">' + n + ' art.</span></div>';
+            '<span class="nec-ped-n">' + n + ' art.</span></label>';
         });
         subList.innerHTML = html || '<div class="pedidos-panel-empty">No hay pedidos aptos con artículos pendientes</div>';
-        subResumen.textContent = pedidos.length + (pedidos.length === 1 ? ' pedido apto' : ' pedidos aptos');
+        subResumen.textContent = resumenSub();
       }
       function abrirSub() {
         if (!cargado) { showToast('Todavía no se cargaron los pedidos'); return; }
@@ -20379,6 +20457,31 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       btnPedidos.addEventListener('click', abrirSub);
       document.getElementById('necSubClose').addEventListener('click', cerrarSub);
       sub.addEventListener('click', (e) => { if (e.target === sub) cerrarSub(); });
+
+      // "Todos" vuelve al estado por defecto: borra los destildados.
+      document.getElementById('necSubTodos').addEventListener('click', () => {
+        escribirExcluidos(new Set(), () => refExcl.remove());
+        refrescar();
+      });
+      document.getElementById('necSubNinguno').addEventListener('click', () => {
+        const todos = {};
+        pedidos.forEach(p => { todos[p.id] = true; });
+        escribirExcluidos(new Set(Object.keys(todos)), () => refExcl.set(todos));
+        refrescar();
+      });
+      subList.addEventListener('change', (e) => {
+        const cb = e.target;
+        const fila = cb.closest('.nec-ped');
+        if (!fila) return;
+        const id = fila.dataset.id;
+        const nuevos = new Set(excluidos);
+        if (cb.checked) nuevos.delete(id); else nuevos.add(id);
+        escribirExcluidos(nuevos, () => cb.checked ? refExcl.child(id).remove() : refExcl.child(id).set(true));
+        fila.classList.toggle('is-on', cb.checked);
+        construir();
+        render();
+        subResumen.textContent = resumenSub();
+      });
 
       // ---------- Pedir a Caseros (traspasos) ----------
       // Arma un pedido con los articulos sin OK y lo crea directamente como
