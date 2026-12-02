@@ -472,6 +472,26 @@ async function textoDePdf(buffer) {
   let sock = null;
   let conectado = false;
 
+  // Estado de la conexion para pedidosv2 (aviso "WhatsApp sin conectar"):
+  //   info/estado = { con, qr, desde, t }
+  // con: WhatsApp conectado; qr: esperando que se escanee el QR; desde: cuando
+  // se conecto o se desconecto (los cortos con QR que se repite no lo
+  // reinician); t: ultimo latido. Se escribe al cambiar y cada 5 minutos (si
+  // t queda viejo, el programa esta cerrado o la PC apagada).
+  let estadoWa = { con: false, qr: false, desde: Date.now() };
+  function anotarEstado(cambio) {
+    if (cambio) {
+      const nuevo = Object.assign({}, estadoWa, cambio);
+      if (nuevo.con === estadoWa.con && nuevo.qr === estadoWa.qr) return;   // sin cambios: espera al latido
+      if (nuevo.con !== estadoWa.con) nuevo.desde = Date.now();
+      estadoWa = nuevo;
+    }
+    db.ref('info/estado').set(Object.assign({}, estadoWa, { t: Date.now() }))
+      .catch(e => log('No se pudo anotar el estado de la conexión:', e && e.message ? e.message : e));
+  }
+  anotarEstado();
+  setInterval(() => anotarEstado(), 5 * 60000);
+
   // Pedido de la app de bandeja: desvincular este WhatsApp (boton
   // "Desvincular" o "Quitar linea"). Se cierra la sesion tambien del lado del
   // celular, asi no queda un dispositivo vinculado muerto.
@@ -683,6 +703,7 @@ async function textoDePdf(buffer) {
 
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
+        anotarEstado({ con: false, qr: true });
         avisar({ tipo: 'qr', qr: await QRCode.toDataURL(qr, { width: 420, margin: 2 }) });
         log('Escaneá el QR desde el celular del', CFG.NUMERO_ESPERADO,
           '> WhatsApp > Dispositivos vinculados > Vincular un dispositivo');
@@ -711,11 +732,13 @@ async function textoDePdf(buffer) {
         log('Conectado como', propio + '. Guardando mensajes...');
         avisar({ tipo: 'conectado', numero: propio });
         conectado = true;
+        anotarEstado({ con: true, qr: false });
         revisarEnvios();
       }
 
       if (connection === 'close') {
         conectado = false;
+        anotarEstado({ con: false, qr: false });
         avisar({ tipo: 'desconectado' });
         const codigo = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output
           ? lastDisconnect.error.output.statusCode : 0;

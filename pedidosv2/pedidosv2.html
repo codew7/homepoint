@@ -3921,6 +3921,48 @@
       border-bottom: 1px solid var(--line);
     }
     .pp-aviso--error { color: var(--bad); }
+
+    /* Avisos de WhatsApp sobre la lista: el sincronizador sin conexion (los
+       comprobantes nuevos no entran) o falta la sesion para verlos. */
+    .pp-wa-aviso {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 20px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--line);
+    }
+    .pp-wa-aviso[hidden] { display: none; }
+    .pp-wa-aviso.is-bad { color: var(--bad); background: var(--bad-soft); }
+    .pp-wa-aviso.is-warn { color: var(--warn); background: var(--warn-soft); }
+    .pp-wa-aviso .pp-wa-sub { font-weight: 500; opacity: .85; }
+    .pp-wa-aviso input {
+      flex: 1 1 160px;
+      min-width: 0;
+      height: 30px;
+      padding: 0 10px;
+      font-size: 13px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface, #fff);
+      color: inherit;
+    }
+    .pp-wa-aviso button {
+      height: 30px;
+      padding: 0 12px;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 8px;
+      border: 1px solid currentColor;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+    }
+    .pp-wa-aviso button:disabled { opacity: .5; cursor: default; }
+    .pp-wa-aviso .pp-wa-error { flex-basis: 100%; font-weight: 500; }
+    .pp-wa-aviso .pp-wa-error:empty { display: none; }
     .pp-aviso .btn-reintentar {
       margin: 0 0 0 auto;
       height: 28px;
@@ -6844,6 +6886,7 @@
       <div class="pp-buscar" id="ppBuscar" hidden>
         <input type="search" id="ppBuscarInput" placeholder="Buscar por nombre..." autocomplete="off" autocapitalize="off" spellcheck="false">
       </div>
+      <div class="pp-wa-aviso" id="ppWaAviso" role="status" hidden></div>
       <div class="pedidos-panel-list" id="pedidosPanelList">
         <div class="pedidos-panel-empty">Presiona "Pedidos" para cargar</div>
       </div>
@@ -7393,9 +7436,46 @@
       console.warn('WhatsApp: no se pudo iniciar el proyecto aparte', err);
       waApp = null; waDb = null;
     }
-    function waIniciarSesion(email, pass) {
-      if (!waApp) return Promise.resolve(null);
-      return waApp.auth().signInWithEmailAndPassword(email, pass);
+    // Sesion en el proyecto de WhatsApp con el mismo email y contrasena. Si el
+    // usuario todavia no existe ahi, se crea solo (antes se confirma la
+    // contrasena contra el proyecto de pedidos), asi todos ven los comprobantes
+    // sin tener que dar de alta a cada uno a mano.
+    async function waIniciarSesion(email, pass) {
+      if (!waApp) return null;
+      let cred;
+      try {
+        cred = await waApp.auth().signInWithEmailAndPassword(email, pass);
+      } catch (err) {
+        const code = err && err.code;
+        if (code !== 'auth/user-not-found' && code !== 'auth/invalid-credential' &&
+            code !== 'auth/invalid-login-credentials') throw err;
+        // Confirmar que la contrasena es la de su usuario de pedidos
+        const principal = firebase.auth().currentUser;
+        if (!principal || (principal.email || '').toLowerCase() !== String(email).toLowerCase()) throw err;
+        await principal.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(email, pass));
+        try {
+          cred = await waApp.auth().createUserWithEmailAndPassword(email, pass);
+        } catch (e2) {
+          // Ya existe con otra contrasena: queda el error original
+          if (e2 && e2.code === 'auth/email-already-in-use') throw Object.assign(err, { waOtraClave: true });
+          throw e2;
+        }
+      }
+      // La espera de sesion pudo haber quedado resuelta "sin usuario"
+      waAuthListo = Promise.resolve(cred && cred.user);
+      return cred;
+    }
+
+    function waMensajeErrorSesion(err) {
+      const code = err && err.code;
+      if (err && err.waOtraClave) return 'Tu usuario de WhatsApp tiene otra contraseña. Pedile al administrador que la iguale.';
+      if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' ||
+          code === 'auth/invalid-login-credentials' || code === 'auth/wrong-password') return 'Contraseña incorrecta.';
+      if (code === 'auth/too-many-requests') return 'Demasiados intentos. Esperá un momento.';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation')
+        return 'El proyecto de WhatsApp no deja crear usuarios. Pedile al administrador que te dé de alta.';
+      if (code === 'auth/network-request-failed') return 'Sin conexión. Probá de nuevo.';
+      return 'No se pudo iniciar sesión.';
     }
 
     // ==========================================
@@ -11045,7 +11125,9 @@
     function waAdjSuscribir() {
       if (!waDb || waAdjRef) return;
       waEsperarAuth().then(user => {
-        if (!user || waAdjRef || !ppVivo) return;
+        if (waAdjRef || !ppVivo) return;
+        if (!user) { ppWaPedirSesion(); return; }
+        ppWaEstadoSuscribir();
         waAsigManualSuscribir();
         // Margen: pedidos pendientes de hasta 120 dias (los adjuntos se guardan 90)
         waAdjDesde = Date.now() - 120 * 86400000;
@@ -11056,12 +11138,119 @@
         }, err => {
           console.warn('WhatsApp: no se pudo leer el indice de comprobantes', err && err.code);
           waAdjRef = null;
+          if (err && err.code === 'PERMISSION_DENIED') ppWaPedirSesion();
         });
       });
     }
 
     function waAdjDesuscribir() {
       if (waAdjRef) { waAdjRef.off(); waAdjRef = null; }
+      ppWaEstadoDesuscribir();
+    }
+
+    // ---------- Aviso "WhatsApp sin conectar" ----------
+    // WhatsAppSync anota info/estado = { con, qr, desde, t } al cambiar y cada
+    // 5 minutos. Con la lista abierta se escucha y se avisa si:
+    //   - el ultimo latido tiene mas de 15 min (programa cerrado o PC apagada)
+    //   - WhatsApp lleva mas de 3 min sin conexion (qr: falta escanear el QR)
+    // Sin estado (version vieja del programa) no se avisa nada.
+    const WA_LATIDO_VIEJO_MS = 15 * 60000;
+    const WA_SIN_CONEXION_MS = 3 * 60000;
+    let ppWaEstadoRef = null;
+    let ppWaEstado = null;
+    let ppWaEstadoTimer = null;
+    let ppWaPidiendoSesion = false;
+    const ppWaAvisoEl = document.getElementById('ppWaAviso');
+
+    function ppWaEstadoSuscribir() {
+      if (!waDb || ppWaEstadoRef) return;
+      ppWaEstadoRef = waDb.ref('info/estado');
+      ppWaEstadoRef.on('value', snap => {
+        ppWaEstado = snap.val();
+        ppWaPintarEstado();
+      }, err => {
+        console.warn('WhatsApp: no se pudo leer el estado de la conexion', err && err.code);
+        ppWaEstadoRef = null;
+      });
+      // El latido envejece aunque no cambie nada en la base
+      clearInterval(ppWaEstadoTimer);
+      ppWaEstadoTimer = setInterval(ppWaPintarEstado, 60000);
+    }
+
+    function ppWaEstadoDesuscribir() {
+      if (ppWaEstadoRef) { ppWaEstadoRef.off(); ppWaEstadoRef = null; }
+      clearInterval(ppWaEstadoTimer);
+      ppWaEstadoTimer = null;
+      ppWaEstado = null;
+      if (!ppWaPidiendoSesion) ppWaAvisoEl.hidden = true;
+    }
+
+    function ppWaHora(t) {
+      const d = new Date(t);
+      const hoy = new Date();
+      const hora = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+      if (d.toDateString() === hoy.toDateString()) return 'las ' + hora;
+      return 'el ' + d.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' }) + ' a las ' + hora;
+    }
+
+    function ppWaPintarEstado() {
+      if (ppWaPidiendoSesion) return;
+      const e = ppWaEstado;
+      const ahora = Date.now();
+      let titulo = '', detalle = '';
+      if (e && e.t) {
+        if (ahora - e.t > WA_LATIDO_VIEJO_MS) {
+          titulo = 'WhatsApp sin conectar: los comprobantes nuevos no están entrando.';
+          detalle = 'WhatsAppSync no responde desde ' + ppWaHora(e.t) + '. Revisá que la PC del local esté prendida y el programa abierto.';
+        } else if (!e.con && ahora - (e.desde || e.t) > WA_SIN_CONEXION_MS) {
+          titulo = 'WhatsApp sin conectar: los comprobantes nuevos no están entrando.';
+          detalle = e.qr
+            ? 'Se desvinculó el celular. Abrí WhatsAppSync en la PC del local y escaneá el QR.'
+            : 'Sin conexión desde ' + ppWaHora(e.desde || e.t) + '. Si sigue así, cerrá y abrí WhatsAppSync en la PC del local.';
+        }
+      }
+      if (!titulo) { ppWaAvisoEl.hidden = true; ppWaAvisoEl.innerHTML = ''; return; }
+      ppWaAvisoEl.className = 'pp-wa-aviso is-bad';
+      ppWaAvisoEl.innerHTML = '<span>' + escapeHtml(titulo) + '</span><span class="pp-wa-sub">' + escapeHtml(detalle) + '</span>';
+      ppWaAvisoEl.hidden = false;
+    }
+
+    // Usuario sin sesion en el proyecto de WhatsApp: se pide la contrasena ahi
+    // mismo (una sola vez; si no tiene usuario, se le crea).
+    function ppWaPedirSesion() {
+      if (!waApp || !ppVivo) return;
+      const principal = firebase.auth().currentUser;
+      const email = principal ? (principal.email || '') : '';
+      if (!email) return;
+      ppWaPidiendoSesion = true;
+      ppWaAvisoEl.className = 'pp-wa-aviso is-warn';
+      ppWaAvisoEl.innerHTML =
+        '<span>Para ver los comprobantes de WhatsApp confirmá tu contraseña (se pide una sola vez).</span>' +
+        '<input type="password" id="ppWaPass" placeholder="Contraseña de ' + escapeHtml(email) + '" autocomplete="current-password">' +
+        '<button type="button" id="ppWaPassOk">Ver comprobantes</button>' +
+        '<span class="pp-wa-error" id="ppWaPassError"></span>';
+      ppWaAvisoEl.hidden = false;
+      const input = document.getElementById('ppWaPass');
+      const btn = document.getElementById('ppWaPassOk');
+      const enviar = () => {
+        const pass = input.value;
+        if (!pass) { input.focus(); return; }
+        btn.disabled = true;
+        document.getElementById('ppWaPassError').textContent = '';
+        waIniciarSesion(email, pass).then(() => {
+          ppWaPidiendoSesion = false;
+          ppWaAvisoEl.hidden = true;
+          ppWaAvisoEl.innerHTML = '';
+          waAdjDesuscribir();
+          waAdjSuscribir();
+          despEnviosSuscribir();
+        }).catch(err => {
+          btn.disabled = false;
+          document.getElementById('ppWaPassError').textContent = waMensajeErrorSesion(err);
+        });
+      };
+      btn.addEventListener('click', enviar);
+      input.addEventListener('keydown', ev => { if (ev.key === 'Enter') enviar(); });
     }
 
     // Suma de lo pagado frente al total: 'completo' | 'parcial' | 'sin-importe'
@@ -15064,7 +15253,7 @@
               throw Object.assign(new Error('falta-pass'), { aviso: 'Escribí tu contraseña para poder mandar el WhatsApp.' });
             }
             try { await waIniciarSesion(user.email, pass); }
-            catch (err) { throw Object.assign(err, { aviso: 'Contraseña incorrecta, o tu usuario no está creado en el proyecto de WhatsApp.' }); }
+            catch (err) { throw Object.assign(err, { aviso: waMensajeErrorSesion(err) }); }
             despLoginEl.hidden = true;
             despEnviosSuscribir();
           }
@@ -19119,12 +19308,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           .then(() => waEscucharChat())
           .catch(err => {
             btn.disabled = false;
-            const code = err && err.code;
-            document.getElementById('waPassError').textContent =
-              code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/wrong-password'
-                ? 'Contraseña incorrecta, o tu usuario no está creado en el proyecto de WhatsApp'
-                : code === 'auth/too-many-requests' ? 'Demasiados intentos. Esperá un momento'
-                : 'No se pudo iniciar sesión';
+            document.getElementById('waPassError').textContent = waMensajeErrorSesion(err);
           });
       };
       btn.addEventListener('click', enviar);
@@ -19377,6 +19561,9 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     // Los pedidos elegidos para el calculo se comparten igual, en
     // armadoIncluidos/<pedidoId>: true. Se guardan los INCLUIDOS para que un
     // pedido nuevo llegue desactivado y solo entre cuando alguien lo tilde.
+    // En el mismo nodo va armadoIncluidos/_modo ('nota' | 'todos' | 'ninguno'
+    // | 'manual'): el filtro rapido tambien es compartido, asi ni otro equipo
+    // ni una recarga de la pagina pisan una seleccion hecha a mano.
     //
     // La lista de pedidos tambien es en vivo: listeners sobre las consultas de
     // pedidos ABIERTOS y CERRADOS, que ademas mantienen al dia el tilde verde
@@ -19628,15 +19815,33 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // segundo plano y si el servidor lo rechaza se vuelve al estado anterior.
       // La memoria se actualiza ANTES de escribir: Firebase dispara el listener
       // en el mismo instante de la escritura local, y asi le llega como eco.
-      function escribirIncluidos(nuevos, op) {
+      // `modo` es el filtro rapido que queda (null = elegido a mano).
+      function escribirIncluidos(nuevos, modo, op) {
         const previos = incluidos;
+        const modoPrevio = filtroRapido;
         incluidos = nuevos;
+        filtroRapido = modo;
+        pintarFiltroRapido();
         op().catch(err => {
           console.error('Error guardando pedidos del calculo:', err);
           incluidos = previos;
+          filtroRapido = modoPrevio;
+          pintarFiltroRapido();
           if (cargado) aplicarFiltro();
           showToast('No se pudo guardar la selección de pedidos');
         });
+      }
+
+      // Lee el nodo: ids incluidos y filtro rapido. Sin _modo (datos de antes
+      // de este cambio, o nodo vacio) se toma "Aptos", que era lo de siempre.
+      const MODO_KEY = '_modo';
+      function leerIncluidos(val) {
+        val = val || {};
+        const m = val[MODO_KEY];
+        return {
+          ids: new Set(Object.keys(val).filter(k => k !== MODO_KEY)),
+          modo: m === 'manual' ? null : (m === 'todos' || m === 'ninguno') ? m : 'nota'
+        };
       }
 
       // Mete en el calculo todos los pedidos que hay ahora en la lista. Usa set
@@ -19644,13 +19849,15 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       function incluirTodos() {
         const todos = {};
         pedidos.forEach(p => { todos[p.id] = true; });
-        escribirIncluidos(new Set(Object.keys(todos)), () => refIncl.set(todos));
+        const ids = new Set(Object.keys(todos));
+        todos[MODO_KEY] = 'todos';
+        escribirIncluidos(ids, 'todos', () => refIncl.set(todos));
       }
 
       // ---------- Filtro rapido de la sub-hoja ----------
       // 'nota' (por defecto), 'todos', 'ninguno' o null si se toco un pedido a
       // mano. Con 'nota' activo, los pedidos que llegan o cambian de nota en
-      // vivo entran o salen solos.
+      // vivo entran o salen solos. Es compartido (armadoIncluidos/_modo).
       let filtroRapido = 'nota';
       const normNota = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .toLowerCase().replace(/\s+/g, ' ').trim();
@@ -19663,10 +19870,11 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         pedidos.forEach(p => { if (entraPorNota(p)) sel[p.id] = true; });
         const nuevos = new Set(Object.keys(sel));
         // Sin cambios no se escribe: evita ecos con cada aviso en vivo.
-        const igual = nuevos.size === nIncluidos() && [...nuevos].every(k => incluidos.has(k))
+        const igual = filtroRapido === 'nota' && nuevos.size === nIncluidos() && [...nuevos].every(k => incluidos.has(k))
           && [...incluidos].every(k => nuevos.has(k));
         if (igual) return false;
-        escribirIncluidos(nuevos, () => nuevos.size ? refIncl.set(sel) : refIncl.remove());
+        sel[MODO_KEY] = 'nota';
+        escribirIncluidos(nuevos, 'nota', () => refIncl.set(sel));
         return true;
       }
       function pintarFiltroRapido() {
@@ -19683,10 +19891,13 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         if (escuchandoIncl) return;
         escuchandoIncl = true;
         refIncl.on('value', snap => {
-          const nuevos = new Set(Object.keys(snap.val() || {}));
+          const { ids: nuevos, modo } = leerIncluidos(snap.val());
           // El eco de un cambio propio no redibuja.
           const igual = nuevos.size === incluidos.size && [...nuevos].every(k => incluidos.has(k));
+          const cambioModo = modo !== filtroRapido;
           incluidos = nuevos;
+          filtroRapido = modo;
+          if (cambioModo) pintarFiltroRapido();
           if (igual || !cargado) return;
           refrescar();
         }, err => {
@@ -19835,16 +20046,21 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           // inicial en vez de disparar otra.
           if (!sheetsLoaded) await sheetsInicial;
 
-          const [snapAbierto, snapCerrado] = await conTimeout(() => Promise.all([
+          const [snapAbierto, snapCerrado, snapIncl] = await conTimeout(() => Promise.all([
             db.ref('pedidos').orderByChild('status').equalTo('ABIERTO').once('value'),
-            db.ref('pedidos').orderByChild('status').equalTo('CERRADO').once('value')
+            db.ref('pedidos').orderByChild('status').equalTo('CERRADO').once('value'),
+            refIncl.once('value')
           ]));
 
           pedidos = pedidosDesde(snapAbierto, snapCerrado);
+          // La seleccion y el filtro rapido se respetan tal como quedaron: una
+          // carga ya no vuelve a "Aptos" (pisaba la seleccion hecha a mano).
+          const incl = leerIncluidos(snapIncl.val());
+          incluidos = incl.ids;
+          filtroRapido = incl.modo;
           cargado = true;
-          // Cada carga (al abrir la app o al reintentar tras un error) vuelve a "Aptos".
-          filtroRapido = 'nota';
-          incluirConNota();
+          // En "Aptos" se pone al dia con las notas de ahora.
+          if (filtroRapido === 'nota') incluirConNota();
           pintarFiltroRapido();
           construir();
           migrarVerificados(true);
@@ -19911,6 +20127,9 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
 
       // ---------- Render ----------
       function render() {
+        // Cualquier cambio que redibuja la lista (pedidos, seleccion, OK,
+        // traspasos) tambien pone al dia "Nueva solicitud" si esta abierta.
+        actualizarNuevaSiAbierta();
         const todos = listaOrdenada();
         const nEnviados = todos.filter(a => esEnviado(a.codigo)).length;
         document.getElementById('necNEnviados').textContent = nEnviados;
@@ -20277,22 +20496,17 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       document.getElementById('necSubClose').addEventListener('click', cerrarSub);
       sub.addEventListener('click', (e) => { if (e.target === sub) cerrarSub(); });
       document.getElementById('necSubConNota').addEventListener('click', () => {
-        filtroRapido = 'nota';
-        pintarFiltroRapido();
         incluirConNota();
+        pintarFiltroRapido();
         aplicarFiltro();
       });
       document.getElementById('necSubTodos').addEventListener('click', () => {
-        filtroRapido = 'todos';
-        pintarFiltroRapido();
         incluirTodos();
         aplicarFiltro();
       });
-      // "Ninguno" borra el nodo entero, asi tampoco quedan ids huerfanos.
+      // "Ninguno" reemplaza el nodo entero, asi tampoco quedan ids huerfanos.
       document.getElementById('necSubNinguno').addEventListener('click', () => {
-        filtroRapido = 'ninguno';
-        pintarFiltroRapido();
-        escribirIncluidos(new Set(), () => refIncl.remove());
+        escribirIncluidos(new Set(), 'ninguno', () => refIncl.set({ [MODO_KEY]: 'ninguno' }));
         aplicarFiltro();
       });
       subList.addEventListener('change', (e) => {
@@ -20303,10 +20517,8 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         const nuevos = new Set(incluidos);
         if (cb.checked) nuevos.add(id);
         else nuevos.delete(id);
-        // Un cambio a mano apaga el filtro rapido.
-        filtroRapido = null;
-        pintarFiltroRapido();
-        escribirIncluidos(nuevos, () => cb.checked ? refIncl.child(id).set(true) : refIncl.child(id).remove());
+        // Un cambio a mano apaga el filtro rapido (en todos los equipos).
+        escribirIncluidos(nuevos, null, () => refIncl.update({ [id]: cb.checked ? true : null, [MODO_KEY]: 'manual' }));
         fila.classList.toggle('is-on', cb.checked);
         construir();
         render();
@@ -20706,12 +20918,43 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // sin lo que tiene OK ni lo que ya atiende otro traspaso. Los que ademas
       // estan en un traspaso abierto llevan la marca "Ya pedido TR-NNNN".
       function prepararNueva() {
+        solCandidatos = calcularCandidatos();
+        // Arranca tildado lo que Munro no tiene (stock <= 0) y Caseros si
+        // (stock > 0). El resto se elige a mano (o con Todos / Con stock en Caseros).
+        solElegidos = new Set(solCandidatos.filter(solTildadoPorDefecto).map(a => a.k));
+        renderSolNueva();
+        // Stock de Caseros al dia: si cambia, necRenderSiAbierto repinta esta vista.
+        if (typeof actualizarStock === 'function') actualizarStock();
+      }
+
+      // Con "Nueva solicitud" a la vista, se recalcula con los pedidos del
+      // calculo, los OK y los traspasos de este momento: si cambio la
+      // seleccion o algun pedido, la lista no queda vieja. Lo tildado a mano se
+      // respeta; un articulo que aparece recien arranca con el tilde por
+      // defecto. Devuelve true si la lista cambio.
+      const firmaCandidatos = (arr) => arr.map(a => a.k + ':' + a.cantidad + ':' + a.okPrevio + ':' + a.yaPedido + ':' +
+        Object.keys(a.cubre).sort().map(id => id + '=' + a.cubre[id]).join(',')).join('|');
+      function actualizarNuevaSiAbierta() {
+        if (!sol.classList.contains('active') || solVista !== 'nueva' || solCreando) return false;
+        const antes = new Set(solCandidatos.map(a => a.k));
+        const nuevos = calcularCandidatos();
+        const cambio = firmaCandidatos(nuevos) !== firmaCandidatos(solCandidatos);
+        if (!cambio) return false;
+        solElegidos = new Set(nuevos
+          .filter(a => antes.has(a.k) ? solElegidos.has(a.k) : solTildadoPorDefecto(a))
+          .map(a => a.k));
+        solCandidatos = nuevos;
+        renderSolNueva();
+        return true;
+      }
+
+      function calcularCandidatos() {
         const abiertos = {};          // { clave: numero del traspaso abierto mas reciente }
         Object.keys(solDatos)
           .filter(id => trAbierto(solDatos[id]))
           .sort((a, b) => (solDatos[a].creadoEn || 0) - (solDatos[b].creadoEn || 0))
           .forEach(id => Object.keys(solDatos[id].items || {}).forEach(k => { abiertos[k] = solDatos[id].numero || 'TR'; }));
-        solCandidatos = listaOrdenada()
+        return listaOrdenada()
           .filter(a => !getVerificado(a.codigo))
           .map(a => {
             const si = sheetsData[a.codigo] || {};
@@ -20734,12 +20977,6 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
             };
           })
           .filter(a => a.cantidad > 0);
-        // Arranca tildado lo que Munro no tiene (stock <= 0) y Caseros si
-        // (stock > 0). El resto se elige a mano (o con Todos / Con stock en Caseros).
-        solElegidos = new Set(solCandidatos.filter(solTildadoPorDefecto).map(a => a.k));
-        renderSolNueva();
-        // Stock de Caseros al dia: si cambia, necRenderSiAbierto repinta esta vista.
-        if (typeof actualizarStock === 'function') actualizarStock();
       }
 
       // Costo en dolares del catalogo (articulos/<codigo>/CostoUSD). null si no
@@ -20756,8 +20993,15 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
       async function generarSolicitud() {
+        if (solCreando) return;
+        // Ultimo control: si algo cambio y la lista no se habia repintado, se
+        // muestra la lista nueva y no se crea nada hasta volver a confirmar.
+        if (actualizarNuevaSiAbierta()) {
+          showToast('La lista cambió: revisala antes de crear el traspaso');
+          return;
+        }
         const elegidos = solCandidatos.filter(a => solElegidos.has(a.k));
-        if (!elegidos.length || solCreando) return;
+        if (!elegidos.length) return;
         const user = firebase.auth().currentUser;
         solCreando = true;
         solGenerar.disabled = true;
