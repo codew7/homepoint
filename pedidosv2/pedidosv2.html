@@ -4765,6 +4765,8 @@
       transition: background .12s;
     }
     .nec-ped:hover { background: var(--surface-2); }
+    .nec-ped--fija { cursor: default; }
+    .nec-ped--fija:hover { background: none; }
     /* El input invisible queda anclado a su fila (position: relative en
        .nec-ped): si no, se posiciona contra la hoja y al enfocarlo el
        navegador desplazaba la caja entera, subiendo cabecera y boton. */
@@ -6971,7 +6973,7 @@
           </select>
         </label>
         <label class="nec-chk-env" title="Ocultar los artículos ya pedidos a Caseros: los enviados y los pendientes"><input type="checkbox" id="necChkEnviados"><span>Ocultar solicitados <span class="nec-seg-n" id="necNEnviados">0</span></span></label>
-        <button type="button" class="nec-btn-pedidos" id="necBtnPedidos" title="Elegir qué pedidos entran en el cálculo"><svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 5h16"></path><path d="M7 12h10"></path><path d="M10 19h4"></path></svg><span id="necBtnPedidosTxt">Pedidos</span></button>
+        <button type="button" class="nec-btn-pedidos" id="necBtnPedidos" title="Ver los pedidos aptos que entran en el cálculo"><svg class="ic-sm" viewBox="0 0 24 24"><path d="M4 5h16"></path><path d="M7 12h10"></path><path d="M10 19h4"></path></svg><span id="necBtnPedidosTxt">Pedidos</span></button>
       </div>
 
       <div class="nec-list-wrap">
@@ -6990,19 +6992,13 @@
     <div class="nec-sub-box">
       <div class="nec-sub-head">
         <div class="pp-title">
-          <h3>Pedidos en el cálculo</h3>
+          <h3>Pedidos aptos</h3>
           <span class="pp-resumen" id="necSubResumen"></span>
         </div>
         <button type="button" class="nec-ibtn nec-ibtn--cerrar" id="necSubClose" title="Cerrar">&times;</button>
       </div>
-      <div class="nec-sub-acciones">
-        <!-- "Aptos" es el filtro por defecto: se aplica solo al cargar o
-             recargar la lista. Marca los pedidos con nota "Esperando cierre",
-             "Pedido Confirmado", "Pago Solicitado" o "Pago". -->
-        <button type="button" id="necSubConNota" title="Aptos: pedidos con nota Esperando cierre, Pedido Confirmado, Pago Solicitado o Pago">Aptos</button>
-        <button type="button" id="necSubTodos">Todos</button>
-        <button type="button" id="necSubNinguno">Ninguno</button>
-      </div>
+      <!-- Solo lectura: el calculo toma siempre los pedidos con nota "Esperando
+           cierre", "Pedido Confirmado", "Pago Solicitado" o "Pago". -->
       <div class="nec-sub-list" id="necSubList"></div>
     </div>
   </div>
@@ -12995,6 +12991,8 @@
         const recolectar = (snap) => {
           snap.forEach(child => {
             const p = child.val();
+            // Solo pedidos web, como Articulos necesarios: el resto ni se lista.
+            if (!p || p.createdby !== 'web') return;
             const items = p.items ? (Array.isArray(p.items) ? p.items : Object.values(p.items)) : [];
             const item = items.find(it => it && it.codigo === codigo);
             if (!item) return;
@@ -13010,10 +13008,11 @@
               celdas: celdasDe(p),
               sel: false
             });
-            // Pre-marcado solo de lo positivo: nota verde o icono de pagado.
-            // Lo que se ve en rojo arranca destildado.
+            // Pre-marcado: exactamente los pedidos que cuenta Articulos
+            // necesarios (web y con nota apta, ver esPedidoApto). Los web sin
+            // nota apta se ven pero arrancan destildados, aunque esten pagados.
             const r = resultados[resultados.length - 1];
-            r.sel = !r.yaListo && (r.pagado || articuloNotaVerde(r.nota));
+            r.sel = !r.yaListo && esPedidoApto(p);
           });
         };
         recolectar(snapAbierto);
@@ -13034,9 +13033,17 @@
       }
     }
 
-    // Verde: Esperando cierre, Pedido Confirmado, Pago Solicitado y Pago. Resto, rojo.
-    const ARTICULO_NOTAS_VERDES = new Set(['Esperando cierre', 'Pedido Confirmado', 'Pago Solicitado', 'Pago'].map(normalizarNota));
-    function articuloNotaVerde(nota) { return ARTICULO_NOTAS_VERDES.has(normalizarNota(nota)); }
+    // Pedidos APTOS: los unicos que cuenta Articulos necesarios y los que
+    // "Buscar articulo" tilda solos. Pedido web con nota "Esperando cierre",
+    // "Pedido Confirmado", "Pago Solicitado" o "Pago", comparada exacta (sin
+    // mayusculas, acentos ni espacios de mas). Una sola regla para los dos.
+    const normNotaApta = (t) => normalizarNota(t).replace(/\s+/g, ' ');
+    const NOTAS_APTAS = new Set(['Esperando cierre', 'Pedido Confirmado', 'Pago Solicitado', 'Pago'].map(normNotaApta));
+    function notaApta(nota) { return NOTAS_APTAS.has(normNotaApta(nota)); }
+    function esPedidoApto(p) { return !!p && p.createdby === 'web' && notaApta(p.nota); }
+
+    // Verde: nota apta. Resto, rojo.
+    function articuloNotaVerde(nota) { return notaApta(nota); }
 
     function articuloRenderPedidos() {
       if (articuloResultados.length === 0) {
@@ -19558,12 +19565,9 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     // en tiempo real. Solo existen los articulos tildados; destildar borra la
     // clave. No toca pedidos ni ningun otro nodo.
     //
-    // Los pedidos elegidos para el calculo se comparten igual, en
-    // armadoIncluidos/<pedidoId>: true. Se guardan los INCLUIDOS para que un
-    // pedido nuevo llegue desactivado y solo entre cuando alguien lo tilde.
-    // En el mismo nodo va armadoIncluidos/_modo ('nota' | 'todos' | 'ninguno'
-    // | 'manual'): el filtro rapido tambien es compartido, asi ni otro equipo
-    // ni una recarga de la pagina pisan una seleccion hecha a mano.
+    // Solo cuentan los pedidos APTOS (nota "Esperando cierre", "Pedido
+    // Confirmado", "Pago Solicitado" o "Pago"): no hay seleccion a mano. Un
+    // pedido entra o sale en vivo cuando le cambian la nota.
     //
     // La lista de pedidos tambien es en vivo: listeners sobre las consultas de
     // pedidos ABIERTOS y CERRADOS, que ademas mantienen al dia el tilde verde
@@ -19599,8 +19603,10 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       const NOTA_CONFIRMADO = normalizarNota('Pedido Confirmado');
 
       // Estado
-      let pedidos = [];              // [{ id, cliente, confirmado, items: [{codigo, nombre, cantidad}] }]
-      let incluidos = new Set();     // ids de pedidos dentro del calculo
+      let pedidos = [];              // solo los APTOS: [{ id, cliente, confirmado, nota, items: [{codigo, nombre, cantidad}] }]
+      // Ids de TODOS los pedidos web pendientes, aptos o no: lo juntado (OK)
+      // para un pedido que hoy no es apto se conserva por si vuelve a serlo.
+      let idsPendientes = new Set();
       let articulos = {};            // { codigo: { codigo, nombre, cantidad, pedidos: [{id, cliente, cantidad}] } }
       let pedidosEnCalculo = 0;
       let soloFaltan = true;
@@ -19696,7 +19702,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         const previo = verificados.get(claveSegura(codigo));
         const res = {};
         if (esCobertura(previo)) {
-          const vivos = new Set(pedidos.map(p => p.id));
+          const vivos = idsPendientes;
           Object.keys(previo).forEach(id => {
             const n = Number(previo[id]) || 0;
             if (n > 0 && vivos.has(id)) res[id] = n;
@@ -19736,7 +19742,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         if (migrando) return;
         const updates = {};
         const enMemoria = {};
-        const vivos = new Set(pedidos.map(p => p.id));
+        const vivos = idsPendientes;
         verificados.forEach((v, k) => {
           if (v === true || typeof v === 'number') {
             const a = Object.values(articulos).find(x => claveSegura(x.codigo) === k);
@@ -19802,109 +19808,12 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         });
       }
 
-      // ---------- Pedidos dentro del calculo (compartido en Firebase) ----------
-      // Los ids de pedido son claves push de Firebase: no hace falta claveSegura.
-      const refIncl = db.ref('armadoIncluidos');
-      let escuchandoIncl = false;
-
-      // Puede haber ids de pedidos que ya no estan en la lista (empacados o
-      // despachados): los conteos solo miran los pedidos cargados.
-      const nIncluidos = () => pedidos.reduce((n, p) => n + (incluidos.has(p.id) ? 1 : 0), 0);
-
-      // Igual que setVerificado: se aplica en memoria al instante, se escribe en
-      // segundo plano y si el servidor lo rechaza se vuelve al estado anterior.
-      // La memoria se actualiza ANTES de escribir: Firebase dispara el listener
-      // en el mismo instante de la escritura local, y asi le llega como eco.
-      // `modo` es el filtro rapido que queda (null = elegido a mano).
-      function escribirIncluidos(nuevos, modo, op) {
-        const previos = incluidos;
-        const modoPrevio = filtroRapido;
-        incluidos = nuevos;
-        filtroRapido = modo;
-        pintarFiltroRapido();
-        op().catch(err => {
-          console.error('Error guardando pedidos del calculo:', err);
-          incluidos = previos;
-          filtroRapido = modoPrevio;
-          pintarFiltroRapido();
-          if (cargado) aplicarFiltro();
-          showToast('No se pudo guardar la selección de pedidos');
-        });
-      }
-
-      // Lee el nodo: ids incluidos y filtro rapido. Sin _modo (datos de antes
-      // de este cambio, o nodo vacio) se toma "Aptos", que era lo de siempre.
-      const MODO_KEY = '_modo';
-      function leerIncluidos(val) {
-        val = val || {};
-        const m = val[MODO_KEY];
-        return {
-          ids: new Set(Object.keys(val).filter(k => k !== MODO_KEY)),
-          modo: m === 'manual' ? null : (m === 'todos' || m === 'ninguno') ? m : 'nota'
-        };
-      }
-
-      // Mete en el calculo todos los pedidos que hay ahora en la lista. Usa set
-      // y no update: de paso borra los ids de pedidos que ya no estan.
-      function incluirTodos() {
-        const todos = {};
-        pedidos.forEach(p => { todos[p.id] = true; });
-        const ids = new Set(Object.keys(todos));
-        todos[MODO_KEY] = 'todos';
-        escribirIncluidos(ids, 'todos', () => refIncl.set(todos));
-      }
-
-      // ---------- Filtro rapido de la sub-hoja ----------
-      // 'nota' (por defecto), 'todos', 'ninguno' o null si se toco un pedido a
-      // mano. Con 'nota' activo, los pedidos que llegan o cambian de nota en
-      // vivo entran o salen solos. Es compartido (armadoIncluidos/_modo).
-      let filtroRapido = 'nota';
-      const normNota = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase().replace(/\s+/g, ' ').trim();
-      // Solo estas notas, comparadas exactas (sin mayusculas, acentos ni
-      // espacios de mas). Cualquier otra nota, o sin nota, queda afuera.
-      const NOTAS_APTAS = new Set(['Esperando cierre', 'Pedido Confirmado', 'Pago Solicitado', 'Pago'].map(normNota));
-      const entraPorNota = (p) => NOTAS_APTAS.has(normNota(p.nota));
-      function incluirConNota() {
-        const sel = {};
-        pedidos.forEach(p => { if (entraPorNota(p)) sel[p.id] = true; });
-        const nuevos = new Set(Object.keys(sel));
-        // Sin cambios no se escribe: evita ecos con cada aviso en vivo.
-        const igual = filtroRapido === 'nota' && nuevos.size === nIncluidos() && [...nuevos].every(k => incluidos.has(k))
-          && [...incluidos].every(k => nuevos.has(k));
-        if (igual) return false;
-        sel[MODO_KEY] = 'nota';
-        escribirIncluidos(nuevos, 'nota', () => refIncl.set(sel));
-        return true;
-      }
-      function pintarFiltroRapido() {
-        [['necSubConNota', 'nota'], ['necSubTodos', 'todos'], ['necSubNinguno', 'ninguno']].forEach(([id, v]) => {
-          const b = document.getElementById(id);
-          if (b) {
-            b.classList.toggle('is-on', filtroRapido === v);
-            b.setAttribute('aria-pressed', filtroRapido === v ? 'true' : 'false');
-          }
-        });
-      }
-
-      function escucharIncluidos() {
-        if (escuchandoIncl) return;
-        escuchandoIncl = true;
-        refIncl.on('value', snap => {
-          const { ids: nuevos, modo } = leerIncluidos(snap.val());
-          // El eco de un cambio propio no redibuja.
-          const igual = nuevos.size === incluidos.size && [...nuevos].every(k => incluidos.has(k));
-          const cambioModo = modo !== filtroRapido;
-          incluidos = nuevos;
-          filtroRapido = modo;
-          if (cambioModo) pintarFiltroRapido();
-          if (igual || !cargado) return;
-          refrescar();
-        }, err => {
-          console.error('Error escuchando pedidos del calculo:', err);
-          escuchandoIncl = false;
-        });
-      }
+      // ---------- Pedidos aptos ----------
+      // Solo entran al calculo (y solo se ven) los pedidos aptos: misma regla
+      // que "Buscar articulo" (notaApta / esPedidoApto). pedidosDesde ya deja
+      // solo los web. Como los pedidos se escuchan en vivo, un pedido entra o
+      // sale apenas le cambian la nota.
+      const entraPorNota = (p) => notaApta(p.nota);
 
       // Recalcula y redibuja lo que este a la vista; con el panel cerrado solo
       // el globo del boton de la barra.
@@ -19942,7 +19851,8 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       }
 
       // ---------- Datos ----------
-      // Pedidos web con items sin empacar, a partir de las dos consultas.
+      // Pedidos web con items sin empacar, a partir de las dos consultas (aptos
+      // o no: el filtro de aptos lo aplica soloAptos).
       function pedidosDesde(snapAbierto, snapCerrado) {
         const res = [];
         const recolectar = (child) => {
@@ -19970,8 +19880,15 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         return res;
       }
 
-      // Lo que pesa en el calculo y en la lista; la nota queda afuera para que
-      // un cambio de nota no redibuje todo.
+      // Anota todos los pendientes (para conservar sus OK) y deja solo los aptos.
+      function soloAptos(todos) {
+        idsPendientes = new Set(todos.map(p => p.id));
+        return todos.filter(entraPorNota);
+      }
+
+      // Lo que pesa en el calculo y en la lista. La nota queda afuera para que
+      // un cambio entre notas aptas no redibuje todo; si un pedido deja de ser
+      // apto (o pasa a serlo) cambian los ids y si se redibuja.
       const firmaPedidos = (arr) => arr.map(p =>
         p.id + '|' + p.cliente + '|' + p.items.map(it => it.codigo + '*' + it.cantidad + '*' + it.nombre).join(',')
       ).join('\n');
@@ -19979,12 +19896,11 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // Cualquier cambio en un pedido abierto o cerrado vuelve a avisar, asi
       // que solo se redibuja si cambio algo que se ve. Si lo unico distinto es
       // la nota, se tocan nada mas los tildes verdes.
-      function aplicarPedidos(nuevos) {
+      function aplicarPedidos(todos) {
+        const nuevos = soloAptos(todos);
         const cambio = firmaPedidos(nuevos) !== firmaPedidos(pedidos);
         const antes = faltasSumadas();
         pedidos = nuevos;
-        // La nota no entra en la firma: con "Aptos" activo se revisa aparte.
-        if (filtroRapido === 'nota' && incluirConNota()) { refrescar(); avisarSumados(antes); return; }
         if (cambio) { refrescar(); avisarSumados(antes); }
         else if (sub.classList.contains('active')) pedidos.forEach(pintarConfirmado);
       }
@@ -20046,22 +19962,13 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           // inicial en vez de disparar otra.
           if (!sheetsLoaded) await sheetsInicial;
 
-          const [snapAbierto, snapCerrado, snapIncl] = await conTimeout(() => Promise.all([
+          const [snapAbierto, snapCerrado] = await conTimeout(() => Promise.all([
             db.ref('pedidos').orderByChild('status').equalTo('ABIERTO').once('value'),
-            db.ref('pedidos').orderByChild('status').equalTo('CERRADO').once('value'),
-            refIncl.once('value')
+            db.ref('pedidos').orderByChild('status').equalTo('CERRADO').once('value')
           ]));
 
-          pedidos = pedidosDesde(snapAbierto, snapCerrado);
-          // La seleccion y el filtro rapido se respetan tal como quedaron: una
-          // carga ya no vuelve a "Aptos" (pisaba la seleccion hecha a mano).
-          const incl = leerIncluidos(snapIncl.val());
-          incluidos = incl.ids;
-          filtroRapido = incl.modo;
+          pedidos = soloAptos(pedidosDesde(snapAbierto, snapCerrado));
           cargado = true;
-          // En "Aptos" se pone al dia con las notas de ahora.
-          if (filtroRapido === 'nota') incluirConNota();
-          pintarFiltroRapido();
           construir();
           migrarVerificados(true);
           render();
@@ -20079,13 +19986,11 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         }
       }
 
-      // Suma por articulo solo los pedidos que entran en el calculo.
+      // Suma por articulo los pedidos aptos.
       function construir() {
         articulos = {};
-        pedidosEnCalculo = 0;
+        pedidosEnCalculo = pedidos.length;
         pedidos.forEach(p => {
-          if (!incluidos.has(p.id)) return;
-          pedidosEnCalculo++;
           p.items.forEach(it => {
             if (!articulos[it.codigo]) {
               articulos[it.codigo] = { codigo: it.codigo, nombre: it.nombre, cantidad: 0, pedidos: [] };
@@ -20142,16 +20047,9 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           (!ocultarEnviados || !esEnviado(a.codigo)) &&
           pasaStock(a));
 
-        // Hay pedidos pero ninguno elegido: no es lo mismo que "no hay nada".
-        if (!todos.length && pedidos.length && !pedidosEnCalculo) {
-          lista.innerHTML = '<div class="nec-empty">' + IC_VACIO +
-            '<b>Ningún pedido en el cálculo</b><span>Tocá "Pedidos" para elegir cuáles entran.</span></div>';
-          actualizarStats(todos);
-          return;
-        }
         if (!todos.length) {
           lista.innerHTML = '<div class="nec-empty">' + IC_VACIO +
-            '<b>No hay artículos pendientes</b><span>Los pedidos web no tienen items sin empacar.</span></div>';
+            '<b>No hay artículos pendientes</b><span>Ningún pedido apto (Esperando cierre, Pedido Confirmado, Pago Solicitado o Pago) tiene items sin empacar.</span></div>';
           actualizarStats(todos);
           return;
         }
@@ -20286,11 +20184,6 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         document.getElementById('necNFaltan').textContent = faltan;
         document.getElementById('necNTodos').textContent = total;
 
-        const nExcl = pedidos.length - pedidosEnCalculo;
-        btnPedidos.classList.toggle('has-filtro', nExcl > 0);
-        document.getElementById('necBtnPedidosTxt').textContent = nExcl > 0
-          ? (pedidosEnCalculo + ' de ' + pedidos.length)
-          : 'Pedidos';
 
         // El globo del boton de la barra superior muestra cuanto queda por juntar.
         // En naranja mientras haya algo en "Se sumaron".
@@ -20307,7 +20200,6 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         filtroStock = 'total';
         selStock.value = 'total';
         escucharVerificados();
-        escucharIncluidos();
         escucharSolicitudes();
         if (!cargado) cargar();
         else render();
@@ -20462,68 +20354,31 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         }
       });
 
-      // ---------- Sub-hoja: pedidos en el calculo ----------
+      // ---------- Sub-hoja: pedidos aptos (solo lectura) ----------
       function renderSub() {
         const orden = [...pedidos].sort((a, b) => a.cliente.localeCompare(b.cliente, 'es'));
         let html = '';
         orden.forEach(p => {
-          const on = incluidos.has(p.id);
           const n = p.items.reduce((s, it) => s + it.cantidad, 0);
-          html += '<label class="nec-ped' + (on ? ' is-on' : '') + '" data-id="' + escapeHtml(p.id) + '">' +
-            '<input type="checkbox"' + (on ? ' checked' : '') + '><i>' + IC_CHECK + '</i>' +
+          html += '<div class="nec-ped is-on nec-ped--fija" data-id="' + escapeHtml(p.id) + '">' +
             '<span class="nec-ped-nombre">' + escapeHtml(p.cliente) + '</span>' +
             (p.confirmado ? htmlConfirmado() : '') +
             htmlNotaSub(p.nota) +
-            '<span class="nec-ped-n">' + n + ' art.</span></label>';
+            '<span class="nec-ped-n">' + n + ' art.</span></div>';
         });
-        subList.innerHTML = html || '<div class="pedidos-panel-empty">No hay pedidos con artículos pendientes</div>';
-        subResumen.textContent = nIncluidos() + ' de ' + pedidos.length + ' incluidos';
+        subList.innerHTML = html || '<div class="pedidos-panel-empty">No hay pedidos aptos con artículos pendientes</div>';
+        subResumen.textContent = pedidos.length + (pedidos.length === 1 ? ' pedido apto' : ' pedidos aptos');
       }
       function abrirSub() {
-        if (!cargado || !pedidos.length) { showToast('Todavía no hay pedidos cargados'); return; }
-        pintarFiltroRapido();
+        if (!cargado) { showToast('Todavía no se cargaron los pedidos'); return; }
         renderSub();
         sub.classList.add('active');
       }
       function cerrarSub() { sub.classList.remove('active'); }
-      function aplicarFiltro() {
-        construir();
-        render();
-        renderSub();
-      }
 
       btnPedidos.addEventListener('click', abrirSub);
       document.getElementById('necSubClose').addEventListener('click', cerrarSub);
       sub.addEventListener('click', (e) => { if (e.target === sub) cerrarSub(); });
-      document.getElementById('necSubConNota').addEventListener('click', () => {
-        incluirConNota();
-        pintarFiltroRapido();
-        aplicarFiltro();
-      });
-      document.getElementById('necSubTodos').addEventListener('click', () => {
-        incluirTodos();
-        aplicarFiltro();
-      });
-      // "Ninguno" reemplaza el nodo entero, asi tampoco quedan ids huerfanos.
-      document.getElementById('necSubNinguno').addEventListener('click', () => {
-        escribirIncluidos(new Set(), 'ninguno', () => refIncl.set({ [MODO_KEY]: 'ninguno' }));
-        aplicarFiltro();
-      });
-      subList.addEventListener('change', (e) => {
-        const cb = e.target;
-        const fila = cb.closest('.nec-ped');
-        if (!fila) return;
-        const id = fila.dataset.id;
-        const nuevos = new Set(incluidos);
-        if (cb.checked) nuevos.add(id);
-        else nuevos.delete(id);
-        // Un cambio a mano apaga el filtro rapido (en todos los equipos).
-        escribirIncluidos(nuevos, null, () => refIncl.update({ [id]: cb.checked ? true : null, [MODO_KEY]: 'manual' }));
-        fila.classList.toggle('is-on', cb.checked);
-        construir();
-        render();
-        subResumen.textContent = nIncluidos() + ' de ' + pedidos.length + ' incluidos';
-      });
 
       // ---------- Pedir a Caseros (traspasos) ----------
       // Arma un pedido con los articulos sin OK y lo crea directamente como
@@ -20617,17 +20472,20 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         const n = (sheetsData[codigo] || {}).stock;
         return n !== null && n !== undefined && Number.isFinite(n) ? n : null;
       }
-      // En rojo cuando Munro no tiene: es justamente lo que hay que pedir.
+      // Con pocas unidades el stock de Munro no es confiable (siempre hay un
+      // margen de error): hasta este numero se toma como SIN stock.
+      const MUNRO_SIN_STOCK_HASTA = 3;
+      const munroSinStock = (n) => n !== null && n <= MUNRO_SIN_STOCK_HASTA;
+      // En rojo cuando Munro no tiene (o casi): es justamente lo que hay que pedir.
       function stockMunroHtml(codigo) {
         const n = stockMunro(codigo);
         const lbl = 'Stock en Munro: ';
         if (n === null) return '<span class="sol-stk">' + lbl + 'sin datos</span>';
-        return '<span class="sol-stk sol-stk--munro' + (n <= 0 ? ' is-sin' : '') + '">' + lbl + '<b>' + n + '</b></span>';
+        return '<span class="sol-stk sol-stk--munro' + (munroSinStock(n) ? ' is-sin' : '') + '">' + lbl + '<b>' + n + '</b></span>';
       }
-      // Se pide por defecto lo que falta en Munro y Caseros puede mandar.
+      // Se pide por defecto lo que falta en Munro (0 a 3 unidades) y Caseros puede mandar.
       function solTildadoPorDefecto(a) {
-        const m = stockMunro(a.codigo);
-        return m !== null && m <= 0 && stockCas(a.codigo) > 0;
+        return munroSinStock(stockMunro(a.codigo)) && stockCas(a.codigo) > 0;
       }
       function stockSolHtml(codigo, cant) {
         const n = stockCas(codigo);
@@ -20919,8 +20777,8 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // estan en un traspaso abierto llevan la marca "Ya pedido TR-NNNN".
       function prepararNueva() {
         solCandidatos = calcularCandidatos();
-        // Arranca tildado lo que Munro no tiene (stock <= 0) y Caseros si
-        // (stock > 0). El resto se elige a mano (o con Todos / Con stock en Caseros).
+        // Arranca tildado lo que Munro no tiene (stock <= 3, ver
+        // MUNRO_SIN_STOCK_HASTA) y Caseros si (stock > 0). El resto se elige a mano (o con Todos / Con stock en Caseros).
         solElegidos = new Set(solCandidatos.filter(solTildadoPorDefecto).map(a => a.k));
         renderSolNueva();
         // Stock de Caseros al dia: si cambia, necRenderSiAbierto repinta esta vista.
@@ -21164,7 +21022,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       document.getElementById('necBtnClear').addEventListener('click', async () => {
         const ok = await confirmarAccion({
           titulo: '¿Limpiar los verificados?',
-          texto: 'Se destildan todos los artículos y vuelven a entrar todos los pedidos en el cálculo.',
+          texto: 'Se destildan todos los artículos.',
           tono: 'peligro',
           confirmar: 'Limpiar',
           volver: 'Volver'
@@ -21190,7 +21048,6 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           }
           borrar.forEach(k => localStorage.removeItem(k));
         } catch (e) { /* modo privado */ }
-        incluirTodos();
         abierta = null;
         construir();
         render();
