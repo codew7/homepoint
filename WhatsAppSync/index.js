@@ -464,21 +464,129 @@ async function textoDePdf(buffer) {
 
   const B = await import('baileys');
   const makeWASocket = B.default;
-  const { useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, DisconnectReason,
+  const { BufferJSON, initAuthCreds, fetchLatestBaileysVersion, Browsers, DisconnectReason,
     normalizeMessageContent, getContentType, isLidUser, isPnUser, proto, downloadMediaMessage } = B;
   const TIPO_REVOCAR = proto.Message.ProtocolMessage.Type.REVOKE;
   const TIPO_EDITAR = proto.Message.ProtocolMessage.Type.MESSAGE_EDIT;
+  const TIPO_INDESCIFRABLE = proto.WebMessageInfo.StubType.CIPHERTEXT;
 
   let sock = null;
   let conectado = false;
 
+  // -------------------------------------------------------------------
+  // Sesion de WhatsApp en disco (carpeta "sesion"), a prueba de cortes.
+  // La de Baileys (useMultiFileAuthState) escribe cada archivo encima del
+  // anterior: si el programa se cierra de golpe a mitad de una escritura
+  // (actualizacion, reinicio, PC que se apaga) el archivo queda cortado,
+  // Baileys lo lee como "no existe" sin avisar y desde ahi no puede
+  // descifrar los mensajes: WhatsApp figura conectado pero no entra nada,
+  // y la unica salida era desvincular y volver a escanear el QR.
+  // Esta version escribe en un archivo aparte y recien al terminar lo pone
+  // en su lugar (rename): el archivo queda completo, el viejo o el nuevo.
+  // Ademas lleva la cuenta de lo que se esta escribiendo, para cerrar con
+  // calma (esperarEscrituras), y avisa en el log si encuentra uno roto.
+  // -------------------------------------------------------------------
+  const escrituras = new Set();
+  const colas = new Map();   // una escritura a la vez por archivo, en orden
+  function enCola(archivo, tarea) {
+    const previa = colas.get(archivo) || Promise.resolve();
+    const esta = previa.then(tarea, tarea);
+    const fin = esta.catch(e => log('No se pudo guardar la sesión (' + path.basename(archivo) + '):', e && e.message ? e.message : e))
+      .finally(() => { escrituras.delete(fin); if (colas.get(archivo) === fin) colas.delete(archivo); });
+    escrituras.add(fin);
+    colas.set(archivo, fin);
+    return fin;
+  }
+  function esperarEscrituras(ms) {
+    return Promise.race([Promise.all([...escrituras]), new Promise(r => setTimeout(r, ms))]);
+  }
+  async function sesionSegura(carpeta) {
+    await fs.promises.mkdir(carpeta, { recursive: true });
+    const nombre = (f) => path.join(carpeta, String(f).replace(/\//g, '__').replace(/:/g, '-'));
+    const guardar = (datos, f) => {
+      const archivo = nombre(f);
+      return enCola(archivo, async () => {
+        const tmp = archivo + '.tmp';
+        await fs.promises.writeFile(tmp, JSON.stringify(datos, BufferJSON.replacer));
+        await fs.promises.rename(tmp, archivo);
+      });
+    };
+    const borrar = (f) => {
+      const archivo = nombre(f);
+      return enCola(archivo, () => fs.promises.unlink(archivo).catch(() => {}));
+    };
+    const leer = async (f) => {
+      const archivo = nombre(f);
+      await (colas.get(archivo) || Promise.resolve());
+      let texto;
+      try { texto = await fs.promises.readFile(archivo, 'utf8'); } catch (_) { return null; }   // no existe
+      try { return JSON.parse(texto, BufferJSON.reviver); } catch (_) {
+        log('ATENCIÓN: archivo de sesión dañado (' + f + '). Si WhatsApp deja de recibir mensajes, desvinculá y volvé a escanear el QR.');
+        return null;
+      }
+    };
+    // Restos de una escritura cortada en una version vieja: se descartan
+    try {
+      for (const f of await fs.promises.readdir(carpeta)) if (f.endsWith('.tmp')) await fs.promises.unlink(path.join(carpeta, f)).catch(() => {});
+    } catch (_) { /* nada */ }
+    const creds = (await leer('creds.json')) || initAuthCreds();
+    return {
+      state: {
+        creds,
+        keys: {
+          get: async (tipo, ids) => {
+            const datos = {};
+            await Promise.all(ids.map(async (id) => {
+              let v = await leer(tipo + '-' + id + '.json');
+              if (tipo === 'app-state-sync-key' && v) v = proto.Message.AppStateSyncKeyData.fromObject(v);
+              datos[id] = v;
+            }));
+            return datos;
+          },
+          set: async (datos) => {
+            const tareas = [];
+            for (const tipo in datos) {
+              for (const id in datos[tipo]) {
+                const v = datos[tipo][id];
+                const f = tipo + '-' + id + '.json';
+                tareas.push(v ? guardar(v, f) : borrar(f));
+              }
+            }
+            await Promise.all(tareas);
+          }
+        }
+      },
+      saveCreds: () => guardar(creds, 'creds.json')
+    };
+  }
+
+  // Errores internos de Baileys (antes se descartaban todos): van al log,
+  // como mucho 30 por hora para no llenarlo. Sirven para saber por que
+  // WhatsApp dejo de entregar mensajes si vuelve a pasar.
+  let erroresHora = 0;
+  setInterval(() => { erroresHora = 0; }, 3600000);
+  const registroBaileys = pino({ level: 'error' }, {
+    write(linea) {
+      if (++erroresHora > 30) return;
+      let texto = linea;
+      try {
+        const o = JSON.parse(linea);
+        texto = (o.msg || '') + (o.err && o.err.message ? ' · ' + o.err.message : '') + (o.trace ? ' · ' + String(o.trace).split('\n')[0] : '');
+      } catch (_) { /* va tal cual */ }
+      log('[WhatsApp] ' + String(texto).trim().slice(0, 300));
+    }
+  });
+
   // Estado de la conexion para pedidosv2 (aviso "WhatsApp sin conectar"):
-  //   info/estado = { con, qr, desde, t }
+  //   info/estado = { con, qr, desde, t, ult }
   // con: WhatsApp conectado; qr: esperando que se escanee el QR; desde: cuando
   // se conecto o se desconecto (los cortos con QR que se repite no lo
   // reinician); t: ultimo latido. Se escribe al cambiar y cada 5 minutos (si
-  // t queda viejo, el programa esta cerrado o la PC apagada).
+  // t queda viejo, el programa esta cerrado o la PC apagada). ult: ultima vez
+  // que WhatsApp entrego algun mensaje (conectado pero con ult viejo = la
+  // conexion esta "sorda": figura bien pero no llega nada).
   let estadoWa = { con: false, qr: false, desde: Date.now() };
+  let ultMensaje = 0;
   function anotarEstado(cambio) {
     if (cambio) {
       const nuevo = Object.assign({}, estadoWa, cambio);
@@ -486,18 +594,46 @@ async function textoDePdf(buffer) {
       if (nuevo.con !== estadoWa.con) nuevo.desde = Date.now();
       estadoWa = nuevo;
     }
-    db.ref('info/estado').set(Object.assign({}, estadoWa, { t: Date.now() }))
+    db.ref('info/estado').set(Object.assign({}, estadoWa, { t: Date.now(), ult: ultMensaje || null }))
       .catch(e => log('No se pudo anotar el estado de la conexión:', e && e.message ? e.message : e));
   }
+  // ult arranca con el ultimo valor guardado, asi un reinicio no lo "rejuvenece"
+  try { ultMensaje = Number((await db.ref('info/estado/ult').once('value')).val()) || 0; } catch (_) { /* arranca en 0 */ }
   anotarEstado();
   setInterval(() => anotarEstado(), 5 * 60000);
 
-  // Pedido de la app de bandeja: desvincular este WhatsApp (boton
-  // "Desvincular" o "Quitar linea"). Se cierra la sesion tambien del lado del
-  // celular, asi no queda un dispositivo vinculado muerto.
+  // Conexion sorda: si pasan 2 horas conectado sin que llegue ningun mensaje
+  // se reconecta sola (no hace falta desvincular: al reconectar WhatsApp
+  // entrega lo que haya quedado pendiente). Como mucho una vez cada 2 horas.
+  const SORDA_MS = 2 * 3600000;
+  let ultReconexionSorda = Date.now();
+  setInterval(() => {
+    if (!conectado || !sock) return;
+    const ahora = Date.now();
+    const ultimo = Math.max(ultMensaje, estadoWa.desde || 0);
+    if (ahora - ultimo < SORDA_MS || ahora - ultReconexionSorda < SORDA_MS) return;
+    ultReconexionSorda = ahora;
+    log('No llega ningún mensaje desde hace más de 2 horas. Se reconecta por las dudas.');
+    try { sock.end(new Error('reconexion por silencio')); } catch (_) { /* el cierre reconecta igual */ }
+  }, 10 * 60000);
+
+  // Pedidos de la app de bandeja:
+  //   'detener': cerrar con calma (termina de guardar la sesion y sale).
+  //   'desvincular': desvincular este WhatsApp (boton "Desvincular" o
+  //   "Quitar linea"). Se cierra la sesion tambien del lado del celular,
+  //   asi no queda un dispositivo vinculado muerto.
+  let deteniendo = false;
   if (padre) {
     padre.on('message', async (e) => {
       const m = e && e.data;
+      if (m && m.tipo === 'detener') {
+        if (deteniendo) return;
+        deteniendo = true;
+        try { if (sock) sock.ev.removeAllListeners('connection.update'); } catch (_) { /* nada */ }
+        try { if (sock) sock.end(undefined); } catch (_) { /* nada */ }
+        await esperarEscrituras(3000);
+        process.exit(0);
+      }
       if (!m || m.tipo !== 'desvincular') return;
       log('Desvinculando este WhatsApp...');
       try {
@@ -685,7 +821,7 @@ async function textoDePdf(buffer) {
   }
 
   async function conectar() {
-    const { state, saveCreds } = await useMultiFileAuthState(DIR_SESION);
+    const { state, saveCreds } = await sesionSegura(DIR_SESION);
     let version;
     try { ({ version } = await fetchLatestBaileysVersion()); } catch (_) { /* usa la de la libreria */ }
 
@@ -693,7 +829,7 @@ async function textoDePdf(buffer) {
       version,
       auth: state,
       browser: Browsers.windows(CFG.NOMBRE_LINEA ? 'WhatsAppSync · ' + CFG.NOMBRE_LINEA : 'WhatsAppSync'),
-      logger: pino({ level: 'silent' }),
+      logger: registroBaileys,
       markOnlineOnConnect: false,   // no aparecer "en linea" ni cortar las notificaciones del celular
       syncFullHistory: false,
       generateHighQualityLinkPreview: false
@@ -775,6 +911,16 @@ async function textoDePdf(buffer) {
 
     // Mensajes nuevos, enviados desde el celular, y lo que entro con la PC apagada
     sock.ev.on('messages.upsert', async ({ messages }) => {
+      if (messages && messages.length) ultMensaje = Date.now();
+      // Mensaje que llego pero no se pudo descifrar (en el celular dice
+      // "Esperando el mensaje"): si se repite es que la sesion se rompio.
+      for (const msg of messages || []) {
+        if (msg && msg.messageStubType === TIPO_INDESCIFRABLE) {
+          const de = msg.key ? (msg.key.remoteJidAlt || msg.key.remoteJid || '') : '';
+          log('ATENCIÓN: llegó un mensaje que no se pudo descifrar (' + usuarioDeJid(de) + ').' +
+            (msg.messageStubParameters && msg.messageStubParameters[0] ? ' Motivo: ' + msg.messageStubParameters[0] : ''));
+        }
+      }
       try { await guardarMensajes(messages || [], 0); } catch (e) { log('Error guardando mensajes:', e.message); }
     });
   }

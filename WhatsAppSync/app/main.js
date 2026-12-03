@@ -372,8 +372,13 @@ function detenerMotor(L) {
       resolver();
     };
     m.once('exit', listo);
-    m.kill();
-    setTimeout(listo, 4000);
+    // Se le pide que cierre con calma (termina de guardar la sesion de
+    // WhatsApp); cortarlo de golpe a mitad de una escritura la rompia y
+    // WhatsApp quedaba conectado pero sin recibir mensajes. Si en 6 s no
+    // salio, se corta igual.
+    try { m.postMessage({ tipo: 'detener' }); } catch (_) { try { m.kill(); } catch (__) { /* ya termino */ } }
+    setTimeout(() => { if (!hecho) { try { m.kill(); } catch (_) { /* ya termino */ } } }, 6000);
+    setTimeout(listo, 8000);
   });
 }
 
@@ -963,7 +968,14 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('before-quit', () => {
+// Al salir se cierran los motores con calma (ver detenerMotor) y recien
+// despues se termina de salir.
+let motoresDetenidos = false;
+app.on('before-quit', (ev) => {
   saliendo = true;
-  for (const L of lineas.values()) if (L.motor) L.motor.kill();
+  if (motoresDetenidos) return;
+  const activos = [...lineas.values()].filter(L => L.motor);
+  if (!activos.length) { motoresDetenidos = true; return; }
+  ev.preventDefault();
+  Promise.all(activos.map(detenerMotor)).finally(() => { motoresDetenidos = true; app.quit(); });
 });

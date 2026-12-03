@@ -11181,9 +11181,14 @@
     // 5 minutos. Con la lista abierta se escucha y se avisa si:
     //   - el ultimo latido tiene mas de 15 min (programa cerrado o PC apagada)
     //   - WhatsApp lleva mas de 3 min sin conexion (qr: falta escanear el QR)
+    //   - figura conectado pero no llega ningun mensaje hace mas de 3 horas
+    //     (ult; conexion "sorda"). Solo de lunes a sabado de 10 a 20, para
+    //     no avisar por la noche o el domingo, cuando es normal que no
+    //     escriba nadie.
     // Sin estado (version vieja del programa) no se avisa nada.
     const WA_LATIDO_VIEJO_MS = 15 * 60000;
     const WA_SIN_CONEXION_MS = 3 * 60000;
+    const WA_SORDA_MS = 3 * 3600000;
     let ppWaEstadoRef = null;
     let ppWaEstado = null;
     let ppWaEstadoTimer = null;
@@ -11235,6 +11240,13 @@
           detalle = e.qr
             ? 'Se desvinculó el celular. Abrí WhatsAppSync en la PC del local y escaneá el QR.'
             : 'Sin conexión desde ' + ppWaHora(e.desde || e.t) + '. Si sigue así, cerrá y abrí WhatsAppSync en la PC del local.';
+        } else if (e.con && e.ult) {
+          const d = new Date(ahora);
+          const horario = d.getDay() !== 0 && d.getHours() >= 10 && d.getHours() < 20;
+          if (horario && ahora - e.ult > WA_SORDA_MS) {
+            titulo = 'WhatsApp conectado pero no está recibiendo mensajes.';
+            detalle = 'No entra ningún mensaje desde ' + ppWaHora(e.ult) + '. En WhatsAppSync de la PC del local tocá "Reiniciar conexión"; si sigue igual, desvinculá y volvé a escanear el QR.';
+          }
         }
       }
       if (!titulo) { ppWaAvisoEl.hidden = true; ppWaAvisoEl.innerHTML = ''; return; }
