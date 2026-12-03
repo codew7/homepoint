@@ -189,7 +189,8 @@
 
         /* Categorías */
         .cat-btn svg { width: 12px; height: 12px; opacity: 0.7; transition: transform 200ms var(--ease-out); }
-        .cat-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+        .cat-btn[aria-expanded="true"] svg:not(.cat-ico) { transform: rotate(180deg); }
+        .cat-btn .cat-ico { width: 13px; height: 13px; opacity: 0.85; }
         .cat-pop {
             position: fixed; z-index: 40; display: none; width: 300px; max-width: calc(100vw - 2rem);
             padding: 0.5rem; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface);
@@ -324,10 +325,7 @@
         .lightbox.show { display: grid; }
         .lightbox img { max-width: min(92vw, 720px); max-height: 86vh; border-radius: 14px; background: var(--surface); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
 
-        .panel.is-idle thead { display: none; }
-        .idle { padding: 3.5rem 1rem; text-align: center; color: var(--ink-3); }
-        .idle svg { display: block; width: 28px; height: 28px; margin: 0 auto 0.6rem; color: var(--ink-3); }
-
+        
         /* Paginación */
         .pager {
             display: none; align-items: center; justify-content: space-between; gap: 0.75rem;
@@ -509,6 +507,12 @@
                     </span>
                 </label>
                 <div class="chips" role="group" aria-label="Filtros rápidos">
+                    <button class="chip cat-btn" type="button" id="catBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catPop" aria-pressed="false" title="Elegí qué categorías mostrar">
+                        <svg class="cat-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5Z"/></svg>
+                        <span id="catBtnText">Categorías: todas</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <span class="chip-sep" aria-hidden="true"></span>
                     <button class="chip" type="button" data-filtro="con" aria-pressed="true"><i></i>Con stock <b id="kpiCon">—</b></button>
                     <button class="chip" type="button" data-filtro="bajo" aria-pressed="false"><i></i>Stock bajo (1-5) <b id="kpiBajo">—</b></button>
                     <button class="chip" type="button" data-filtro="todos" aria-pressed="false">Todos <b id="kpiTodos">—</b></button>
@@ -517,14 +521,6 @@
                     <span class="chip-sep" aria-hidden="true"></span>
                     <button class="chip" type="button" data-filtro="seleccionados" aria-pressed="false"><i></i>Seleccionados <b id="kpiSel">0</b></button>
                     <button class="chip" type="button" data-filtro="ajustados" aria-pressed="false"><i></i>Ajustados <b id="kpiAjustados">0</b></button>
-                    <span class="chip-sep" aria-hidden="true"></span>
-                    <button class="chip cat-btn" type="button" id="catBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catPop" aria-pressed="false">
-                        <span id="catBtnText">Todas las categorías</span>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-                    </button>
-                    <button class="chip chip-all" type="button" id="verTodoBtn" aria-pressed="false">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Ver listado completo
-                    </button>
                 </div>
             </div>
         </div>
@@ -558,7 +554,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
             <span class="banner-txt" id="errorText"></span>
         </div>
-        <section class="panel is-idle" id="panel">
+        <section class="panel" id="panel">
             <table id="stockTable">
                 <thead>
                     <tr>
@@ -830,10 +826,8 @@
         let filtro = 'con';
         let primeraCarga = true;
         let pagina = 1;
-        const MIN_CARACTERES = 3;
         const POR_PAGINA = 30;
         let cargando = false;
-        let verTodo = false;
         let procesoEnCurso = false;      // escribiendo en Firebase
         let modalAbierto = false;        // confirmación abierta: no se recarga (cantidades congeladas)
         let paginaVisible = [];          // items de la página mostrada
@@ -963,7 +957,7 @@
                 catList.querySelectorAll('input').forEach(i => { i.checked = !excluidas.has(i.value); });
                 const conDatos = lista.filter(c => cuenta.get(c) > 0);
                 const marcadas = conDatos.filter(c => !excluidas.has(c)).length;
-                $('catBtnText').textContent = excluidas.size ? `Categorías: ${marcadas} de ${conDatos.length}` : 'Todas las categorías';
+                $('catBtnText').textContent = excluidas.size ? `Categorías: ${marcadas} de ${conDatos.length}` : 'Categorías: todas';
                 catBtn.setAttribute('aria-pressed', String(excluidas.size > 0));
             }
             function filtrarListaCategorias() {
@@ -997,15 +991,6 @@
             }
 
             // ------------------------------------------------------ tabla --
-            function renderIdle() {
-                panel.classList.add('is-idle');
-                pager.classList.remove('show');
-                $('resultCounter').textContent = '';
-                paginaVisible = [];
-                tableBody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="idle">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                    Buscá un artículo (3 letras o más), elegí una categoría o tocá “Ver listado completo”.</div></td></tr>`;
-            }
             function renderSkeleton() {
                 let html = '';
                 for (let i = 0; i < 8; i++) html += `<tr class="skeleton"><td></td><td class="c-img"><span class="sk-thumb"></span></td><td><span style="width:60%"></span></td><td><span style="width:75%"></span></td><td><span style="width:40%"></span></td><td><span style="width:35%"></span></td><td><span style="width:55%"></span></td></tr>`;
@@ -1037,8 +1022,7 @@
             }
 
             function renderTable(data, q, animar) {
-                panel.classList.remove('is-idle');
-                $('resultCounter').innerHTML = `<strong>${fmt(data.length)}</strong> ${data.length === 1 ? 'resultado' : 'resultados'}`;
+                                $('resultCounter').innerHTML = `<strong>${fmt(data.length)}</strong> ${data.length === 1 ? 'resultado' : 'resultados'}`;
                 if (data.length === 0) {
                     pager.classList.remove('show');
                     paginaVisible = [];
@@ -1094,11 +1078,7 @@
                 if (!mantenerPagina) pagina = 1;
                 const base = stockData.filter(item => coincideFiltro(item) && (!q || item._busqueda.includes(q)));
                 actualizarCategorias(base);
-                const listaDirecta = filtro === 'seleccionados' || filtro === 'ajustados';
-                if (q.length < MIN_CARACTERES && !verTodo && !excluidas.size && !listaDirecta) {
-                    renderIdle(); updateSortIcons(); actualizarSelPagina(); return;
-                }
-                if (primeraCarga) { panel.classList.remove('is-idle'); renderSkeleton(); return; }
+                if (primeraCarga) { renderSkeleton(); return; }
                 renderTable(sortData(base.filter(coincideCategoria), currentSort.column, currentSort.order), q, animar);
                 updateSortIcons();
             }
@@ -1190,11 +1170,6 @@
             catSearch.addEventListener('input', filtrarListaCategorias);
             document.addEventListener('click', e => { if (!catPop.contains(e.target) && !catBtn.contains(e.target)) cerrarCategorias(); });
             window.addEventListener('resize', cerrarCategorias);
-            $('verTodoBtn').addEventListener('click', () => {
-                verTodo = !verTodo;
-                $('verTodoBtn').setAttribute('aria-pressed', String(verTodo));
-                filterData(true);
-            });
             function irAPagina(n) {
                 pagina = n;
                 filterData(true, true);
