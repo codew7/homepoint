@@ -46,7 +46,15 @@ firma cada vez** y no se puede instalar encima de la anterior.
 
 ---
 
-## 2. Compilar el APK
+## Forma actual: SUBIR APK.bat (desde la PC)
+
+Doble clic en **`SUBIR APK.bat`** (en esta carpeta). Arma la APK firmada, verifica la firma
+y la sube al release fijo **`pedidos-android`** de GitHub (pre-release, nunca "latest",
+porque "latest" lo usa la Caja HomePoint). Los teléfonos la ofrecen solos al abrir la app.
+Deja también una copia en el Escritorio. Lo de abajo (GitHub Actions) quedó solo como
+alternativa manual.
+
+## 2. Compilar el APK (alternativa por GitHub Actions)
 
 En la web del repositorio: pestaña **Actions** → workflow **APK Pedidos** → botón
 **Run workflow**.

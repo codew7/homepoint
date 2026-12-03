@@ -38,10 +38,11 @@ import java.util.regex.Pattern;
 /**
  * Actualizacion de la app desde GitHub Releases.
  *
- * El workflow "APK Pedidos" publica cada APK como release con el numero de
- * run como versionCode (PedidosHomePoint-15.apk, tag pedidos-v1.0.15). Aca se
- * consulta el ultimo release, y si trae un numero mayor al instalado se ofrece
- * bajarlo e instalarlo encima. Android no permite instalar en silencio fuera
+ * "SUBIR APK.bat" (pedidosv2/android) deja el APK en un release FIJO,
+ * "pedidos-android", marcado como pre-release: el versionCode va en el nombre
+ * del archivo (PedidosHomePoint-15.apk). No se usa releases/latest porque en
+ * el mismo repositorio publica la Caja HomePoint, y "latest" es suyo. Si el
+ * numero es mayor al instalado se ofrece bajarlo e instalarlo encima. Android no permite instalar en silencio fuera
  * de Play Store: el usuario siempre ve el dialogo del sistema y toca Instalar,
  * pero no tiene que buscar el APK ni desinstalar nada.
  *
@@ -51,7 +52,7 @@ import java.util.regex.Pattern;
 class ActualizadorApp {
 
     private static final String URL_ULTIMO_RELEASE =
-            "https://api.github.com/repos/codew7/homepoint/releases/latest";
+            "https://api.github.com/repos/codew7/homepoint/releases/tags/pedidos-android";
     private static final String MIME_APK = "application/vnd.android.package-archive";
 
     private static final String PREFS = "actualizador";
