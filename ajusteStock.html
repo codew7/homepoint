@@ -1,0 +1,1520 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <!-- Fuera de los buscadores: noindex impide que Google indexe la pagina y
+         nofollow que siga sus enlaces. Debe quedar rastreable en robots.txt,
+         porque si se bloquea el crawleo Google nunca lee esta etiqueta. -->
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="googlebot" content="noindex, nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light">
+    <title>Ajuste de Stock</title>
+    <link rel="icon" href="faviconnegro.png" type="image/png">
+
+    <!--
+    AJUSTE DE STOCK (solo usuarios root)
+    Consulta de stock (como consultaStock.html) + retiro de inventario (como inventario.html):
+    se eligen artículos con stock > 0 que en realidad no existen y se llevan a 0 registrando,
+    por cada uno, un movimiento RETIRO idéntico al que hace inventario.html:
+        movimientos/{clave} = { timestamp, codigo, nombre, cantidad, tipo: 'RETIRO', sucursal }
+    Solo se ajusta la sucursal del equipo (puntoVenta.js).
+
+    Seguridad (un error descalibraría el stock):
+      · La cantidad se congela al abrir la confirmación (la recarga automática se pausa).
+      · Antes de escribir se guarda en localStorage un diario del lote con la CLAVE de cada
+        movimiento generada de antemano (push().key no escribe nada). Un reintento escribe en
+        la misma clave: pisa, nunca duplica.
+      · Se escribe de a uno, verificando cada escritura (se relee y compara). Si uno falla el
+        lote frena y queda para "Reintentar"; al volver a abrir la página se ofrece completarlo.
+      · El stock sale de la planilla, que tarda en reflejar los retiros: lo ajustado queda
+        bloqueado en este equipo (hpAjusteBloqueo_{punto}) hasta que la planilla lo muestre
+        o pasen 7 días.
+    -->
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Manrope:wght@400;500;600;700&display=swap">
+
+    <style>
+        /* ------------------------------------------------------------ tokens -- */
+        :root {
+            --bg: #f7f7f5;
+            --surface: #ffffff;
+            --surface-2: #f3f3f1;
+            --ink: #23262b;
+            --ink-2: #5f646c;
+            --ink-3: #969ba3;
+            --line: rgba(35, 38, 43, 0.07);
+            --line-strong: rgba(35, 38, 43, 0.12);
+            --accent: #5b6b7d;
+            --accent-soft: #e9edf1;
+            --mark: #fff1c2;
+            --ok: #4f7d64;
+            --ok-soft: #edf4ef;
+            --warn: #9a7a3c;
+            --warn-soft: #f7f1e4;
+            --bad: #a85a55;
+            --bad-soft: #f8ecea;
+            --bar: rgba(247, 247, 245, 0.82);
+            --shadow-card: 0 1px 2px rgba(35, 38, 43, 0.04), 0 8px 24px -16px rgba(35, 38, 43, 0.14);
+            --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+            --font-ui: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+            --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+        }
+
+        /* -------------------------------------------------------------- base -- */
+        *, *::before, *::after { box-sizing: border-box; }
+        html { -webkit-text-size-adjust: 100%; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: var(--font-ui);
+            font-size: 0.9375rem;
+            line-height: 1.5;
+            color: var(--ink);
+            background: var(--bg);
+            -webkit-font-smoothing: antialiased;
+            font-feature-settings: 'tnum' 1;
+        }
+        button { font: inherit; color: inherit; }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+        .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+        [hidden] { display: none !important; }
+
+        /* ---------------------------------------- cabecera fija (barra + buscador) -- */
+        .top {
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            background: var(--bar);
+            -webkit-backdrop-filter: blur(20px) saturate(180%);
+            backdrop-filter: blur(20px) saturate(180%);
+            border-bottom: 1px solid var(--line);
+        }
+        .wrap { max-width: 1080px; margin: 0 auto; padding-left: 1.5rem; padding-right: 1.5rem; }
+        .bar { display: flex; align-items: center; gap: 0.75rem; height: 52px; }
+        .brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+        .brand-mark {
+            width: 28px; height: 28px; border-radius: 8px;
+            display: grid; place-items: center;
+            background: var(--surface); border: 1px solid var(--line-strong); color: var(--ink-2);
+        }
+        .brand-mark svg { width: 15px; height: 15px; }
+        .pv { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 0.75rem; font-weight: 700; }
+        .spacer { flex: 1; }
+
+        .status { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.8125rem; color: var(--ink-3); white-space: nowrap; }
+        .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+        .status.is-loading .status-dot { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); animation: pulse 1.2s ease-in-out infinite; }
+        .status.is-error .status-dot { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+        .status.is-paused .status-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+        @keyframes pulse { 50% { opacity: 0.35; } }
+
+        .icon-btn {
+            width: 32px; height: 32px; display: grid; place-items: center;
+            border: none; background: transparent; border-radius: 9px; cursor: pointer; color: var(--ink-2);
+            transition: transform 120ms ease-out, background 160ms ease, color 160ms ease;
+        }
+        .icon-btn:hover { color: var(--ink); background: var(--surface-2); }
+        .icon-btn:active { transform: scale(0.92); }
+        .icon-btn:disabled { opacity: 0.4; cursor: default; }
+        .icon-btn svg { width: 16px; height: 16px; }
+        .icon-btn.is-spinning svg { animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .user { display: none; align-items: center; gap: 0.15rem; padding-left: 0.6rem; margin-left: 0.15rem; border-left: 1px solid var(--line-strong); }
+        .user.show { display: inline-flex; }
+        .user-avatar {
+            width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+            font-weight: 700; font-size: 0.75rem; background: var(--accent-soft); color: var(--accent);
+        }
+        #logoutBtn:hover { color: var(--bad); }
+
+        /* Buscador */
+        .finder { padding: 0.5rem 0 0.9rem; }
+        .search { position: relative; display: block; }
+        .search > svg {
+            position: absolute; left: 1.1rem; top: 50%; width: 20px; height: 20px;
+            transform: translateY(-50%); color: var(--ink-3); pointer-events: none; transition: color 160ms ease;
+        }
+        .search input {
+            width: 100%; height: 56px; padding: 0 7.5rem 0 3.1rem;
+            border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+            font: inherit; font-size: 1.0625rem; font-weight: 500; outline: none; box-shadow: var(--shadow-card);
+            transition: border-color 160ms ease, box-shadow 160ms ease;
+        }
+        .search input::placeholder { color: var(--ink-3); font-weight: 400; }
+        .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-card); }
+        .search:focus-within > svg { color: var(--accent); }
+        .search-end { position: absolute; right: 0.75rem; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 0.5rem; }
+        .count { font-size: 0.8125rem; color: var(--ink-3); white-space: nowrap; }
+        .count strong { color: var(--ink); font-weight: 700; }
+        .kbd { font-family: var(--font-mono); font-size: 0.6875rem; padding: 0.1rem 0.4rem; border-radius: 6px; border: 1px solid var(--line-strong); color: var(--ink-3); }
+        .clear-btn {
+            display: none; width: 26px; height: 26px; border: none; border-radius: 50%;
+            background: var(--surface-2); color: var(--ink-2); cursor: pointer; place-items: center;
+            transition: transform 120ms ease-out, background 160ms ease;
+        }
+        .clear-btn:hover { background: var(--line-strong); }
+        .clear-btn:active { transform: scale(0.88); }
+        .clear-btn svg { width: 12px; height: 12px; }
+        .search.has-value .clear-btn { display: grid; }
+        .search.has-value .kbd { display: none; }
+
+        /* Filtros rápidos */
+        .chips { display: flex; gap: 0.4rem; margin-top: 0.7rem; overflow-x: auto; scrollbar-width: none; }
+        .chips::-webkit-scrollbar { display: none; }
+        .chip {
+            --tone: var(--accent);
+            display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.75rem;
+            border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface);
+            font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; cursor: pointer;
+            transition: transform 120ms ease-out, background 160ms ease, border-color 160ms ease, color 160ms ease;
+        }
+        .chip:hover { border-color: var(--ink-3); color: var(--ink); }
+        .chip:active { transform: scale(0.96); }
+        .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+        .chip b { font-weight: 700; color: var(--ink-3); transition: color 160ms ease; }
+        .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+        .chip[aria-pressed="true"] b { color: rgba(255,255,255,0.65); }
+        .chip[data-filtro="todos"] i { display: none; }
+        .chip[data-filtro="con"] { --tone: var(--ok); }
+        .chip[data-filtro="bajo"] { --tone: var(--warn); }
+        .chip[data-filtro="sin"], .chip[data-filtro="negativo"] { --tone: var(--bad); }
+        .chip[data-filtro="seleccionados"] { --tone: var(--ink); }
+        .chip[data-filtro="ajustados"] { --tone: var(--accent); }
+        .chip-sep { flex: none; width: 1px; margin: 0.3rem 0.2rem; background: var(--line-strong); }
+        .chip-all svg { width: 14px; height: 14px; }
+
+        /* Categorías */
+        .cat-btn svg { width: 12px; height: 12px; opacity: 0.7; transition: transform 200ms var(--ease-out); }
+        .cat-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+        .cat-pop {
+            position: fixed; z-index: 40; display: none; width: 300px; max-width: calc(100vw - 2rem);
+            padding: 0.5rem; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface);
+            box-shadow: 0 1px 2px rgba(35, 38, 43, 0.05), 0 16px 40px -12px rgba(35, 38, 43, 0.28);
+            transform-origin: top left;
+        }
+        .cat-pop.show { display: block; animation: pop-in 160ms var(--ease-out); }
+        @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+        .cat-search {
+            width: 100%; height: 34px; padding: 0 0.7rem; border-radius: 9px; border: 1px solid transparent;
+            background: var(--surface-2); color: var(--ink); font: inherit; font-size: 0.8125rem; outline: none;
+            transition: border-color 160ms ease;
+        }
+        .cat-search:focus { border-color: var(--accent); }
+        .cat-actions { display: flex; justify-content: space-between; padding: 0.4rem 0.15rem; }
+        .cat-actions button {
+            border: none; background: none; padding: 0.2rem 0.4rem; border-radius: 6px;
+            font-size: 0.75rem; font-weight: 700; color: var(--accent); cursor: pointer; transition: background 160ms ease;
+        }
+        .cat-actions button:hover { background: var(--accent-soft); }
+        .cat-list { max-height: min(320px, 50vh); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); padding-top: 0.25rem; }
+        .cat-opt { display: flex; align-items: center; gap: 0.55rem; padding: 0.4rem 0.5rem; border-radius: 8px; font-size: 0.8125rem; font-weight: 500; cursor: pointer; }
+        .cat-opt[hidden] { display: none; }
+        .cat-opt:hover { background: var(--surface-2); }
+        .cat-opt input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+        .cat-opt span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cat-opt b { font-weight: 600; font-size: 0.75rem; color: var(--ink-3); }
+        .cat-opt.zero { opacity: 0.55; }
+        .cat-empty { padding: 0.9rem 0.5rem; text-align: center; font-size: 0.8125rem; color: var(--ink-3); }
+
+        /* -------------------------------------------------------------- tabla -- */
+        main { padding-top: 1.25rem; padding-bottom: 7rem; }
+        .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-card); overflow: hidden; }
+        table { width: 100%; border-collapse: collapse; }
+        thead th {
+            text-align: left; padding: 0; border-bottom: 1px solid var(--line); background: var(--surface-2);
+            font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-3);
+        }
+        thead th.num { text-align: right; }
+        .sort-btn {
+            all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 0.35rem;
+            width: 100%; padding: 0.7rem 1rem; cursor: pointer; transition: color 160ms ease;
+        }
+        th.num .sort-btn { justify-content: flex-end; }
+        .sort-btn:hover { color: var(--ink); }
+        .sort-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 8px; }
+        .sort-icon { width: 9px; height: 9px; opacity: 0; transition: opacity 160ms ease, transform 220ms var(--ease-out); }
+        th[aria-sort] .sort-btn { color: var(--ink); }
+        th[aria-sort] .sort-icon { opacity: 1; }
+        th[aria-sort="descending"] .sort-icon { transform: rotate(180deg); }
+
+        tbody td { padding: 0.75rem 1rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+        tbody tr:last-child td { border-bottom: none; }
+        tbody tr { transition: background 120ms ease; }
+        tbody tr:hover { background: var(--surface-2); }
+        tbody tr.is-sel { background: var(--accent-soft); }
+        tbody tr.is-off .name, tbody tr.is-off .code { opacity: 0.6; }
+        tbody tr.enter { animation: rise 360ms var(--ease-out) both; animation-delay: calc(var(--i) * 14ms); }
+
+        /* Casilla de selección */
+        th.c-sel, td.c-sel { width: 1%; padding-right: 0; }
+        th.c-sel { padding: 0.7rem 0 0.7rem 1rem; }
+        .sel-box { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); cursor: pointer; display: block; }
+        .sel-box:disabled { cursor: not-allowed; opacity: 0.35; }
+
+        td.num { text-align: right; }
+        .code { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--ink-3); white-space: nowrap; }
+        .name { font-weight: 600; }
+        mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+        .date { color: var(--ink-2); white-space: nowrap; font-size: 0.875rem; }
+        .date-rel { display: block; font-size: 0.75rem; color: var(--ink-3); }
+
+        .qty {
+            display: inline-flex; align-items: center; justify-content: flex-end; min-width: 3rem;
+            padding: 0.15rem 0.6rem; border-radius: 8px; font-weight: 700; font-size: 1rem;
+            background: var(--ok-soft); color: var(--ok);
+        }
+        .qty.low { background: var(--warn-soft); color: var(--warn); }
+        .qty.zero { background: var(--bad-soft); color: var(--bad); }
+        th.is-local .sort-btn { color: var(--ink); }
+        .qty-otro { font-weight: 500; font-size: 0.875rem; color: var(--ink-3); }
+        .qty-otro.neg { color: var(--bad); opacity: 0.7; }
+
+        /* Etiquetas de estado del artículo */
+        .tag {
+            display: inline-flex; align-items: center; gap: 0.3rem; margin-top: 0.2rem;
+            padding: 0.05rem 0.5rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 700;
+            background: var(--accent-soft); color: var(--accent); white-space: nowrap;
+        }
+        .tag.warn { background: var(--warn-soft); color: var(--warn); }
+        .tag.bad { background: var(--bad-soft); color: var(--bad); }
+        .tag button {
+            border: none; background: none; padding: 0 0.1rem; margin-left: 0.15rem; cursor: pointer;
+            font-size: 0.6875rem; font-weight: 700; color: inherit; text-decoration: underline;
+        }
+        .name-wrap { display: flex; flex-direction: column; align-items: flex-start; }
+
+        .skeleton td { padding: 1rem; }
+        .skeleton span {
+            display: block; height: 11px; border-radius: 6px;
+            background: linear-gradient(90deg, var(--surface-2), var(--line-strong), var(--surface-2));
+            background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite;
+        }
+        @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+        .empty { padding: 3.5rem 1rem; text-align: center; color: var(--ink-3); }
+        .empty strong { display: block; font-size: 1.05rem; color: var(--ink); margin-bottom: 0.2rem; }
+
+        .banner {
+            display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.9rem;
+            padding: 0.7rem 1rem; border-radius: 12px; font-weight: 600; font-size: 0.875rem;
+            background: var(--bad-soft); color: var(--bad);
+        }
+        .banner.warn { background: var(--warn-soft); color: var(--warn); }
+        .banner svg { width: 18px; height: 18px; flex: none; }
+        .banner .banner-txt { flex: 1; min-width: 200px; }
+        .banner .btn { height: 32px; font-size: 0.8125rem; }
+
+        /* Fotos */
+        td.c-img { width: 1%; padding-right: 0; }
+        .thumb, .thumb-ph { display: block; width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+        .thumb { object-fit: cover; cursor: zoom-in; transition: transform 160ms var(--ease-out); }
+        .thumb:hover { transform: scale(1.06); }
+        .thumb-ph { display: grid; place-items: center; color: var(--ink-3); }
+        .thumb-ph svg { width: 18px; height: 18px; }
+        .skeleton .sk-thumb { width: 44px; height: 44px; border-radius: 10px; }
+
+        .lightbox {
+            position: fixed; inset: 0; z-index: 50; display: none; place-items: center; padding: 1.5rem;
+            background: rgba(35, 38, 43, 0.86); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); cursor: zoom-out;
+        }
+        .lightbox.show { display: grid; }
+        .lightbox img { max-width: min(92vw, 720px); max-height: 86vh; border-radius: 14px; background: var(--surface); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
+
+        .panel.is-idle thead { display: none; }
+        .idle { padding: 3.5rem 1rem; text-align: center; color: var(--ink-3); }
+        .idle svg { display: block; width: 28px; height: 28px; margin: 0 auto 0.6rem; color: var(--ink-3); }
+
+        /* Paginación */
+        .pager {
+            display: none; align-items: center; justify-content: space-between; gap: 0.75rem;
+            padding: 0.6rem 1rem; border-top: 1px solid var(--line); background: var(--surface-2);
+            font-size: 0.8125rem; color: var(--ink-2);
+        }
+        .pager.show { display: flex; }
+        .pager strong { color: var(--ink); font-weight: 700; }
+        .pager-btns { display: flex; align-items: center; gap: 0.35rem; }
+        .pager-btn {
+            display: inline-flex; align-items: center; gap: 0.3rem; height: 32px; padding: 0 0.75rem;
+            border-radius: 9px; border: 1px solid var(--line-strong); background: var(--surface);
+            font-size: 0.8125rem; font-weight: 600; cursor: pointer;
+            transition: transform 120ms ease-out, border-color 160ms ease, color 160ms ease;
+        }
+        .pager-btn:hover:not(:disabled) { border-color: var(--ink-3); color: var(--ink); }
+        .pager-btn:disabled { opacity: 0.4; cursor: default; }
+        .pager-btn svg { width: 14px; height: 14px; }
+        .pager-page { min-width: 4.5rem; text-align: center; white-space: nowrap; }
+
+        @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+        /* ------------------------------------------------------------ botones -- */
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+            height: 40px; padding: 0 1rem; border-radius: 10px; border: 1px solid var(--line-strong);
+            background: var(--surface); color: var(--ink); font-weight: 700; font-size: 0.875rem; cursor: pointer;
+            white-space: nowrap; transition: transform 120ms ease-out, background 160ms ease, border-color 160ms ease, opacity 160ms ease;
+        }
+        .btn:hover:not(:disabled) { border-color: var(--ink-3); }
+        .btn:active:not(:disabled) { transform: scale(0.97); }
+        .btn:disabled { opacity: 0.4; cursor: default; }
+        .btn-dark { background: var(--ink); border-color: var(--ink); color: #fff; }
+        .btn-dark:hover:not(:disabled) { border-color: var(--ink); background: #000; }
+        .btn-bad { background: var(--bad); border-color: var(--bad); color: #fff; }
+        .btn-bad:hover:not(:disabled) { border-color: var(--bad); background: #934b46; }
+        .btn-link { border-color: transparent; background: transparent; color: var(--ink-2); }
+
+        /* ------------------------------------------- barra de acción (abajo) -- */
+        .action-bar {
+            position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+            background: var(--bar); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+            border-top: 1px solid var(--line-strong);
+            transform: translateY(110%); transition: transform 260ms var(--ease-out);
+        }
+        .action-bar.show { transform: none; }
+        .action-inner { display: flex; align-items: center; gap: 0.75rem; min-height: 64px; flex-wrap: wrap; padding-top: 0.6rem; padding-bottom: 0.6rem; }
+        .action-info { flex: 1; min-width: 180px; font-size: 0.875rem; color: var(--ink-2); }
+        .action-info strong { color: var(--ink); font-size: 1rem; }
+
+        /* --------------------------------------------------------------- modal -- */
+        .modal {
+            position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center;
+            padding: 1rem; background: rgba(35, 38, 43, 0.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+        }
+        .modal.show { display: flex; }
+        .modal-card {
+            width: min(680px, 100%); max-height: calc(100vh - 2rem); display: flex; flex-direction: column;
+            background: var(--surface); border-radius: 16px; box-shadow: 0 24px 60px rgba(0,0,0,0.3);
+            animation: pop-in 200ms var(--ease-out); overflow: hidden;
+        }
+        .modal-head { padding: 1.1rem 1.25rem 0.8rem; border-bottom: 1px solid var(--line); }
+        .modal-head h2 { margin: 0; font-size: 1.125rem; letter-spacing: -0.01em; }
+        .modal-head p { margin: 0.3rem 0 0; font-size: 0.875rem; color: var(--ink-2); }
+        .modal-suc {
+            display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 0.6rem;
+            padding: 0.3rem 0.75rem; border-radius: 999px; background: var(--ink); color: #fff; font-size: 0.8125rem; font-weight: 700;
+        }
+        .modal-body { overflow-y: auto; padding: 0.25rem 0; }
+        .modal-foot { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0.9rem 1.25rem; border-top: 1px solid var(--line); background: var(--surface-2); flex-wrap: wrap; }
+        .modal-foot .foot-info { flex: 1; align-self: center; font-size: 0.8125rem; color: var(--ink-2); min-width: 160px; }
+        .lst { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+        .lst th { text-align: left; padding: 0.5rem 1.25rem; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); background: var(--surface); position: sticky; top: 0; border-bottom: 1px solid var(--line); }
+        .lst td { padding: 0.55rem 1.25rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+        .lst tr:last-child td { border-bottom: none; }
+        .lst .num { text-align: right; white-space: nowrap; }
+        .lst .arrow { color: var(--ink-3); padding: 0 0.3rem; }
+        .lst .ret { font-weight: 700; color: var(--bad); }
+        .lst .est { white-space: nowrap; font-weight: 700; font-size: 0.8125rem; }
+        .est.ok { color: var(--ok); }
+        .est.error { color: var(--bad); }
+        .est.pendiente { color: var(--warn); }
+        .est.descartado { color: var(--ink-3); }
+        .lst .err { display: block; font-weight: 500; font-size: 0.75rem; color: var(--bad); }
+        .confirm-check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+        .confirm-check input { width: 17px; height: 17px; accent-color: var(--bad); margin: 0; }
+
+        /* ------------------------------------- bloqueo durante la escritura -- */
+        .overlay {
+            position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center;
+            background: rgba(0, 0, 0, 0.7);
+        }
+        .overlay.show { display: flex; }
+        .overlay-card { background: #fff; padding: 30px 50px; border-radius: 14px; text-align: center; box-shadow: 0 4px 20px rgba(0,0,0,0.3); max-width: 90vw; }
+        .overlay-spin { width: 40px; height: 40px; margin: 0 auto 15px; border-radius: 50%; border: 4px solid #f3f3f3; border-top-color: var(--ink); animation: spin 1s linear infinite; }
+        .overlay-txt { margin: 0; font-size: 1.15rem; font-weight: 700; }
+        .overlay-sub { margin: 0.35rem 0 0; font-size: 0.875rem; color: var(--ink-2); }
+
+        /* -------------------------------------------------------- sin acceso -- */
+        .gate { max-width: 460px; margin: 18vh auto 0; padding: 2rem; text-align: center; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow-card); border: 1px solid var(--line); }
+        .gate h1 { margin: 0 0 0.4rem; font-size: 1.25rem; }
+        .gate p { margin: 0; color: var(--ink-2); }
+
+        /* ---------------------------------------------------------- responsive -- */
+        @media (max-width: 760px) { .status-text { display: none; } }
+        @media (max-width: 640px) {
+            .wrap { padding-left: 1rem; padding-right: 1rem; }
+            .brand-name { display: none; }
+            .search input { height: 52px; font-size: 1rem; padding-right: 5.5rem; }
+            .kbd { display: none; }
+            thead { display: none; }
+            table#stockTable, #stockTable tbody { display: block; }
+            #stockTable tbody tr { display: grid; grid-template-columns: auto auto 1fr auto; gap: 0.1rem 0.8rem; padding: 0.85rem 1rem; border-bottom: 1px solid var(--line); }
+            #stockTable tbody td { padding: 0; border: none; }
+            td.c-sel { grid-column: 1; grid-row: 1 / span 3; align-self: center; }
+            td.c-img { grid-column: 2; grid-row: 1 / span 3; width: auto; }
+            td.c-codigo { grid-column: 3; grid-row: 1; }
+            td.c-nombre { grid-column: 3; grid-row: 2; }
+            td.c-stock { grid-column: 4; grid-row: 1 / span 2; align-self: center; }
+            td.c-otro { grid-column: 3 / -1; grid-row: 3; text-align: left; font-size: 0.75rem; color: var(--ink-3); }
+            td.c-otro::before { content: attr(data-label) ': '; }
+            td.c-fecha { display: none; }
+            .skeleton, .empty-row { display: block !important; }
+            .skeleton td, .empty-row td { display: block; }
+            .pager-label { display: none; }
+            .lst th, .lst td { padding-left: 0.8rem; padding-right: 0.8rem; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
+        }
+    </style>
+
+    <!-- Punto de venta del equipo (puntoVenta.js): carga el config (Firebase) que le toca.
+         El retiro se registra en la base de ESTA sucursal, igual que inventario.html. -->
+    <script src="puntoVenta.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+</head>
+<body>
+    <header class="top" id="top" hidden>
+        <div class="wrap">
+            <div class="bar">
+                <div class="brand">
+                    <span class="brand-mark" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+                    </span>
+                    <span class="brand-name">Ajuste de stock</span>
+                    <span class="pv" id="puntoLabel">—</span>
+                </div>
+                <div class="spacer"></div>
+                <div class="status" id="status" role="status" aria-live="polite">
+                    <span class="status-dot"></span>
+                    <span class="status-text" id="statusText">Conectando…</span>
+                </div>
+                <button class="icon-btn" id="refreshStockBtn" type="button" title="Actualizar ahora" aria-label="Actualizar ahora">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+                <div class="user" id="userChip">
+                    <span class="user-avatar" id="userAvatar"></span>
+                    <button class="icon-btn" id="logoutBtn" type="button" title="Cerrar sesión" aria-label="Cerrar sesión">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17-5-5 5-5"/><path d="M5 12h12"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="finder">
+                <label class="search" id="searchBox">
+                    <span class="sr-only">Buscar artículo</span>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <input type="text" id="searchInput" placeholder="Buscar artículo a ajustar: código o nombre" autocomplete="off" spellcheck="false">
+                    <span class="search-end">
+                        <span class="count" id="resultCounter"></span>
+                        <span class="kbd" aria-hidden="true">/</span>
+                        <button class="clear-btn" id="clearBtn" type="button" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                        </button>
+                    </span>
+                </label>
+                <div class="chips" role="group" aria-label="Filtros rápidos">
+                    <button class="chip" type="button" data-filtro="con" aria-pressed="true"><i></i>Con stock <b id="kpiCon">—</b></button>
+                    <button class="chip" type="button" data-filtro="bajo" aria-pressed="false"><i></i>Stock bajo (1-5) <b id="kpiBajo">—</b></button>
+                    <button class="chip" type="button" data-filtro="todos" aria-pressed="false">Todos <b id="kpiTodos">—</b></button>
+                    <button class="chip" type="button" data-filtro="sin" aria-pressed="false"><i></i>Sin stock <b id="kpiSin">—</b></button>
+                    <button class="chip" type="button" data-filtro="negativo" aria-pressed="false"><i></i>Negativos <b id="kpiNegativo">—</b></button>
+                    <span class="chip-sep" aria-hidden="true"></span>
+                    <button class="chip" type="button" data-filtro="seleccionados" aria-pressed="false"><i></i>Seleccionados <b id="kpiSel">0</b></button>
+                    <button class="chip" type="button" data-filtro="ajustados" aria-pressed="false"><i></i>Ajustados <b id="kpiAjustados">0</b></button>
+                    <span class="chip-sep" aria-hidden="true"></span>
+                    <button class="chip cat-btn" type="button" id="catBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catPop" aria-pressed="false">
+                        <span id="catBtnText">Todas las categorías</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <button class="chip chip-all" type="button" id="verTodoBtn" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Ver listado completo
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="cat-pop" id="catPop" role="dialog" aria-label="Filtrar por categoría">
+        <input type="text" class="cat-search" id="catSearch" placeholder="Buscar categoría" autocomplete="off" spellcheck="false">
+        <div class="cat-actions">
+            <button type="button" id="catAll">Marcar todas</button>
+            <button type="button" id="catNone">Desmarcar todas</button>
+        </div>
+        <div class="cat-list" id="catList"></div>
+    </div>
+
+    <!-- Acceso denegado / verificando -->
+    <section class="gate" id="gate">
+        <h1 id="gateTitulo">Verificando acceso…</h1>
+        <p id="gateTexto">Un momento.</p>
+    </section>
+
+    <main class="wrap" id="app" hidden>
+        <!-- Lote sin terminar (diario en localStorage) -->
+        <div class="banner warn" id="loteBanner" role="alert" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+            <span class="banner-txt" id="loteBannerTxt"></span>
+            <button class="btn" type="button" id="loteVerBtn">Ver detalle</button>
+            <button class="btn btn-dark" type="button" id="loteCompletarBtn">Completar ajuste</button>
+            <button class="btn btn-link" type="button" id="loteDescartarBtn">Descartar pendientes</button>
+        </div>
+        <div class="banner" id="errorMsg" role="alert" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+            <span class="banner-txt" id="errorText"></span>
+        </div>
+        <section class="panel is-idle" id="panel">
+            <table id="stockTable">
+                <thead>
+                    <tr>
+                        <th class="c-sel"><input type="checkbox" class="sel-box" id="selPagina" title="Seleccionar los ajustables de esta página" aria-label="Seleccionar los ajustables de esta página"></th>
+                        <th class="c-img"><span class="sr-only">Imagen</span></th>
+                        <th data-column="codigo"><button class="sort-btn" type="button">Código<svg class="sort-icon" viewBox="0 0 10 10"><path d="M5 2 9 7H1z" fill="currentColor"/></svg></button></th>
+                        <th data-column="nombre"><button class="sort-btn" type="button">Artículo<svg class="sort-icon" viewBox="0 0 10 10"><path d="M5 2 9 7H1z" fill="currentColor"/></svg></button></th>
+                        <th data-column="stock" class="num is-local"><button class="sort-btn" type="button"><span id="thStockLocal">Stock</span><svg class="sort-icon" viewBox="0 0 10 10"><path d="M5 2 9 7H1z" fill="currentColor"/></svg></button></th>
+                        <th data-column="stockOtro" class="num"><button class="sort-btn" type="button"><span id="thStockOtro">Otra</span><svg class="sort-icon" viewBox="0 0 10 10"><path d="M5 2 9 7H1z" fill="currentColor"/></svg></button></th>
+                        <th data-column="ultimaEntrada"><button class="sort-btn" type="button">Último ingreso<svg class="sort-icon" viewBox="0 0 10 10"><path d="M5 2 9 7H1z" fill="currentColor"/></svg></button></th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody"></tbody>
+            </table>
+            <nav class="pager" id="pager" aria-label="Páginas de resultados">
+                <span id="pagerInfo"></span>
+                <div class="pager-btns">
+                    <button class="pager-btn" id="pagerPrev" type="button" aria-label="Página anterior">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span class="pager-label">Anterior</span>
+                    </button>
+                    <span class="pager-page" id="pagerPage"></span>
+                    <button class="pager-btn" id="pagerNext" type="button" aria-label="Página siguiente">
+                        <span class="pager-label">Siguiente</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                </div>
+            </nav>
+        </section>
+    </main>
+
+    <!-- Barra de acción: aparece con al menos un artículo elegido -->
+    <div class="action-bar" id="actionBar" aria-live="polite">
+        <div class="wrap action-inner">
+            <div class="action-info" id="actionInfo"></div>
+            <button class="btn btn-link" type="button" id="limpiarSelBtn">Quitar selección</button>
+            <button class="btn btn-bad" type="button" id="ajustarBtn">Ajustar a 0</button>
+        </div>
+    </div>
+
+    <!-- Confirmación del ajuste -->
+    <div class="modal" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitulo">
+        <div class="modal-card">
+            <div class="modal-head">
+                <h2 id="confirmTitulo">Confirmar ajuste a 0</h2>
+                <p id="confirmSub"></p>
+                <span class="modal-suc" id="confirmSuc"></span>
+            </div>
+            <div class="modal-body">
+                <table class="lst">
+                    <thead><tr><th>Artículo</th><th class="num">Stock</th><th class="num">Retiro</th></tr></thead>
+                    <tbody id="confirmBody"></tbody>
+                </table>
+            </div>
+            <div class="modal-foot">
+                <label class="confirm-check foot-info"><input type="checkbox" id="confirmCheck">Revisé la lista: estas unidades no existen</label>
+                <button class="btn" type="button" id="confirmCancelar">Cancelar</button>
+                <button class="btn btn-bad" type="button" id="confirmOk" disabled>Registrar retiros</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Resultado / detalle de un lote -->
+    <div class="modal" id="resultModal" role="dialog" aria-modal="true" aria-labelledby="resultTitulo">
+        <div class="modal-card">
+            <div class="modal-head">
+                <h2 id="resultTitulo"></h2>
+                <p id="resultSub"></p>
+            </div>
+            <div class="modal-body">
+                <table class="lst">
+                    <thead><tr><th>Artículo</th><th class="num">Retiro</th><th class="num">Estado</th></tr></thead>
+                    <tbody id="resultBody"></tbody>
+                </table>
+            </div>
+            <div class="modal-foot">
+                <span class="foot-info" id="resultFoot"></span>
+                <button class="btn" type="button" id="resultReintentar" hidden>Reintentar pendientes</button>
+                <button class="btn btn-dark" type="button" id="resultCerrar">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bloqueo mientras se escribe en Firebase -->
+    <div class="overlay" id="overlay" role="alertdialog" aria-live="assertive">
+        <div class="overlay-card">
+            <div class="overlay-spin"></div>
+            <p class="overlay-txt" id="overlayTxt">Registrando retiros…</p>
+            <p class="overlay-sub" id="overlaySub">No cierres esta ventana.</p>
+        </div>
+    </div>
+
+    <div class="lightbox" id="lightbox" role="dialog" aria-label="Imagen del artículo">
+        <img id="lightboxImg" src="" alt="">
+    </div>
+
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw-imagenes.js').catch(() => {});
+            });
+        }
+    </script>
+
+    <script>
+    (function () {
+        'use strict';
+
+        // ================================================================ base ==
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        const PUNTO = (window.PuntoVenta && PuntoVenta.actual()) || '1';
+        // Columnas de StockPorSucursal (índice 0 = A): stock en C/D, último ingreso en F/G
+        const SUCURSALES = {
+            '1': { nombre: 'Munro', colStock: 2, colFecha: 5 },
+            '2': { nombre: 'Caseros', colStock: 3, colFecha: 6 }
+        };
+        const local = SUCURSALES[PUNTO];
+        const otra = SUCURSALES[PUNTO === '2' ? '1' : '2'];
+
+        // Igual que inventario.html: los ingresos/retiros se escriben en 'movimientos'
+        const NODO_ESCRITURA = 'movimientos';
+        const LS_LOTE = 'hpAjusteLote_' + PUNTO;
+        const LS_BLOQUEO = 'hpAjusteBloqueo_' + PUNTO;
+        const BLOQUEO_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+        const TIMEOUT_ESCRITURA = 15000;
+
+        const $ = id => document.getElementById(id);
+        const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const fmt = n => Number(n).toLocaleString('es-AR');
+        const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        // Mismo texto que inventario.html toma de option.text: espacios colapsados y sin bordes
+        const limpiarNombre = s => String(s || '').replace(/[\t\n\f\r ]+/g, ' ').trim();
+
+        // =========================================================== acceso ==
+        let authResolved = false;
+        let iniciado = false;
+
+        function redirigirALogin() {
+            window.location.href = 'login.html?redirect=' + encodeURIComponent(window.location.href);
+        }
+        setTimeout(() => { if (!authResolved) redirigirALogin(); }, 5000);
+
+        function gate(titulo, texto) {
+            $('gateTitulo').textContent = titulo;
+            $('gateTexto').textContent = texto;
+            $('gate').hidden = false;
+            $('top').hidden = true;
+            $('app').hidden = true;
+        }
+
+        // Rol root: mismo criterio que Traspasos e index.html. Claves de /admins = email con el
+        // primer punto cambiado por coma. Sin permiso de lectura = no es root.
+        function claveAdmin(email) { return (email || '').replace('.', ','); }
+        function rolRoot(u) {
+            if (!u || !u.email) return Promise.resolve(false);
+            return db.ref('admins/' + claveAdmin(u.email) + '/rol').once('value')
+                .then(snap => String(snap.val() || '').trim().toLowerCase() === 'root')
+                .catch(err => { console.warn('No se pudo leer el rol:', err.code || err.message); return false; });
+        }
+
+        firebase.auth().onAuthStateChanged(async user => {
+            authResolved = true;
+            if (!user) { redirigirALogin(); return; }
+            if (!local) { gate('Sucursal no reconocida', 'Este equipo no tiene una sucursal válida configurada.'); return; }
+            const root = await rolRoot(user);
+            if (!root) {
+                gate('Acceso solo para usuarios root', `El usuario ${user.email} no tiene permiso para ajustar stock.`);
+                return;
+            }
+            const avatar = $('userAvatar');
+            avatar.textContent = (user.email || '?').charAt(0).toUpperCase();
+            avatar.title = user.email || '';
+            $('userChip').classList.add('show');
+            if (!iniciado) { iniciado = true; iniciarApp(); }
+        });
+
+        $('logoutBtn').addEventListener('click', () => {
+            if (procesoEnCurso) return;
+            if (confirm('¿Estás seguro de que deseas cerrar sesión?')) firebase.auth().signOut();
+        });
+
+        // ====================================================== Firebase util ==
+        let firebaseConectado = false;
+        db.ref('.info/connected').on('value', snap => { firebaseConectado = snap.val() === true; });
+
+        function verificarConexionFirebase(timeoutMs = 5000) {
+            if (firebaseConectado) return Promise.resolve(true);
+            return new Promise(resolve => {
+                const ref = db.ref('.info/connected');
+                let timer = null;
+                function cb(snap) {
+                    if (snap.val() === true) { clearTimeout(timer); ref.off('value', cb); resolve(true); }
+                }
+                timer = setTimeout(() => { ref.off('value', cb); resolve(false); }, timeoutMs);
+                ref.on('value', cb);
+            });
+        }
+        function conTimeout(promise, ms, msg) {
+            let t;
+            return Promise.race([
+                promise,
+                new Promise((_, reject) => { t = setTimeout(() => reject(new Error(msg)), ms); })
+            ]).finally(() => clearTimeout(t));
+        }
+
+        // Escribe el movimiento en su clave y lo verifica leyéndolo de vuelta
+        // (misma verificación que registrarMovimiento de inventario.html, más estricta).
+        async function escribirVerificado(clave, mov) {
+            const ref = db.ref(NODO_ESCRITURA + '/' + clave);
+            await ref.set(mov);
+            const snap = await ref.once('value');
+            if (!snap.exists()) throw new Error('El registro no se encontró en Firebase después de guardar');
+            const g = snap.val();
+            if (g.timestamp !== mov.timestamp || g.codigo !== mov.codigo || g.cantidad !== mov.cantidad ||
+                g.tipo !== mov.tipo || g.sucursal !== mov.sucursal || g.nombre !== mov.nombre) {
+                throw new Error('Los datos guardados no coinciden con los enviados');
+            }
+        }
+
+        // ================================================== diario del lote ==
+        // { creado, punto, items: [{ clave, mov, stockPrevio, estado, error }] }
+        // estado: pendiente | ok | error | descartado
+        function leerLote() {
+            try { const v = localStorage.getItem(LS_LOTE); return v ? JSON.parse(v) : null; } catch (_) { return null; }
+        }
+        function guardarLote(lote) {
+            const txt = JSON.stringify(lote);
+            localStorage.setItem(LS_LOTE, txt);
+            if (localStorage.getItem(LS_LOTE) !== txt) throw new Error('No se pudo guardar el registro local del ajuste');
+        }
+        function borrarLote() { try { localStorage.removeItem(LS_LOTE); } catch (_) {} }
+        const faltantes = lote => lote.items.filter(i => i.estado === 'pendiente' || i.estado === 'error');
+        const loteAbierto = () => { const l = leerLote(); return l && faltantes(l).length ? l : null; };
+
+        // ================================================ bloqueo local ==
+        function leerBloqueos() {
+            try { return JSON.parse(localStorage.getItem(LS_BLOQUEO) || '{}') || {}; } catch (_) { return {}; }
+        }
+        function guardarBloqueos(b) { try { localStorage.setItem(LS_BLOQUEO, JSON.stringify(b)); } catch (_) {} }
+        function bloquear(item) {
+            const b = leerBloqueos();
+            b[item.mov.codigo] = { cantidad: item.mov.cantidad, stockPrevio: item.stockPrevio, ts: item.mov.timestamp };
+            guardarBloqueos(b);
+        }
+        // Libera los que la planilla ya refleja (stock bajó lo retirado) o los vencidos
+        function depurarBloqueos() {
+            const b = leerBloqueos();
+            const porCodigo = new Map(stockData.map(i => [i.codigo, i]));
+            let cambio = false;
+            Object.keys(b).forEach(c => {
+                const x = b[c];
+                const item = porCodigo.get(c);
+                const vencido = Date.now() - (x.ts || 0) > BLOQUEO_MAX_MS;
+                const reflejado = item && item.stock <= x.stockPrevio - x.cantidad;
+                if (vencido || reflejado) { delete b[c]; cambio = true; }
+            });
+            if (cambio) guardarBloqueos(b);
+            return b;
+        }
+
+        // ============================================================ estado ==
+        let stockData = [];
+        let imagenes = {};
+        let bloqueos = {};
+        const seleccion = new Set();      // códigos elegidos
+        const excluidas = new Set();      // categorías desmarcadas
+        const SIN_CAT = '__sin_categoria__';
+        let currentSort = { column: 'nombre', order: 'asc' };
+        let filtro = 'con';
+        let primeraCarga = true;
+        let pagina = 1;
+        const MIN_CARACTERES = 3;
+        const POR_PAGINA = 30;
+        let cargando = false;
+        let verTodo = false;
+        let procesoEnCurso = false;      // escribiendo en Firebase
+        let modalAbierto = false;        // confirmación abierta: no se recarga (cantidades congeladas)
+        let paginaVisible = [];          // items de la página mostrada
+
+        window.addEventListener('beforeunload', e => {
+            if (procesoEnCurso) {
+                e.preventDefault();
+                e.returnValue = 'Hay retiros registrándose. Si cerrás la ventana pueden quedar incompletos.';
+                return e.returnValue;
+            }
+        });
+
+        // ¿Se puede elegir? Devuelve null si sí, o el motivo si no.
+        function motivoNoAjustable(item) {
+            if (item.bloqueo) return 'bloqueado';
+            if (item.enLote) return 'lote';
+            if (item.duplicado) return 'duplicado';
+            if (!item.nombreLista) return 'sinLista';
+            if (!(item.stock > 0)) return 'stock';
+            if (!Number.isInteger(item.stock)) return 'decimal';
+            return null;
+        }
+        const ajustable = item => motivoNoAjustable(item) === null;
+
+        // ====================================================== interfaz ==
+        function iniciarApp() {
+            $('gate').hidden = true;
+            $('top').hidden = false;
+            $('app').hidden = false;
+            $('puntoLabel').textContent = local.nombre;
+            $('thStockLocal').textContent = local.nombre;
+            $('thStockOtro').textContent = otra.nombre;
+            document.title = 'Ajuste de Stock · ' + local.nombre;
+
+            const tableBody = $('tableBody');
+            const searchInput = $('searchInput');
+            const searchBox = $('searchBox');
+            const panel = $('panel');
+            const pager = $('pager');
+            const status = $('status');
+            const catBtn = $('catBtn');
+            const catPop = $('catPop');
+            const catList = $('catList');
+            const catSearch = $('catSearch');
+            const chips = document.querySelectorAll('.chip[data-filtro]');
+            const tableHeaders = document.querySelectorAll('#stockTable thead th[data-column]');
+
+            function setStatus(estado, texto) {
+                status.classList.toggle('is-loading', estado === 'loading');
+                status.classList.toggle('is-error', estado === 'error');
+                status.classList.toggle('is-paused', estado === 'paused');
+                $('statusText').textContent = texto;
+                $('refreshStockBtn').classList.toggle('is-spinning', estado === 'loading');
+            }
+            function showError(msg) { $('errorText').textContent = msg; $('errorMsg').hidden = false; }
+            function clearError() { $('errorMsg').hidden = true; }
+
+            function parseFecha(txt) {
+                if (!txt) return null;
+                let m = String(txt).match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+                if (m) { const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]); return new Date(y, Number(m[2]) - 1, Number(m[1])); }
+                m = String(txt).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+                if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                return null;
+            }
+            function haceCuanto(fecha) {
+                if (!fecha) return '';
+                const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+                const dias = Math.round((hoy - fecha) / 86400000);
+                if (dias <= 0) return 'Hoy';
+                if (dias === 1) return 'Ayer';
+                if (dias < 30) return `Hace ${dias} días`;
+                const meses = Math.round(dias / 30);
+                if (meses < 12) return `Hace ${meses} ${meses === 1 ? 'mes' : 'meses'}`;
+                const anios = Math.round(dias / 365);
+                return `Hace ${anios} ${anios === 1 ? 'año' : 'años'}`;
+            }
+            function resaltar(texto, q) {
+                if (!q) return esc(texto);
+                const i = norm(texto).indexOf(q);
+                if (i < 0) return esc(texto);
+                return esc(texto.slice(0, i)) + '<mark>' + esc(texto.slice(i, i + q.length)) + '</mark>' + esc(texto.slice(i + q.length));
+            }
+
+            // ---------------------------------------------------- imágenes --
+            const PLACEHOLDER = '<span class="thumb-ph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></span>';
+            function celdaImagen(codigo) {
+                const img = imagenes[codigo];
+                if (!img) return PLACEHOLDER;
+                const alt = img.alt && img.alt !== img.url ? ` data-alt="${esc(img.alt)}"` : '';
+                return `<img class="thumb" src="${esc(img.url)}"${alt} alt="" loading="lazy" decoding="async">`;
+            }
+            tableBody.addEventListener('error', e => {
+                const el = e.target;
+                if (!el.classList || !el.classList.contains('thumb')) return;
+                if (el.dataset.alt) { const alt = el.dataset.alt; delete el.dataset.alt; el.src = alt; return; }
+                el.outerHTML = PLACEHOLDER;
+            }, true);
+            const lightbox = $('lightbox'), lightboxImg = $('lightboxImg');
+            function cerrarLightbox() { lightbox.classList.remove('show'); lightboxImg.src = ''; }
+            lightbox.addEventListener('click', cerrarLightbox);
+
+            // ---------------------------------------------------- filtros --
+            function coincideFiltro(item) {
+                switch (filtro) {
+                    case 'con': return item.stock > 0;
+                    case 'bajo': return item.stock > 0 && item.stock <= 5;
+                    case 'sin': return item.stock <= 0;
+                    case 'negativo': return item.stock < 0;
+                    case 'seleccionados': return seleccion.has(item.codigo);
+                    case 'ajustados': return !!item.bloqueo;
+                    default: return true;
+                }
+            }
+            const coincideCategoria = item => excluidas.size === 0 || !excluidas.has(item.categoria || SIN_CAT);
+
+            function actualizarCategorias(base) {
+                const cuenta = new Map();
+                base.forEach(item => { const c = item.categoria || SIN_CAT; cuenta.set(c, (cuenta.get(c) || 0) + 1); });
+                excluidas.forEach(c => { if (!cuenta.has(c)) cuenta.set(c, 0); });
+                const lista = [...cuenta.keys()].filter(c => c !== SIN_CAT).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+                if (cuenta.has(SIN_CAT)) lista.push(SIN_CAT);
+                const html = lista.length
+                    ? lista.map(c => `<label class="cat-opt${cuenta.get(c) ? '' : ' zero'}"><input type="checkbox" value="${esc(c)}"><span>${c === SIN_CAT ? 'Sin categoría' : esc(c)}</span><b>${fmt(cuenta.get(c))}</b></label>`).join('')
+                    : '<div class="cat-empty">No hay categorías en estos resultados</div>';
+                if (catList.dataset.html !== html) { catList.innerHTML = html; catList.dataset.html = html; filtrarListaCategorias(); }
+                catList.querySelectorAll('input').forEach(i => { i.checked = !excluidas.has(i.value); });
+                const conDatos = lista.filter(c => cuenta.get(c) > 0);
+                const marcadas = conDatos.filter(c => !excluidas.has(c)).length;
+                $('catBtnText').textContent = excluidas.size ? `Categorías: ${marcadas} de ${conDatos.length}` : 'Todas las categorías';
+                catBtn.setAttribute('aria-pressed', String(excluidas.size > 0));
+            }
+            function filtrarListaCategorias() {
+                const q = norm(catSearch.value.trim());
+                catList.querySelectorAll('.cat-opt').forEach(l => { l.hidden = !!q && !norm(l.querySelector('span').textContent).includes(q); });
+            }
+            function abrirCategorias() {
+                catPop.classList.add('show');
+                const r = catBtn.getBoundingClientRect();
+                catPop.style.top = `${r.bottom + 6}px`;
+                catPop.style.left = `${Math.max(16, Math.min(r.left, window.innerWidth - catPop.offsetWidth - 16))}px`;
+                catBtn.setAttribute('aria-expanded', 'true');
+                catSearch.focus({ preventScroll: true });
+            }
+            function cerrarCategorias() {
+                if (!catPop.classList.contains('show')) return;
+                catPop.classList.remove('show');
+                catBtn.setAttribute('aria-expanded', 'false');
+                catSearch.value = '';
+                filtrarListaCategorias();
+            }
+
+            function actualizarContadores() {
+                $('kpiTodos').textContent = fmt(stockData.length);
+                $('kpiCon').textContent = fmt(stockData.filter(i => i.stock > 0).length);
+                $('kpiBajo').textContent = fmt(stockData.filter(i => i.stock > 0 && i.stock <= 5).length);
+                $('kpiSin').textContent = fmt(stockData.filter(i => i.stock <= 0).length);
+                $('kpiNegativo').textContent = fmt(stockData.filter(i => i.stock < 0).length);
+                $('kpiAjustados').textContent = fmt(stockData.filter(i => i.bloqueo).length);
+                $('kpiSel').textContent = fmt(seleccion.size);
+            }
+
+            // ------------------------------------------------------ tabla --
+            function renderIdle() {
+                panel.classList.add('is-idle');
+                pager.classList.remove('show');
+                $('resultCounter').textContent = '';
+                paginaVisible = [];
+                tableBody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="idle">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    Buscá un artículo (3 letras o más), elegí una categoría o tocá “Ver listado completo”.</div></td></tr>`;
+            }
+            function renderSkeleton() {
+                let html = '';
+                for (let i = 0; i < 8; i++) html += `<tr class="skeleton"><td></td><td class="c-img"><span class="sk-thumb"></span></td><td><span style="width:60%"></span></td><td><span style="width:75%"></span></td><td><span style="width:40%"></span></td><td><span style="width:35%"></span></td><td><span style="width:55%"></span></td></tr>`;
+                tableBody.innerHTML = html;
+            }
+            function renderPager(total, totalPaginas) {
+                if (totalPaginas <= 1) { pager.classList.remove('show'); return; }
+                const desde = (pagina - 1) * POR_PAGINA + 1;
+                const hasta = Math.min(pagina * POR_PAGINA, total);
+                $('pagerInfo').innerHTML = `<strong>${fmt(desde)}–${fmt(hasta)}</strong> de ${fmt(total)}`;
+                $('pagerPage').textContent = `${pagina} / ${totalPaginas}`;
+                $('pagerPrev').disabled = pagina <= 1;
+                $('pagerNext').disabled = pagina >= totalPaginas;
+                pager.classList.add('show');
+            }
+            function claseStock(n) { if (n <= 0) return 'zero'; if (n <= 5) return 'low'; return ''; }
+
+            function etiqueta(item) {
+                const m = motivoNoAjustable(item);
+                if (m === 'bloqueado') {
+                    const f = new Date(item.bloqueo.ts).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+                    return `<span class="tag" title="Retiro de ${fmt(item.bloqueo.cantidad)} registrado el ${esc(f)}. Se libera solo cuando la planilla muestre el cambio.">Ajustado · esperando planilla<button type="button" data-liberar="${esc(item.codigo)}">Liberar</button></span>`;
+                }
+                if (m === 'lote') return '<span class="tag warn">En un ajuste sin terminar</span>';
+                if (m === 'duplicado') return '<span class="tag bad" title="El código aparece más de una vez en StockPorSucursal">Código repetido en la planilla</span>';
+                if (m === 'sinLista' && item.stock > 0) return '<span class="tag bad" title="Inventario no puede seleccionarlo: no está en la hoja Lista">No está en la lista de artículos</span>';
+                if (m === 'decimal') return '<span class="tag bad">Stock con decimales</span>';
+                return '';
+            }
+
+            function renderTable(data, q, animar) {
+                panel.classList.remove('is-idle');
+                $('resultCounter').innerHTML = `<strong>${fmt(data.length)}</strong> ${data.length === 1 ? 'resultado' : 'resultados'}`;
+                if (data.length === 0) {
+                    pager.classList.remove('show');
+                    paginaVisible = [];
+                    const texto = searchInput.value.trim();
+                    tableBody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="empty"><strong>Sin resultados</strong>${texto ? `Ningún artículo coincide con “${esc(texto)}”.` : 'No hay artículos en este filtro.'}</div></td></tr>`;
+                    actualizarSelPagina();
+                    return;
+                }
+                const totalPaginas = Math.ceil(data.length / POR_PAGINA);
+                pagina = Math.min(Math.max(pagina, 1), totalPaginas);
+                paginaVisible = data.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+                renderPager(data.length, totalPaginas);
+
+                tableBody.innerHTML = paginaVisible.map((item, i) => {
+                    const ok = ajustable(item);
+                    const sel = seleccion.has(item.codigo);
+                    const cls = [animar && i < 20 ? 'enter' : '', sel ? 'is-sel' : '', ok ? '' : 'is-off'].filter(Boolean).join(' ');
+                    return `<tr${cls ? ` class="${cls}"` : ''}${animar && i < 20 ? ` style="--i:${i}"` : ''}>
+                        <td class="c-sel"><input type="checkbox" class="sel-box" data-codigo="${esc(item.codigo)}" ${sel ? 'checked' : ''} ${ok ? '' : 'disabled'} aria-label="Elegir ${esc(item.nombre)}"></td>
+                        <td class="c-img">${celdaImagen(item.codigo)}</td>
+                        <td class="c-codigo"><span class="code">${resaltar(item.codigo, q)}</span></td>
+                        <td class="c-nombre"><div class="name-wrap"><span class="name">${resaltar(item.nombre, q)}</span>${etiqueta(item)}</div></td>
+                        <td class="c-stock num"><span class="qty ${claseStock(item.stock)}">${fmt(item.stock)}</span></td>
+                        <td class="c-otro num" data-label="${esc(otra.nombre)}"><span class="qty-otro${item.stockOtro < 0 ? ' neg' : ''}">${fmt(item.stockOtro)}</span></td>
+                        <td class="c-fecha"><span class="date">${esc(item.ultimaEntrada)}</span><span class="date-rel">${haceCuanto(item.fecha)}</span></td>
+                    </tr>`;
+                }).join('');
+                actualizarSelPagina();
+            }
+
+            function sortData(data, column, order) {
+                const dir = order === 'asc' ? 1 : -1;
+                return [...data].sort((a, b) => {
+                    if (column === 'stock' || column === 'stockOtro') return ((Number(a[column]) || 0) - (Number(b[column]) || 0)) * dir;
+                    if (column === 'ultimaEntrada') {
+                        const ta = a.fecha ? a.fecha.getTime() : null, tb = b.fecha ? b.fecha.getTime() : null;
+                        if (ta === tb) return 0; if (ta === null) return 1; if (tb === null) return -1;
+                        return (ta - tb) * dir;
+                    }
+                    return String(a[column] || '').localeCompare(String(b[column] || ''), 'es', { sensitivity: 'base', numeric: true }) * dir;
+                });
+            }
+            function updateSortIcons() {
+                tableHeaders.forEach(th => {
+                    if (th.dataset.column === currentSort.column) th.setAttribute('aria-sort', currentSort.order === 'asc' ? 'ascending' : 'descending');
+                    else th.removeAttribute('aria-sort');
+                });
+            }
+
+            function filterData(animar = false, mantenerPagina = false) {
+                const q = norm(searchInput.value.trim());
+                searchBox.classList.toggle('has-value', q.length > 0);
+                if (!mantenerPagina) pagina = 1;
+                const base = stockData.filter(item => coincideFiltro(item) && (!q || item._busqueda.includes(q)));
+                actualizarCategorias(base);
+                const listaDirecta = filtro === 'seleccionados' || filtro === 'ajustados';
+                if (q.length < MIN_CARACTERES && !verTodo && !excluidas.size && !listaDirecta) {
+                    renderIdle(); updateSortIcons(); actualizarSelPagina(); return;
+                }
+                if (primeraCarga) { panel.classList.remove('is-idle'); renderSkeleton(); return; }
+                renderTable(sortData(base.filter(coincideCategoria), currentSort.column, currentSort.order), q, animar);
+                updateSortIcons();
+            }
+
+            // -------------------------------------------------- selección --
+            function actualizarSelPagina() {
+                const cb = $('selPagina');
+                const elegibles = paginaVisible.filter(ajustable);
+                const marcados = elegibles.filter(i => seleccion.has(i.codigo)).length;
+                cb.disabled = elegibles.length === 0 || procesoEnCurso;
+                cb.checked = elegibles.length > 0 && marcados === elegibles.length;
+                cb.indeterminate = marcados > 0 && marcados < elegibles.length;
+            }
+            function actualizarBarra() {
+                const items = itemsSeleccionados();
+                const unidades = items.reduce((s, i) => s + i.stock, 0);
+                $('actionBar').classList.toggle('show', items.length > 0);
+                $('actionInfo').innerHTML = `<strong>${fmt(items.length)}</strong> ${items.length === 1 ? 'artículo' : 'artículos'} · <strong>${fmt(unidades)}</strong> ${unidades === 1 ? 'unidad' : 'unidades'} a retirar · ${esc(local.nombre)}`;
+                $('kpiSel').textContent = fmt(seleccion.size);
+                $('ajustarBtn').disabled = items.length === 0 || procesoEnCurso || !!loteAbierto();
+            }
+            function itemsSeleccionados() {
+                const porCodigo = new Map(stockData.map(i => [i.codigo, i]));
+                return [...seleccion].map(c => porCodigo.get(c)).filter(i => i && ajustable(i));
+            }
+            // Saca de la selección lo que dejó de ser ajustable (recarga, bloqueo, etc.)
+            function podarSeleccion() {
+                const porCodigo = new Map(stockData.map(i => [i.codigo, i]));
+                [...seleccion].forEach(c => { const i = porCodigo.get(c); if (!i || !ajustable(i)) seleccion.delete(c); });
+            }
+
+            tableBody.addEventListener('change', e => {
+                const cb = e.target.closest('.sel-box');
+                if (!cb) return;
+                const codigo = cb.dataset.codigo;
+                const item = stockData.find(i => i.codigo === codigo);
+                if (cb.checked && item && ajustable(item)) seleccion.add(codigo); else { seleccion.delete(codigo); cb.checked = false; }
+                cb.closest('tr').classList.toggle('is-sel', cb.checked);
+                actualizarSelPagina();
+                actualizarBarra();
+                if (filtro === 'seleccionados' && !cb.checked) filterData(false, true);
+            });
+            $('selPagina').addEventListener('change', e => {
+                const marcar = e.target.checked;
+                paginaVisible.filter(ajustable).forEach(i => { if (marcar) seleccion.add(i.codigo); else seleccion.delete(i.codigo); });
+                filterData(false, true);
+                actualizarBarra();
+            });
+            $('limpiarSelBtn').addEventListener('click', () => { seleccion.clear(); filterData(false, true); actualizarBarra(); });
+
+            tableBody.addEventListener('click', e => {
+                const lib = e.target.closest('[data-liberar]');
+                if (lib) {
+                    const codigo = lib.dataset.liberar;
+                    if (!confirm(`¿Liberar el artículo ${codigo}?\n\nSolo hacelo si estás seguro de que la planilla YA descontó el retiro anterior. Si no, podrías retirar dos veces las mismas unidades.`)) return;
+                    const b = leerBloqueos(); delete b[codigo]; guardarBloqueos(b);
+                    aplicarEstados(); actualizarContadores(); filterData(false, true); actualizarBarra();
+                    return;
+                }
+                const img = e.target.closest('.thumb');
+                if (img) { lightboxImg.src = img.currentSrc || img.src; lightbox.classList.add('show'); }
+            });
+
+            // --------------------------------------------- eventos filtros --
+            let searchTimeout;
+            searchInput.addEventListener('input', () => { clearTimeout(searchTimeout); searchTimeout = setTimeout(() => filterData(), 80); });
+            $('clearBtn').addEventListener('click', e => { e.preventDefault(); searchInput.value = ''; filterData(); searchInput.focus(); });
+            document.addEventListener('keydown', e => {
+                if (modalAbierto || procesoEnCurso) return;
+                if (e.key === 'Escape' && catPop.classList.contains('show')) { cerrarCategorias(); catBtn.focus(); }
+                else if (e.key === '/' && !e.target.closest('input, textarea')) { e.preventDefault(); searchInput.focus(); searchInput.select(); }
+                else if (e.key === 'Escape' && lightbox.classList.contains('show')) cerrarLightbox();
+                else if (e.key === 'Escape' && document.activeElement === searchInput) { searchInput.value = ''; filterData(); }
+            });
+            chips.forEach(chip => chip.addEventListener('click', () => {
+                const elegido = chip.dataset.filtro;
+                filtro = (filtro === elegido && elegido !== 'con') ? 'con' : elegido;
+                chips.forEach(c => c.setAttribute('aria-pressed', String(c.dataset.filtro === filtro)));
+                filterData();
+            }));
+            catBtn.addEventListener('click', () => { if (catPop.classList.contains('show')) cerrarCategorias(); else abrirCategorias(); });
+            catList.addEventListener('change', e => { const i = e.target; if (i.checked) excluidas.delete(i.value); else excluidas.add(i.value); filterData(); });
+            function marcarVisibles(marcar) {
+                catList.querySelectorAll('.cat-opt:not([hidden]) input').forEach(i => { if (marcar) excluidas.delete(i.value); else excluidas.add(i.value); });
+                filterData();
+            }
+            $('catAll').addEventListener('click', () => marcarVisibles(true));
+            $('catNone').addEventListener('click', () => marcarVisibles(false));
+            catSearch.addEventListener('input', filtrarListaCategorias);
+            document.addEventListener('click', e => { if (!catPop.contains(e.target) && !catBtn.contains(e.target)) cerrarCategorias(); });
+            window.addEventListener('resize', cerrarCategorias);
+            $('verTodoBtn').addEventListener('click', () => {
+                verTodo = !verTodo;
+                $('verTodoBtn').setAttribute('aria-pressed', String(verTodo));
+                filterData(true);
+            });
+            function irAPagina(n) {
+                pagina = n;
+                filterData(true, true);
+                const y = panel.getBoundingClientRect().top + window.scrollY - $('top').offsetHeight - 12;
+                if (window.scrollY > y) window.scrollTo({ top: y, behavior: 'smooth' });
+            }
+            $('pagerPrev').addEventListener('click', () => irAPagina(pagina - 1));
+            $('pagerNext').addEventListener('click', () => irAPagina(pagina + 1));
+            tableHeaders.forEach(th => th.querySelector('.sort-btn').addEventListener('click', () => {
+                const column = th.dataset.column;
+                if (currentSort.column === column) currentSort.order = currentSort.order === 'asc' ? 'desc' : 'asc';
+                else { currentSort.column = column; currentSort.order = (column === 'nombre' || column === 'codigo') ? 'asc' : 'desc'; }
+                filterData();
+            }));
+
+            // ------------------------------------------------------- datos --
+            // Marca en cada artículo su bloqueo local y si está en un lote sin terminar
+            function aplicarEstados() {
+                bloqueos = depurarBloqueos();
+                const lote = loteAbierto();
+                const enLote = new Set(lote ? faltantes(lote).map(i => i.mov.codigo) : []);
+                stockData.forEach(item => {
+                    item.bloqueo = bloqueos[item.codigo] || null;
+                    item.enLote = enLote.has(item.codigo);
+                });
+                podarSeleccion();
+            }
+
+            async function fetchStockData() {
+                if (cargando || procesoEnCurso || modalAbierto) return;
+                cargando = true;
+                setStatus('loading', 'Actualizando…');
+                try {
+                    const SID = GOOGLE_SHEETS_CONFIG.SPREADSHEET_ID, KEY = GOOGLE_SHEETS_CONFIG.API_KEY;
+                    if (!SID || !KEY) throw new Error('Faltan datos de configuración de Google Sheets');
+                    const base = `https://sheets.googleapis.com/v4/spreadsheets/${SID}/values/`;
+                    const [rStock, rLista] = await Promise.all([
+                        fetch(`${base}StockPorSucursal!A2:G?key=${KEY}`, { cache: 'no-store' }),
+                        fetch(`${base}${GOOGLE_SHEETS_CONFIG.RANGO}?key=${KEY}`, { cache: 'no-store' })
+                    ]);
+                    if (!rStock.ok) throw new Error('Stock: HTTP ' + rStock.status);
+                    if (!rLista.ok) throw new Error('Lista de artículos: HTTP ' + rLista.status);
+                    const vStock = (await rStock.json()).values;
+                    const vLista = (await rLista.json()).values;
+                    if (!vStock || !vStock.length) throw new Error('No se encontraron datos en la hoja StockPorSucursal');
+                    if (!vLista || !vLista.length) throw new Error('No se encontraron datos en la hoja Lista');
+
+                    // Lista (igual que inventario.html): A categoría, B imágenes, C código, D nombre.
+                    // Solo cuentan las filas con código y nombre, como en el selector de inventario.
+                    const lista = new Map();
+                    const imgs = {};
+                    vLista.forEach(row => {
+                        const codigo = String(row[2] || '').trim();
+                        const nombre = limpiarNombre(row[3]);
+                        if (!codigo || !nombre || lista.has(codigo)) return;
+                        lista.set(codigo, { nombre, categoria: String(row[0] || '').trim() });
+                        const partes = String(row[1] || '').split(',').map(u => u.trim());
+                        if (partes[0] || partes[3]) imgs[codigo] = { url: partes[0] || partes[3], alt: partes[3] || '' };
+                    });
+                    imagenes = imgs;
+
+                    // StockPorSucursal: A código, B nombre, C stock Munro, D stock Caseros,
+                    // E total, F último ingreso Munro, G último ingreso Caseros
+                    const repetidos = new Map();
+                    vStock.forEach(row => { const c = String(row[0] || '').trim(); if (c) repetidos.set(c, (repetidos.get(c) || 0) + 1); });
+                    stockData = vStock.map(row => {
+                        const codigo = String(row[0] || '').trim();
+                        const nombre = String(row[1] || '');
+                        const deLista = lista.get(codigo);
+                        const ultimaEntrada = row[local.colFecha] || '';
+                        return {
+                            codigo,
+                            nombre,
+                            nombreLista: deLista ? deLista.nombre : '',
+                            stock: Number(row[local.colStock]) || 0,
+                            stockOtro: Number(row[otra.colStock]) || 0,
+                            ultimaEntrada,
+                            fecha: parseFecha(ultimaEntrada),
+                            categoria: deLista ? deLista.categoria : '',
+                            duplicado: (repetidos.get(codigo) || 0) > 1,
+                            _busqueda: norm(codigo) + ' ' + norm(nombre)
+                        };
+                    }).filter(item => item.codigo && item.nombre.trim() !== '');
+
+                    aplicarEstados();
+                    clearError();
+                    actualizarContadores();
+                    const animar = primeraCarga;
+                    primeraCarga = false;
+                    filterData(animar, true);
+                    actualizarBarra();
+                    const hora = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+                    setStatus('ok', `Actualizado ${hora}`);
+                } catch (error) {
+                    console.error('Error al cargar stock:', error);
+                    setStatus('error', 'Sin conexión');
+                    showError('No se pudo cargar el stock: ' + error.message);
+                } finally {
+                    cargando = false;
+                }
+            }
+            $('refreshStockBtn').addEventListener('click', fetchStockData);
+
+            // =============================================== confirmación ==
+            let congelados = [];   // [{ codigo, nombre, cantidad, stockPrevio }]
+
+            function abrirConfirmacion() {
+                if (procesoEnCurso || loteAbierto()) return;
+                const items = itemsSeleccionados();
+                if (!items.length) return;
+                modalAbierto = true;
+                setStatus('paused', 'Pausado');
+                congelados = items.map(i => ({ codigo: i.codigo, nombre: i.nombreLista, cantidad: i.stock, stockPrevio: i.stock }));
+                const unidades = congelados.reduce((s, i) => s + i.cantidad, 0);
+                $('confirmSub').textContent = `Se registrará un RETIRO por artículo (${fmt(congelados.length)} en total, ${fmt(unidades)} unidades), igual que en Gestión de Inventario. Cada uno queda en 0.`;
+                $('confirmSuc').textContent = 'Sucursal: ' + local.nombre;
+                $('confirmBody').innerHTML = congelados.map(i => `<tr>
+                    <td><span class="code">${esc(i.codigo)}</span><br><span class="name">${esc(i.nombre)}</span></td>
+                    <td class="num">${fmt(i.stockPrevio)}<span class="arrow">→</span>0</td>
+                    <td class="num ret">−${fmt(i.cantidad)}</td></tr>`).join('');
+                $('confirmCheck').checked = false;
+                $('confirmOk').disabled = true;
+                $('confirmModal').classList.add('show');
+                $('confirmCheck').focus();
+            }
+            function cerrarConfirmacion() {
+                $('confirmModal').classList.remove('show');
+                modalAbierto = false;
+                congelados = [];
+                setStatus('ok', 'Listo');
+            }
+            $('ajustarBtn').addEventListener('click', abrirConfirmacion);
+            $('confirmCancelar').addEventListener('click', cerrarConfirmacion);
+            $('confirmCheck').addEventListener('change', e => { $('confirmOk').disabled = !e.target.checked; });
+            $('confirmOk').addEventListener('click', async () => {
+                if (!$('confirmCheck').checked || procesoEnCurso || !congelados.length) return;
+                $('confirmOk').disabled = true;
+                // Diario del lote: claves generadas antes de escribir (push().key no escribe nada)
+                const base = Date.now();
+                const lote = {
+                    creado: base,
+                    punto: PUNTO,
+                    items: congelados.map((c, i) => ({
+                        clave: db.ref(NODO_ESCRITURA).push().key,
+                        // Misma forma y orden de campos que inventario.html (procesarMovimiento)
+                        mov: { timestamp: base + i, codigo: c.codigo, nombre: c.nombre, cantidad: c.cantidad, tipo: 'RETIRO', sucursal: PUNTO },
+                        stockPrevio: c.stockPrevio,
+                        estado: 'pendiente',
+                        error: ''
+                    }))
+                };
+                try {
+                    guardarLote(lote);
+                } catch (err) {
+                    $('confirmModal').classList.remove('show');
+                    modalAbierto = false;
+                    alert('No se pudo guardar el registro local del ajuste, así que no se registró nada.\n\n' + err.message);
+                    return;
+                }
+                $('confirmModal').classList.remove('show');
+                modalAbierto = false;
+                congelados = [];
+                seleccion.clear();
+                await ejecutarLote();
+            });
+
+            // ===================================================== ejecución ==
+            function bloquearInterfaz(txt, sub) {
+                procesoEnCurso = true;
+                $('overlayTxt').textContent = txt;
+                $('overlaySub').textContent = sub || 'No cierres esta ventana.';
+                $('overlay').classList.add('show');
+            }
+            function desbloquearInterfaz() {
+                procesoEnCurso = false;
+                $('overlay').classList.remove('show');
+            }
+
+            // Registra los pendientes del lote guardado, de a uno. Frena en el primer error.
+            async function ejecutarLote() {
+                const lote = leerLote();
+                if (!lote || !faltantes(lote).length) return;
+                bloquearInterfaz('Verificando conexión…');
+                try {
+                    const conectado = await verificarConexionFirebase(5000);
+                    if (!conectado) {
+                        desbloquearInterfaz();
+                        refrescarTodo();
+                        alert('Sin conexión a Firebase. Verificá internet y tocá "Completar ajuste". No se registró ningún retiro nuevo.');
+                        return;
+                    }
+                    const total = lote.items.length;
+                    for (const item of lote.items) {
+                        if (item.estado === 'ok' || item.estado === 'descartado') continue;
+                        const hechos = lote.items.filter(i => i.estado === 'ok').length;
+                        bloquearInterfaz(`Registrando retiro ${hechos + 1} de ${total}…`, `${item.mov.codigo} · ${item.mov.nombre}`);
+                        try {
+                            await conTimeout(escribirVerificado(item.clave, item.mov), TIMEOUT_ESCRITURA, 'Timeout: la escritura tardó demasiado. Verificá tu conexión.');
+                            item.estado = 'ok';
+                            item.error = '';
+                            bloquear(item);
+                            guardarLote(lote);
+                        } catch (err) {
+                            console.error('Error al registrar retiro:', err);
+                            item.estado = 'error';
+                            item.error = err.message || String(err);
+                            try { guardarLote(lote); } catch (_) {}
+                            break;
+                        }
+                    }
+                } finally {
+                    desbloquearInterfaz();
+                }
+                const final = leerLote();
+                mostrarResultado(final);
+                if (final && !faltantes(final).length) borrarLote();
+                refrescarTodo();
+                fetchStockData();
+            }
+
+            // Descartar lo que no se registró. Antes se revisa en Firebase cada clave: si el
+            // retiro sí llegó, queda como registrado; si no, se borra esa clave por si hubiera
+            // una escritura en cola (así no puede aparecer después).
+            async function descartarPendientes() {
+                const lote = leerLote();
+                if (!lote || !faltantes(lote).length) return;
+                const n = faltantes(lote).length;
+                if (!confirm(`¿Descartar ${n} ${n === 1 ? 'retiro pendiente' : 'retiros pendientes'}?\n\nSe revisa en Firebase si alguno ya quedó registrado; los que no, se cancelan.`)) return;
+                bloquearInterfaz('Revisando pendientes…');
+                try {
+                    if (!(await verificarConexionFirebase(5000))) {
+                        alert('Sin conexión a Firebase. Para descartar hace falta conexión.');
+                        return;
+                    }
+                    for (const item of faltantes(lote)) {
+                        const ref = db.ref(NODO_ESCRITURA + '/' + item.clave);
+                        const snap = await conTimeout(ref.once('value'), TIMEOUT_ESCRITURA, 'Timeout al revisar Firebase');
+                        const g = snap.val();
+                        if (g && g.codigo === item.mov.codigo && g.cantidad === item.mov.cantidad && g.tipo === 'RETIRO') {
+                            item.estado = 'ok';
+                            item.error = '';
+                            bloquear(item);
+                        } else {
+                            if (snap.exists()) throw new Error(`La clave ${item.clave} tiene datos que no son de este ajuste. No se tocó nada.`);
+                            await conTimeout(ref.remove(), TIMEOUT_ESCRITURA, 'Timeout al cancelar');
+                            item.estado = 'descartado';
+                            item.error = '';
+                        }
+                        guardarLote(lote);
+                    }
+                    mostrarResultado(lote);
+                    borrarLote();
+                } catch (err) {
+                    console.error(err);
+                    alert('No se pudo terminar de descartar: ' + err.message);
+                } finally {
+                    desbloquearInterfaz();
+                    refrescarTodo();
+                }
+            }
+
+            const ESTADOS = { ok: '✓ Registrado', error: '✕ Falló', pendiente: '… Sin hacer', descartado: 'Descartado' };
+            function mostrarResultado(lote) {
+                if (!lote) return;
+                const ok = lote.items.filter(i => i.estado === 'ok').length;
+                const falt = faltantes(lote).length;
+                const desc = lote.items.filter(i => i.estado === 'descartado').length;
+                $('resultTitulo').textContent = falt ? 'Ajuste incompleto' : 'Ajuste terminado';
+                $('resultSub').textContent = falt
+                    ? `${ok} de ${lote.items.length} retiros registrados. Los que faltan NO se registraron: reintentá cuando haya conexión.`
+                    : `${ok} ${ok === 1 ? 'retiro registrado y verificado' : 'retiros registrados y verificados'} en Firebase${desc ? ` · ${desc} descartados` : ''}. ${local.nombre}.`;
+                $('resultBody').innerHTML = lote.items.map(i => `<tr>
+                    <td><span class="code">${esc(i.mov.codigo)}</span><br><span class="name">${esc(i.mov.nombre)}</span>${i.error ? `<span class="err">${esc(i.error)}</span>` : ''}</td>
+                    <td class="num ret">−${fmt(i.mov.cantidad)}</td>
+                    <td class="num est ${i.estado}">${ESTADOS[i.estado] || i.estado}</td></tr>`).join('');
+                $('resultFoot').textContent = ok ? 'La planilla tarda en reflejar los retiros: mientras tanto quedan marcados como “Ajustado”.' : '';
+                $('resultReintentar').hidden = !falt;
+                $('resultModal').classList.add('show');
+                modalAbierto = true;
+            }
+            $('resultCerrar').addEventListener('click', () => {
+                $('resultModal').classList.remove('show');
+                modalAbierto = false;
+                refrescarTodo();
+            });
+            $('resultReintentar').addEventListener('click', () => {
+                $('resultModal').classList.remove('show');
+                modalAbierto = false;
+                ejecutarLote();
+            });
+
+            // ---------------------------------------- aviso de lote abierto --
+            function actualizarBannerLote() {
+                const lote = loteAbierto();
+                $('loteBanner').hidden = !lote;
+                if (!lote) return;
+                const ok = lote.items.filter(i => i.estado === 'ok').length;
+                $('loteBannerTxt').textContent = `Hay un ajuste sin terminar: ${ok} de ${lote.items.length} retiros registrados. Completalo (no duplica nada) o descartá los pendientes antes de hacer otro.`;
+            }
+            $('loteCompletarBtn').addEventListener('click', () => ejecutarLote());
+            $('loteDescartarBtn').addEventListener('click', () => descartarPendientes());
+            $('loteVerBtn').addEventListener('click', () => { const l = leerLote(); if (l) mostrarResultado(l); });
+
+            function refrescarTodo() {
+                if (stockData.length) aplicarEstados();
+                actualizarBannerLote();
+                actualizarContadores();
+                if (!primeraCarga) filterData(false, true);
+                actualizarBarra();
+            }
+
+            // -------------------------------------------------------- arranque --
+            actualizarBannerLote();
+            filterData();
+            actualizarBarra();
+            fetchStockData();
+            setInterval(fetchStockData, 30000);
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) fetchStockData(); });
+        }
+    })();
+    </script>
+</body>
+</html>
