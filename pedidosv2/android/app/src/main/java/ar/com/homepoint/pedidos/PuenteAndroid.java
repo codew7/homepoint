@@ -73,6 +73,22 @@ public class PuenteAndroid {
         app.configurarImpresoraBluetooth();
     }
 
+    /**
+     * Etiquetadora opcional (solo rotulos): bytes TSPL o ZPL ya armados por la
+     * pagina, hacia la impresora de etiquetas guardada aparte de la POS.
+     */
+    @JavascriptInterface
+    public void imprimirEtiqueta(String id, String base64) {
+        if (id == null || base64 == null) return;
+        app.imprimirEtiqueta(id, base64);
+    }
+
+    /** Abre el selector para elegir o cambiar la impresora de etiquetas. */
+    @JavascriptInterface
+    public void configurarImpresoraEtiquetas() {
+        app.configurarImpresoraEtiquetas();
+    }
+
     // ------------------------------------------------------------ archivos
 
     @JavascriptInterface

@@ -67,6 +67,8 @@ public class MainActivity extends AppCompatActivity {
     private final Handler hilo = new Handler(Looper.getMainLooper());
     private ActivityResultLauncher<String> pedirCamara;
     private ImpresoraBluetooth impresoraBt;
+    /** Etiquetadora opcional (rotulos 100x150), con su propia impresora guardada. */
+    private ImpresoraBluetooth impresoraEtiq;
     private ActualizadorApp actualizador;
 
     @Override
@@ -91,6 +93,8 @@ public class MainActivity extends AppCompatActivity {
         });
 
         impresoraBt = new ImpresoraBluetooth(this);
+        impresoraEtiq = new ImpresoraBluetooth(this, ImpresoraBluetooth.CLAVE_MAC_ETIQUETAS,
+                R.string.bt_elegir_titulo_etiquetas, R.string.bt_configurada_etiquetas);
         actualizador = new ActualizadorApp(this);
 
         configurarWebView();
@@ -356,6 +360,18 @@ public class MainActivity extends AppCompatActivity {
      * rechazando la promesa que puente.js dejo pendiente con ese mismo id.
      */
     void imprimirEscPos(String id, String base64) {
+        imprimirEn(impresoraBt, id, base64);
+    }
+
+    /**
+     * Igual que imprimirEscPos pero hacia la etiquetadora (comandos TSPL/ZPL
+     * que arma la pagina). Usa otra impresora guardada: no pisa la POS.
+     */
+    void imprimirEtiqueta(String id, String base64) {
+        imprimirEn(impresoraEtiq, id, base64);
+    }
+
+    private void imprimirEn(ImpresoraBluetooth impresora, String id, String base64) {
         byte[] datos;
         try {
             datos = ImpresoraBluetooth.decodificar(base64);
@@ -367,13 +383,18 @@ public class MainActivity extends AppCompatActivity {
             responderImpresionBt(id, false, "Nada para imprimir");
             return;
         }
-        runOnUiThread(() -> impresoraBt.imprimir(datos,
+        runOnUiThread(() -> impresora.imprimir(datos,
                 (ok, mensaje) -> responderImpresionBt(id, ok, mensaje)));
     }
 
     /** Abre el selector para elegir o cambiar la impresora Bluetooth guardada. */
     void configurarImpresoraBluetooth() {
         runOnUiThread(() -> impresoraBt.elegirImpresora());
+    }
+
+    /** Abre el selector para elegir o cambiar la etiquetadora guardada. */
+    void configurarImpresoraEtiquetas() {
+        runOnUiThread(() -> impresoraEtiq.elegirImpresora());
     }
 
     private void responderImpresionBt(String id, boolean ok, String mensaje) {

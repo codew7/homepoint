@@ -44,7 +44,10 @@ class ImpresoraBluetooth {
     /** UUID estandar del perfil SPP (Serial Port Profile) que hablan las termicas. */
     private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private static final String PREFS = "impresora_bt";
-    private static final String CLAVE_MAC = "direccion_mac";
+    /** Clave de la impresora POS (la de siempre). */
+    static final String CLAVE_MAC_POS = "direccion_mac";
+    /** Clave de la etiquetadora opcional (rotulos 100x150), guardada aparte. */
+    static final String CLAVE_MAC_ETIQUETAS = "direccion_mac_etiquetas";
 
     /** Bytes por escritura: el buffer de la impresora no traga mucho mas de una vez. */
     private static final int TROZO = 2048;
@@ -55,6 +58,12 @@ class ImpresoraBluetooth {
     }
 
     private final MainActivity app;
+    /** Donde se guarda la MAC de ESTA impresora (POS o etiquetadora). */
+    private final String claveMac;
+    /** Titulo del selector de equipos emparejados. */
+    private final int tituloSelector;
+    /** Mensaje "configurada: %s" que se muestra al elegirla. */
+    private final int textoConfigurada;
     private final ExecutorService hiloEnvio = Executors.newSingleThreadExecutor();
     private final ActivityResultLauncher<String> pedirPermiso;
     private final ActivityResultLauncher<Intent> pedirActivar;
@@ -66,8 +75,16 @@ class ImpresoraBluetooth {
     private boolean trabajoForzarEleccion;
     private boolean trabajoEnCurso;
 
+    /** La impresora POS de siempre. */
     ImpresoraBluetooth(MainActivity app) {
+        this(app, CLAVE_MAC_POS, R.string.bt_elegir_titulo, R.string.bt_configurada);
+    }
+
+    ImpresoraBluetooth(MainActivity app, String claveMac, int tituloSelector, int textoConfigurada) {
         this.app = app;
+        this.claveMac = claveMac;
+        this.tituloSelector = tituloSelector;
+        this.textoConfigurada = textoConfigurada;
         pedirPermiso = app.registerForActivityResult(
                 new androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
                 concedido -> {
@@ -122,7 +139,7 @@ class ImpresoraBluetooth {
             return;
         }
 
-        String mac = trabajoForzarEleccion ? null : prefs().getString(CLAVE_MAC, null);
+        String mac = trabajoForzarEleccion ? null : prefs().getString(claveMac, null);
         BluetoothDevice dispositivo = mac == null ? null : buscarPorDireccion(adaptador, mac);
 
         if (dispositivo == null) {
@@ -159,13 +176,13 @@ class ImpresoraBluetooth {
 
         final boolean[] eligio = {false};
         new AlertDialog.Builder(app)
-                .setTitle(R.string.bt_elegir_titulo)
+                .setTitle(tituloSelector)
                 .setItems(nombres, (dialogo, cual) -> {
                     eligio[0] = true;
                     BluetoothDevice elegido = emparejados.get(cual);
                     guardar(elegido);
                     if (trabajoDatos == null) {
-                        terminar(true, app.getString(R.string.bt_configurada, nombreDe(elegido)));
+                        terminar(true, app.getString(textoConfigurada, nombreDe(elegido)));
                     } else {
                         enviar(elegido);
                     }
@@ -316,7 +333,7 @@ class ImpresoraBluetooth {
 
     private void guardar(BluetoothDevice d) {
         try {
-            prefs().edit().putString(CLAVE_MAC, d.getAddress()).apply();
+            prefs().edit().putString(claveMac, d.getAddress()).apply();
         } catch (SecurityException e) { /* nada */ }
     }
 

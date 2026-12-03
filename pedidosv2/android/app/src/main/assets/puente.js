@@ -154,6 +154,15 @@
   var TOPE_ESPERA_BT = 90000;
 
   window.imprimirEscPosBT = function (bytesBase64) {
+    return enviarBT('imprimirEscPos', bytesBase64);
+  };
+
+  // Etiquetadora opcional (solo rotulos): mismos bytes crudos, otra impresora.
+  window.imprimirEtiquetaBT = function (bytesBase64) {
+    return enviarBT('imprimirEtiqueta', bytesBase64);
+  };
+
+  function enviarBT(metodo, bytesBase64) {
     return new Promise(function (resolver, rechazar) {
       var id = 'bt' + (++contadorBT) + '_' + Date.now();
       var reloj = setTimeout(function () {
@@ -164,14 +173,14 @@
 
       promesasBT[id] = { resolver: resolver, rechazar: rechazar, reloj: reloj };
       try {
-        nativo.imprimirEscPos(id, bytesBase64);
+        nativo[metodo](id, bytesBase64);
       } catch (e) {
         clearTimeout(reloj);
         delete promesasBT[id];
         rechazar(e);
       }
     });
-  };
+  }
 
   // Lo llama Android (MainActivity.responderImpresionBt) cuando termina el
   // intento de impresion, para resolver o rechazar la promesa de arriba.
@@ -187,5 +196,9 @@
   // Abre el selector nativo para elegir o cambiar la impresora emparejada.
   window.configurarImpresoraBluetooth = function () {
     try { nativo.configurarImpresoraBluetooth(); } catch (e) { /* nada */ }
+  };
+
+  window.configurarImpresoraEtiquetas = function () {
+    try { nativo.configurarImpresoraEtiquetas(); } catch (e) { /* nada */ }
   };
 })();
