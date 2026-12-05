@@ -89,6 +89,16 @@ public class PuenteAndroid {
         app.configurarImpresoraEtiquetas();
     }
 
+    /** Version instalada de la app (versionName, p. ej. "1.1.15"), para mostrarla en la pagina. */
+    @JavascriptInterface
+    public String versionApp() {
+        try {
+            return app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     /** Nombre de la impresora termica guardada ("" si no hay). */
     @JavascriptInterface
     public String nombreImpresoraTermica() {

@@ -14,6 +14,11 @@
   if (!nativo || window.__puenteHomePoint) return;
   window.__puenteHomePoint = true;
   window.APP_ANDROID = true;
+  // Version de la app, para el texto chico de la pantalla de inicio.
+  try {
+    if (typeof nativo.versionApp === 'function') window.APP_VERSION = String(nativo.versionApp() || '');
+  } catch (e) { /* nada */ }
+  if (typeof window.pintarVersionApp === 'function') window.pintarVersionApp();
 
   var TITULO = 'Pedidos HomePoint';
   var TROZO = 262144;   // 256 KB por llamada: el puente no traga mucho mas de una vez

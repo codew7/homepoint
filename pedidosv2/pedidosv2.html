@@ -2548,6 +2548,24 @@
     .imp-aviso { font-size: 12.5px; color: var(--ink-3); margin-top: 12px; line-height: 1.4; text-align: left; }
     .imp-aviso[hidden] { display: none; }
 
+    /* Version de la app: texto chico abajo a la izquierda, solo en la
+       pantalla de inicio (sin pedido abierto). Queda debajo de todo. */
+    .app-version {
+      position: fixed;
+      left: 10px;
+      bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+      z-index: 1;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .2px;
+      color: var(--ink-4);
+      opacity: .75;
+      pointer-events: none;
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .app-version:empty, body.con-pedido .app-version { display: none; }
+
     .rotman-seg {
       flex: 1;
       display: flex;
@@ -6675,6 +6693,9 @@
     <button class="btn-add-item" id="btnAddItem" type="button" title="Agregar art&iacute;culo"><svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 16h6"></path><path d="M19 13v6"></path><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"></path><path d="m7.5 4.27 9 5.15"></path><polyline points="3.29 7 12 12 20.71 7"></polyline><line x1="12" y1="22" x2="12" y2="12"></line></svg><span>Agregar</span></button>
   </div>
 
+  <!-- Version de la app (pantalla de inicio). La completa pintarVersionApp(). -->
+  <div class="app-version" id="appVersion" aria-hidden="true"></div>
+
   <!-- STATUS BAR -->
   <div class="status-bar" id="statusBar"></div>
 
@@ -7885,6 +7906,21 @@
 
     // La pantalla de bienvenida se reescribe entera en resetView(), por eso el
     // email se vuelve a pintar cada vez en vez de guardarse en el markup.
+    // Texto de version abajo a la izquierda. En la app Android lo da el
+    // puente (window.APP_VERSION) y puente.js vuelve a llamar a esta funcion
+    // al cargar; las apps anteriores a la 1.1.15 no la informan, pero se
+    // reconocen por el agente de usuario. En el navegador dice "Web".
+    function pintarVersionApp() {
+      const el = document.getElementById('appVersion');
+      if (!el) return;
+      const enApp = !!window.APP_ANDROID || /PedidosHomePointApp/.test(navigator.userAgent);
+      el.textContent = !enApp ? 'Web'
+        : window.APP_VERSION ? 'App v' + window.APP_VERSION
+        : 'App (anterior a v1.1.15)';
+    }
+    window.pintarVersionApp = pintarVersionApp;
+    pintarVersionApp();
+
     function pintarSesion() {
       const user = firebase.auth().currentUser;
       document.querySelectorAll('.welcome-sesion-email').forEach(el => {
