@@ -74,6 +74,8 @@ class ImpresoraBluetooth {
     private Callback trabajoCallback;
     private boolean trabajoForzarEleccion;
     private boolean trabajoEnCurso;
+    /** Se avisa cuando la impresora guardada cambia (elegida o quitada). */
+    private Runnable alCambiar;
 
     /** La impresora POS de siempre. */
     ImpresoraBluetooth(MainActivity app) {
@@ -122,6 +124,26 @@ class ImpresoraBluetooth {
         trabajoCallback = null;
         trabajoForzarEleccion = true;
         continuar();
+    }
+
+    void setAlCambiar(Runnable r) { alCambiar = r; }
+
+    /**
+     * Nombre de la impresora guardada, o "" si no hay ninguna. No toca el
+     * Bluetooth (sirve sin permisos): el nombre se guarda al elegirla. Las
+     * elegidas con versiones viejas solo tienen la MAC, que se usa de nombre.
+     */
+    String nombreGuardado() {
+        String mac = prefs().getString(claveMac, null);
+        if (mac == null || mac.isEmpty()) return "";
+        String nombre = prefs().getString(claveMac + "_nombre", null);
+        return (nombre == null || nombre.isEmpty()) ? mac : nombre;
+    }
+
+    /** Borra la impresora guardada: la proxima impresion vuelve a pedirla. */
+    void olvidar() {
+        prefs().edit().remove(claveMac).remove(claveMac + "_nombre").apply();
+        if (alCambiar != null) alCambiar.run();
     }
 
     private void continuar() {
@@ -333,8 +355,10 @@ class ImpresoraBluetooth {
 
     private void guardar(BluetoothDevice d) {
         try {
-            prefs().edit().putString(claveMac, d.getAddress()).apply();
+            prefs().edit().putString(claveMac, d.getAddress())
+                    .putString(claveMac + "_nombre", nombreDe(d)).apply();
         } catch (SecurityException e) { /* nada */ }
+        if (alCambiar != null) alCambiar.run();
     }
 
     private SharedPreferences prefs() {

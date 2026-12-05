@@ -201,4 +201,19 @@
   window.configurarImpresoraEtiquetas = function () {
     try { nativo.configurarImpresoraEtiquetas(); } catch (e) { /* nada */ }
   };
+
+  // Panel de impresoras: que hay guardado en cada rol. Las versiones de la app
+  // anteriores a este panel no saben contestarlo; ahi no se define nada y la
+  // pagina asume que no hay impresora de etiquetas (todo por la termica).
+  if (typeof nativo.nombreImpresoraEtiquetas === 'function') {
+    window.impresorasGuardadas = function () {
+      var r = { termica: '', etiquetas: '' };
+      try { r.termica = String(nativo.nombreImpresoraTermica() || ''); } catch (e) { /* nada */ }
+      try { r.etiquetas = String(nativo.nombreImpresoraEtiquetas() || ''); } catch (e) { /* nada */ }
+      return r;
+    };
+    window.quitarImpresoraEtiquetas = function () {
+      try { nativo.quitarImpresoraEtiquetas(); } catch (e) { /* nada */ }
+    };
+  }
 })();

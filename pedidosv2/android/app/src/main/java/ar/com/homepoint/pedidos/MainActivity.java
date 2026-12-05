@@ -95,6 +95,9 @@ public class MainActivity extends AppCompatActivity {
         impresoraBt = new ImpresoraBluetooth(this);
         impresoraEtiq = new ImpresoraBluetooth(this, ImpresoraBluetooth.CLAVE_MAC_ETIQUETAS,
                 R.string.bt_elegir_titulo_etiquetas, R.string.bt_configurada_etiquetas);
+        // El panel de impresoras de la pagina se refresca cuando cambia alguna.
+        impresoraBt.setAlCambiar(this::avisarImpresorasCambiaron);
+        impresoraEtiq.setAlCambiar(this::avisarImpresorasCambiaron);
         actualizador = new ActualizadorApp(this);
 
         configurarWebView();
@@ -395,6 +398,26 @@ public class MainActivity extends AppCompatActivity {
     /** Abre el selector para elegir o cambiar la etiquetadora guardada. */
     void configurarImpresoraEtiquetas() {
         runOnUiThread(() -> impresoraEtiq.elegirImpresora());
+    }
+
+    /** Nombre de la impresora termica guardada ("" = ninguna). */
+    String nombreImpresoraTermica() {
+        return impresoraBt.nombreGuardado();
+    }
+
+    /** Nombre de la impresora de etiquetas guardada ("" = ninguna). */
+    String nombreImpresoraEtiquetas() {
+        return impresoraEtiq.nombreGuardado();
+    }
+
+    /** Quita la impresora de etiquetas: los rotulos vuelven a la termica. */
+    void quitarImpresoraEtiquetas() {
+        runOnUiThread(() -> impresoraEtiq.olvidar());
+    }
+
+    private void avisarImpresorasCambiaron() {
+        runOnUiThread(() -> web.evaluateJavascript(
+                "window.__impresorasCambiaron && window.__impresorasCambiaron()", null));
     }
 
     private void responderImpresionBt(String id, boolean ok, String mensaje) {

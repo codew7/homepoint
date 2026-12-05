@@ -89,6 +89,24 @@ public class PuenteAndroid {
         app.configurarImpresoraEtiquetas();
     }
 
+    /** Nombre de la impresora termica guardada ("" si no hay). */
+    @JavascriptInterface
+    public String nombreImpresoraTermica() {
+        return app.nombreImpresoraTermica();
+    }
+
+    /** Nombre de la impresora de etiquetas guardada ("" si no hay). */
+    @JavascriptInterface
+    public String nombreImpresoraEtiquetas() {
+        return app.nombreImpresoraEtiquetas();
+    }
+
+    /** Quita la impresora de etiquetas: los rotulos vuelven a salir por la termica. */
+    @JavascriptInterface
+    public void quitarImpresoraEtiquetas() {
+        app.quitarImpresoraEtiquetas();
+    }
+
     // ------------------------------------------------------------ archivos
 
     @JavascriptInterface
