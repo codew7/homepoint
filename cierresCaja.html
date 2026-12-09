@@ -42,6 +42,10 @@
     .grupo button { border: 0; background: none; padding: 8px 14px; font: inherit; font-size: 14px; color: var(--ink-2); cursor: pointer; }
     .grupo button + button { border-left: 1px solid var(--line); }
     .grupo button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+    .fecha { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 0 12px; height: 39px; font-size: 14px; color: var(--ink-2); }
+    .fecha input { border: 0; background: none; font: inherit; color: inherit; }
+    .fecha.activa { background: var(--ink); border-color: var(--ink); color: #fff; color-scheme: dark; }
+    .sel { height: 39px; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 0 10px; font: inherit; font-size: 14px; color: var(--ink-2); cursor: pointer; }
     .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }
     .btn:hover { background: #fafbfc; }
     .resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
@@ -91,11 +95,14 @@
 
     <div class="barra">
       <div class="grupo" id="filtroSucursal" role="group" aria-label="Sucursal"></div>
+      <select class="sel" id="filtroCaja" aria-label="Caja" disabled><option value="todas">Todas las cajas</option></select>
       <div class="grupo" id="filtroPeriodo" role="group" aria-label="Período">
-        <button type="button" data-dias="1" aria-pressed="false">Hoy</button>
-        <button type="button" data-dias="7" aria-pressed="true">7 días</button>
-        <button type="button" data-dias="31" aria-pressed="false">31 días</button>
+        <button type="button" data-periodo="hoy" aria-pressed="false">Hoy</button>
+        <button type="button" data-periodo="ayer" aria-pressed="false">Ayer</button>
+        <button type="button" data-periodo="7" aria-pressed="true">7 días</button>
+        <button type="button" data-periodo="31" aria-pressed="false">31 días</button>
       </div>
+      <label class="fecha" id="fechaCaja">Fecha <input type="date" id="filtroFecha" min="2024-01-01"></label>
       <button type="button" class="btn" id="actualizar">Actualizar</button>
     </div>
 
@@ -126,7 +133,7 @@
   const sucursales = (window.PuntoVenta ? PuntoVenta.lista : []).map(p => ({
     id: p.id, nombre: p.nombre, config: p.config, app: null, db: null, estado: '', mensaje: '', turnos: [], cajas: {}
   }));
-  const ui = { sucursal: 'todas', dias: 7, abierto: null };
+  const ui = { sucursal: 'todas', caja: 'todas', periodo: '7', abierto: null };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -218,16 +225,40 @@
   }
 
   // ------------------------------------------------------------- datos --
-  async function cargar(s) {
-    if (s.estado !== 'conectada' && !(await conectar(s))) return;
+  // ui.periodo: 'hoy', 'ayer', cantidad de días ('7', '31') o una fecha
+  // 'AAAA-MM-DD'. Devuelve [desde, hasta] en milisegundos, hora local.
+  function rango() {
     const desde = new Date();
     desde.setHours(0, 0, 0, 0);
-    desde.setDate(desde.getDate() - (ui.dias - 1));
+    let dias = 1;
+    if (ui.periodo.includes('-')) {
+      const [a, m, d] = ui.periodo.split('-').map(Number);
+      desde.setFullYear(a, m - 1, d);
+    } else if (ui.periodo === 'ayer') {
+      desde.setDate(desde.getDate() - 1);
+    } else if (ui.periodo !== 'hoy') {
+      dias = Number(ui.periodo);
+      desde.setDate(desde.getDate() - (dias - 1));
+    }
+    const hasta = new Date(desde);
+    hasta.setDate(hasta.getDate() + dias);
+    return [desde.getTime(), hasta.getTime() - 1];
+  }
+
+  // Número de la última carga pedida: si se cambia el filtro antes de que
+  // termine una lectura, el resultado viejo se descarta.
+  let carga = 0;
+
+  async function cargar(s, vez) {
+    if (s.estado !== 'conectada' && !(await conectar(s))) return;
+    if (vez !== carga) return;
+    const [desde, hasta] = rango();
     try {
       const [cajas, turnos] = await Promise.all([
         s.db.ref('cajas').once('value'),
-        s.db.ref('cajaTurnos').orderByChild('abiertoTs').startAt(desde.getTime()).once('value')
+        s.db.ref('cajaTurnos').orderByChild('abiertoTs').startAt(desde).endAt(hasta).once('value')
       ]);
+      if (vez !== carga) return;
       s.cajas = cajas.val() || {};
       s.turnos = [];
       // La caja de pruebas (cajaTurno.js) es sólo de Alejandro: no entra en los cierres.
@@ -235,11 +266,12 @@
       s.mensaje = '';
     } catch (err) {
       console.warn(err);
+      if (vez !== carga) return;
       s.turnos = [];
       s.mensaje = /permission/i.test(err.message || '')
         ? `Tu usuario no puede ver los cierres de ${s.nombre}: hace falta un usuario con rol "root".`
         : `No se pudieron leer los cierres de ${s.nombre}: ${err.message}`;
-      if (/permission/i.test(err.message || '') && await pedirOtroLogin(s)) return cargar(s);
+      if (/permission/i.test(err.message || '') && await pedirOtroLogin(s)) return cargar(s, vez);
     }
   }
   // Sin permiso: ofrece entrar con otro usuario una vez.
@@ -252,8 +284,15 @@
   }
 
   async function cargarTodo() {
+    const vez = ++carga;
+    const hoy = new Date();
+    $('filtroFecha').max = [hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate()].map(n => String(n).padStart(2, '0')).join('-');
     $('contenido').innerHTML = '<div class="vacio">Cargando…</div>';
-    for (const s of visibles()) await cargar(s);
+    $('filtroCaja').disabled = true;
+    for (const s of visibles()) {
+      await cargar(s, vez);
+      if (vez !== carga) return;
+    }
     pintar();
   }
   function visibles() { return sucursales.filter(s => ui.sucursal === 'todas' || s.id === ui.sucursal); }
@@ -261,10 +300,35 @@
   // ------------------------------------------------------------ pintar --
   function movsDe(t) { return Object.values(t.movs || {}).filter(Boolean).sort((a, b) => (a.ts || 0) - (b.ts || 0)); }
 
+  function nombreCaja(s, id, t) { return (s.cajas[id] && s.cajas[id].nombre) || (t && t.cajaNombre) || 'Caja'; }
+
+  // Cajas de las sucursales visibles, más las que sólo figuran en turnos del
+  // período. Filtra lo ya leído: no vuelve a consultar Firebase. El valor es
+  // sucursal/caja porque el mismo id puede repetirse entre sucursales.
+  function pintarFiltroCaja() {
+    const grupos = visibles().map(s => {
+      const cajas = new Map(Object.keys(s.cajas).filter(id => id !== 'pruebas').map(id => [id, nombreCaja(s, id)]));
+      s.turnos.forEach(t => { if (!cajas.has(t.caja)) cajas.set(t.caja, nombreCaja(s, t.caja, t)); });
+      return { s, cajas: [...cajas].map(([id, nombre]) => ({ valor: s.id + '/' + id, nombre }))
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true })) };
+    }).filter(g => g.cajas.length);
+    if (!grupos.some(g => g.cajas.some(c => c.valor === ui.caja))) ui.caja = 'todas';
+    const opciones = g => g.cajas.map(c => `<option value="${esc(c.valor)}">${esc(c.nombre)}</option>`).join('');
+    const sel = $('filtroCaja');
+    sel.innerHTML = '<option value="todas">Todas las cajas</option>' + (grupos.length > 1
+      ? grupos.map(g => `<optgroup label="${esc(g.s.nombre)}">${opciones(g)}</optgroup>`).join('')
+      : grupos.map(opciones).join(''));
+    sel.value = ui.caja;
+    sel.disabled = false;
+  }
+
   function pintar() {
+    pintarFiltroCaja();
     const avisos = visibles().filter(s => s.mensaje).map(s => `<div class="aviso">${esc(s.mensaje)}</div>`);
     $('avisos').innerHTML = avisos.join('');
-    const turnos = visibles().flatMap(s => s.turnos).sort((a, b) => (b.abiertoTs || 0) - (a.abiertoTs || 0));
+    const turnos = visibles().flatMap(s => s.turnos)
+      .filter(t => ui.caja === 'todas' || t.suc.id + '/' + t.caja === ui.caja)
+      .sort((a, b) => (b.abiertoTs || 0) - (a.abiertoTs || 0));
     const cerrados = turnos.filter(t => t.cerradoTs);
     const faltante = cerrados.reduce((s, t) => s + Math.min(0, Number(t.diferencia) || 0), 0);
     const sobrante = cerrados.reduce((s, t) => s + Math.max(0, Number(t.diferencia) || 0), 0);
@@ -276,7 +340,7 @@
       <div class="tile"><small>Sobrantes</small><strong>${pesos(sobrante)}</strong></div>
       <div class="tile"><small>Abiertos ahora</small><strong>${turnos.filter(t => !t.cerradoTs).length}</strong></div>`;
     if (!turnos.length) {
-      $('contenido').innerHTML = '<div class="vacio">No hay turnos en este período.</div>';
+      $('contenido').innerHTML = `<div class="vacio">No hay turnos ${ui.caja === 'todas' ? '' : 'de esta caja '}en este período.</div>`;
       return;
     }
     const varias = visibles().length > 1;
@@ -295,7 +359,7 @@
   }
 
   function filaHtml(t, varias) {
-    const nombre = (t.suc.cajas[t.caja] && t.suc.cajas[t.caja].nombre) || t.cajaNombre || 'Caja';
+    const nombre = nombreCaja(t.suc, t.caja, t);
     const fila = `
       <tr class="fila" data-id="${esc(t.suc.id + '/' + t.id)}">
         <td><strong>${esc(nombre)}</strong>${varias ? `<span class="quien">${esc(t.suc.nombre)}</span>` : ''}</td>
@@ -335,12 +399,22 @@
     $('filtroSucursal').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
     cargarTodo();
   });
-  $('filtroPeriodo').addEventListener('click', e => {
-    const b = e.target.closest('[data-dias]');
-    if (!b) return;
-    ui.dias = Number(b.dataset.dias);
-    $('filtroPeriodo').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  $('filtroCaja').addEventListener('change', e => { ui.caja = e.target.value; pintar(); });
+  function elegirPeriodo(periodo) {
+    ui.periodo = periodo;
+    const esFecha = periodo.includes('-');
+    $('filtroPeriodo').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.periodo === periodo));
+    $('fechaCaja').classList.toggle('activa', esFecha);
+    if (!esFecha) $('filtroFecha').value = '';
     cargarTodo();
+  }
+  $('filtroPeriodo').addEventListener('click', e => {
+    const b = e.target.closest('[data-periodo]');
+    if (b) elegirPeriodo(b.dataset.periodo);
+  });
+  // Fecha a medio escribir o fuera de rango: se espera a que esté completa.
+  $('filtroFecha').addEventListener('change', e => {
+    if (e.target.value && e.target.validity.valid) elegirPeriodo(e.target.value);
   });
   $('actualizar').addEventListener('click', cargarTodo);
 
