@@ -2250,6 +2250,19 @@
     }
     .msg-toggle[aria-checked="true"] .mt-sw { background: var(--ok); }
     .msg-toggle[aria-checked="true"] .mt-sw::after { transform: translateX(13px); }
+    /* Horas del plazo de despacho: solo con su interruptor prendido */
+    .msg-plazo {
+      display: none; align-items: center; gap: 6px;
+      padding: 0 14px 11px 42px;
+      font-size: 12px; font-weight: 500; color: var(--ink-3); white-space: nowrap;
+    }
+    .msg-toggle[aria-checked="true"] + .msg-plazo { display: flex; }
+    .msg-plazo input {
+      width: 44px; padding: 5px 4px; text-align: center;
+      font: inherit; font-weight: 600; color: var(--ink);
+      background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+    }
+    .msg-plazo + .msg-dropdown-item { border-top: 1px solid var(--line-2); }
     .print-menu-item + .print-menu-item,
     .msg-dropdown-item + .msg-dropdown-item { border-top: 1px solid var(--line-2); }
     .print-menu-item:hover, .msg-dropdown-item:hover { background: var(--surface-2); color: var(--ink); }
@@ -6814,6 +6827,8 @@
               <div class="msg-dropdown-item" data-msg="2"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="2" x2="12" y2="22"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg><span>Cotizaci&oacute;n</span></div>
               <div class="msg-dropdown-item msg-toggle" id="msgToggleValidez" role="switch" aria-checked="false" title="Agrega &quot;Cotizaci&oacute;n v&aacute;lida por 24 horas&quot; al final de la cotizaci&oacute;n. Vale para todos los vendedores."><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7v5l3 2"></path></svg><span>Validez 24 h</span><span class="mt-sw" aria-hidden="true"></span></div>
               <div class="msg-dropdown-item msg-toggle" id="msgToggleFaltantes" role="switch" aria-checked="true" title="Agrega &quot;Si al preparar tu pedido alg&uacute;n art&iacute;culo no estuviera disponible...&quot; al final de la cotizaci&oacute;n (solo si quedan art&iacute;culos sin separar). Vale para todos los vendedores."><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg><span>Aviso faltantes</span><span class="mt-sw" aria-hidden="true"></span></div>
+              <div class="msg-dropdown-item msg-toggle" id="msgToggleDespacho" role="switch" aria-checked="true" title="Agrega &quot;El pedido ser&aacute; despachado en un plazo de...&quot; al final de la cotizaci&oacute;n. Vale para todos los vendedores."><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v11H2z"></path><path d="M14 10h4l4 4v3h-8z"></path><circle cx="6.5" cy="18" r="2"></circle><circle cx="17.5" cy="18" r="2"></circle></svg><span>Plazo de despacho</span><span class="mt-sw" aria-hidden="true"></span></div>
+              <div class="msg-plazo" id="msgPlazoDespacho"><input type="text" inputmode="numeric" maxlength="3" autocomplete="off" id="msgDespachoDesde" value="24" aria-label="Plazo de despacho: horas desde"><span>a</span><input type="text" inputmode="numeric" maxlength="3" autocomplete="off" id="msgDespachoHasta" value="72" aria-label="Plazo de despacho: horas hasta"><span>hs</span></div>
               <div class="msg-dropdown-item" data-msg="3"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9 5 3h14l2 6"></path><path d="M3 9h18v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0Z"></path><path d="M5 13v8h14v-8"></path><path d="M10 21v-5h4v5"></path></svg><span>Convertir a retiro</span></div>
             </div>
           </div>
@@ -17741,6 +17756,11 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       if (pvAvisoFaltantes && itemsCot.some(it => it.listo !== 'y')) {
         texto += '\n\n_Si al preparar tu pedido algún artículo no estuviera disponible, te devolvemos ese importe o te ofrecemos un reemplazo._';
       }
+      if (pvDespacho.activo) {
+        const { desde, hasta } = pvDespacho;
+        texto += '\n\n_El pedido será despachado en un plazo de ' + (desde === hasta ? desde : desde + '/' + hasta) +
+          ' hs a partir del momento del pago._';
+      }
       if (pvValidez24h) texto += '\n\n_Cotización válida por 24 horas._';
       return texto;
     }
@@ -17807,6 +17827,66 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         showToast('No se pudo guardar el ajuste');
       });
     }
+
+    // Plazo de despacho ("El pedido será despachado en un plazo de 24/72 hs...").
+    // Prendido por defecto y con las horas editables desde el mismo menu. Va todo
+    // en un nodo { activo, desde, hasta }, compartido por todos los vendedores.
+    const PV_DESPACHO_DEFECTO = { activo: true, desde: 24, hasta: 72 };
+    let pvDespacho = PV_DESPACHO_DEFECTO;
+    const pvDespachoRef = db.ref('ajustes/cotizacionDespacho');
+    const pvDespachoFila = document.getElementById('msgPlazoDespacho');
+    const pvDespachoDesde = document.getElementById('msgDespachoDesde');
+    const pvDespachoHasta = document.getElementById('msgDespachoHasta');
+    function pvPintarDespacho() {
+      document.getElementById('msgToggleDespacho').setAttribute('aria-checked', pvDespacho.activo ? 'true' : 'false');
+      // Si se estan editando las horas no se pisa lo que se esta escribiendo.
+      if (pvDespachoFila.contains(document.activeElement)) return;
+      pvDespachoDesde.value = pvDespacho.desde;
+      pvDespachoHasta.value = pvDespacho.hasta;
+    }
+    let pvDespachoSuscrito = false;
+    firebase.auth().onAuthStateChanged(user => {
+      if (!user || pvDespachoSuscrito) return;
+      pvDespachoSuscrito = true;
+      pvDespachoRef.on('value', snap => { pvDespacho = { ...PV_DESPACHO_DEFECTO, ...(snap.val() || {}) }; pvPintarDespacho(); },
+        err => { pvDespachoSuscrito = false; console.warn('ajustes/cotizacionDespacho:', err); });
+    });
+    function pvGuardarDespacho(cambios, aviso) {
+      const anterior = pvDespacho;
+      const nuevo = { ...anterior, ...cambios };
+      pvDespacho = nuevo;
+      pvPintarDespacho();
+      pvDespachoRef.set(nuevo).then(() => showToast(aviso)).catch(err => {
+        console.warn('No se pudo guardar el plazo de despacho:', err);
+        // Al rechazar la escritura Firebase ya pudo reponer el valor del servidor.
+        if (pvDespacho === nuevo) pvDespacho = anterior;
+        pvPintarDespacho();
+        showToast('No se pudo guardar el ajuste');
+      });
+    }
+    function pvToggleDespacho() {
+      const activo = !pvDespacho.activo;
+      pvGuardarDespacho({ activo }, activo ? 'Plazo de despacho activado' : 'Plazo de despacho desactivado');
+    }
+    // Se guarda al salir de los dos campos y no en cada uno: pasar de 24/72 a
+    // 96/120 deja un rango invalido a mitad de camino.
+    pvDespachoFila.addEventListener('focusout', (e) => {
+      if (pvDespachoFila.contains(e.relatedTarget)) return;
+      const leer = el => /^\d{1,3}$/.test(el.value.trim()) ? parseInt(el.value, 10) : 0;
+      const desde = leer(pvDespachoDesde), hasta = leer(pvDespachoHasta);
+      if (!desde || hasta < desde) {
+        pvDespachoDesde.value = pvDespacho.desde;
+        pvDespachoHasta.value = pvDespacho.hasta;
+        showToast('Plazo inválido: revisá las horas');
+        return;
+      }
+      if (desde === pvDespacho.desde && hasta === pvDespacho.hasta) { pvPintarDespacho(); return; }
+      pvGuardarDespacho({ desde, hasta }, 'Plazo de despacho: ' + (desde === hasta ? desde : desde + '/' + hasta) + ' hs');
+    });
+    pvDespachoFila.addEventListener('focusin', (e) => { if (e.target.select) e.target.select(); });
+    pvDespachoFila.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+    // Tocar las horas no cierra el menu.
+    pvDespachoFila.addEventListener('click', (e) => e.stopPropagation());
 
     // Ultimos 6 caracteres del id del pedido (unico en la practica entre los
     // pedidos de un mismo cliente). WhatsAppSync busca el pedido que termina asi.
@@ -19043,6 +19123,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // El interruptor no cierra el menu: se ve el cambio y se puede seguir.
       if (item.id === 'msgToggleValidez') { e.stopPropagation(); pvToggleValidez24h(); return; }
       if (item.id === 'msgToggleFaltantes') { e.stopPropagation(); pvToggleAvisoFaltantes(); return; }
+      if (item.id === 'msgToggleDespacho') { e.stopPropagation(); pvToggleDespacho(); return; }
       msgDropdown.classList.remove('active');
       // "Abrir chat" es un <a> con su propio href: el navegador lo abre solo.
       if (!item.dataset.msg) return;
