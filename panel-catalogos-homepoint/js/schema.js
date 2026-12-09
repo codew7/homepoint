@@ -219,7 +219,8 @@ export const ACENTOS = [
     { valor: '#111827', etiqueta: 'Negro' }
 ];
 
-export const DECORACIONES = [
+// Efectos simples: caracteres que caen (SIMBOLOS en catalogo-cms.js).
+export const EFECTOS = [
     { valor: 'ninguna', etiqueta: 'Ninguna', simbolo: '—' },
     { valor: 'nieve', etiqueta: 'Nieve', simbolo: '❄' },
     { valor: 'confeti', etiqueta: 'Confeti', simbolo: '◆' },
@@ -228,6 +229,63 @@ export const DECORACIONES = [
     { valor: 'hojas', etiqueta: 'Hojas', simbolo: '🍂' },
     { valor: 'globos', etiqueta: 'Globos', simbolo: '🎈' }
 ];
+
+/* ---- calendario (Argentina) */
+const dia = (anio, mes, d) => new Date(anio, mes - 1, d);
+const correr = (f, dias) => new Date(f.getFullYear(), f.getMonth(), f.getDate() + dias);
+// Enésimo día de la semana del mes (0 = domingo)
+function enesimo(anio, mes, semana, n) { const p = dia(anio, mes, 1); return dia(anio, mes, 1 + ((semana - p.getDay() + 7) % 7) + (n - 1) * 7); }
+function pascua(a) {
+    const b = a % 19, c = Math.floor(a / 100), d = a % 100, e = (19 * b + c - Math.floor(c / 4) - Math.floor((c - Math.floor((c + 8) / 25) + 1) / 3) + 15) % 30;
+    const f = (32 + 2 * (c % 4) + 2 * Math.floor(d / 4) - e - (d % 4)) % 7, g = Math.floor((b + 11 * e + 22 * f) / 451);
+    return dia(a, Math.floor((e + f - 7 * g + 114) / 31), ((e + f - 7 * g + 114) % 31) + 1);
+}
+
+// Temporadas ilustradas. Los dibujos están en CatalogoWeb/cms/temporadas.json
+// (mismo nombre que «valor»). `ventanas(año)` da [desde, hasta] sugeridos.
+export const TEMPORADAS = [
+    { valor: 'navidad', etiqueta: 'Navidad', simbolo: '🎄', fondo: '#f6e3d3', detalle: 'Cruza el trineo con los renos. Bolas, estrellas y campanas colgando del encabezado.', ventanas: (a) => [[dia(a, 12, 8), dia(a, 12, 26)]] },
+    { valor: 'anionuevo', etiqueta: 'Año Nuevo', simbolo: '🥂', fondo: '#232d52', detalle: 'Fuegos artificiales, brindis y el año que empieza en globos dorados (se actualiza solo).', ventanas: (a) => [[dia(a, 12, 27), dia(a + 1, 1, 2)]] },
+    { valor: 'reyes', etiqueta: 'Reyes Magos', simbolo: '👑', fondo: '#e9dcf0', detalle: 'La caravana de camellos sigue a la estrella. Coronas, cofres y zapatos con pasto.', ventanas: (a) => [[dia(a, 1, 3), dia(a, 1, 6)]] },
+    { valor: 'verano', etiqueta: 'Vacaciones de verano', simbolo: '🏖️', fondo: '#cdeaea', detalle: 'Toldo de playa, sol girando en la esquina y una pelota que pasa rebotando.', ventanas: (a) => [[dia(a, 1, 7), dia(a, 2, 28)]] },
+    { valor: 'enamorados', etiqueta: 'Día de los Enamorados', simbolo: '💘', fondo: '#fbdfdf', detalle: 'Corazones de papel plegado, cartas y rosas que suben. Pasa la flecha de Cupido.', ventanas: (a) => [[dia(a, 2, 4), dia(a, 2, 14)]] },
+    { valor: 'carnaval', etiqueta: 'Carnaval', simbolo: '🎭', fondo: '#e4d8f5', detalle: 'Murga: galeras, bombos, serpentinas y un antifaz que se asoma.', ventanas: (a) => { const p = pascua(a); return [[correr(p, -54), correr(p, -47)]]; } },
+    { valor: 'escolar', etiqueta: 'Vuelta al cole', simbolo: '🎒', fondo: '#dbe6f7', detalle: 'Lápices, cuadernos y un avión de papel que deja su recorrido.', ventanas: (a) => [[dia(a, 2, 15), dia(a, 3, 10)]] },
+    { valor: 'pascua', etiqueta: 'Pascua', simbolo: '🐰', fondo: '#f7e9c9', detalle: 'Huevos pintados y de chocolate, y un conejo que espía desde abajo.', ventanas: (a) => { const p = pascua(a); return [[correr(p, -14), p]]; } },
+    { valor: 'patria', etiqueta: 'Fiestas patrias', simbolo: '🇦🇷', fondo: '#d8ebf7', detalle: 'Escarapelas, flor de ceibo, empanadas y pastelitos, con el Sol de Mayo.', ventanas: (a) => [[dia(a, 5, 18), dia(a, 5, 25)], [dia(a, 7, 1), dia(a, 7, 9)]] },
+    { valor: 'padre', etiqueta: 'Día del Padre', simbolo: '👔', fondo: '#e2e6dc', detalle: 'Corbatas colgadas, bigotes, mates y un auto clásico cargado para el paseo.', ventanas: (a) => { const f = enesimo(a, 6, 0, 3); return [[correr(f, -12), f]]; } },
+    { valor: 'invierno', etiqueta: 'Vacaciones de invierno', simbolo: '⛄', fondo: '#dcebf6', detalle: 'Carámbanos en el encabezado, chocolate caliente y un muñeco de nieve.', ventanas: (a) => [[dia(a, 7, 10), dia(a, 8, 1)]] },
+    { valor: 'amigo', etiqueta: 'Día del Amigo', simbolo: '🧉', fondo: '#fbeac6', detalle: 'Mensajes, pizza y pulseras, con el mate y el termo listos para la ronda.', ventanas: (a) => [[dia(a, 7, 11), dia(a, 7, 20)]] },
+    { valor: 'nino', etiqueta: 'Día del Niño', simbolo: '🪁', fondo: '#d7ecfa', detalle: 'Trencito cargado de juguetes, barrilete al viento, trompos y cohetes.', ventanas: (a) => { const f = enesimo(a, 8, 0, 3); return [[correr(f, -14), f]]; } },
+    { valor: 'primavera', etiqueta: 'Primavera', simbolo: '🌷', fondo: '#dff0d8', detalle: 'Enredadera florida, pétalos y mariposas que cruzan aleteando.', ventanas: (a) => [[dia(a, 9, 14), dia(a, 9, 30)]] },
+    { valor: 'madre', etiqueta: 'Día de la Madre', simbolo: '💐', fondo: '#fae3d6', detalle: 'Peonías colgadas del encabezado, pétalos y un gran ramo que se asoma.', ventanas: (a) => { const f = enesimo(a, 10, 0, 3); return [[correr(f, -16), f]]; } },
+    { valor: 'halloween', etiqueta: 'Halloween', simbolo: '🎃', fondo: '#2c2140', detalle: 'Telarañas, murciélagos en bandada, una araña que baja y un fantasma tímido.', ventanas: (a) => [[dia(a, 10, 20), dia(a, 10, 31)]] },
+    { valor: 'ofertas', etiqueta: 'Semana de ofertas', simbolo: '🏷️', fondo: '#fdecb4', detalle: 'Etiquetas de descuento colgando y bolsas. Para Black Friday, Hot Sale o liquidaciones.', ventanas: (a) => { const f = enesimo(a, 11, 5, 4); return [[correr(f, -4), correr(f, 3)]]; } },
+    { valor: 'aniversario', etiqueta: 'Aniversario', simbolo: '🎂', fondo: '#f4dcea', detalle: 'Torta con velas, globos y gorritos. Para el cumpleaños del negocio.' }
+];
+
+const alCierre = (f) => new Date(f.getFullYear(), f.getMonth(), f.getDate(), 23, 59).getTime();
+
+// Próxima fecha sugerida (o la que está en curso): { desde, hasta, ahora } o null.
+export function proximaVentana(valor, ahora = Date.now()) {
+    const t = TEMPORADAS.find((x) => x.valor === valor);
+    if (!t || !t.ventanas) return null;
+    const anio = new Date(ahora).getFullYear();
+    const todas = [anio - 1, anio, anio + 1].flatMap((a) => t.ventanas(a)).map(([d, h]) => ({ desde: d.getTime(), hasta: alCierre(h) }));
+    const v = todas.filter((x) => x.hasta > ahora).sort((x, y) => x.desde - y.desde)[0];
+    return v ? Object.assign(v, { ahora: v.desde <= ahora }) : null;
+}
+
+// Ordenadas por cercanía; las que no tienen fecha, al final.
+export function temporadasPorFecha(ahora = Date.now()) {
+    return TEMPORADAS.map((t) => ({ t, v: proximaVentana(t.valor, ahora) }))
+        .sort((x, y) => (x.v ? x.v.desde : Infinity) - (y.v ? y.v.desde : Infinity) || 0);
+}
+
+export function nombreDecoracion(valor) {
+    const d = TEMPORADAS.concat(EFECTOS).find((x) => x.valor === valor);
+    return d ? d.etiqueta : valor;
+}
 
 export const ICONOS = [
     'fas fa-truck', 'fas fa-truck-fast', 'fas fa-box-open', 'fas fa-gift', 'fas fa-tags', 'fas fa-tag', 'fas fa-percent',
@@ -469,33 +527,120 @@ export function validar(cfg) {
 
 /* ------------------------------------------------------- plantillas */
 
-function finDe(mes, dia, hora = 23, min = 59) {
-    const hoy = new Date();
-    let anio = hoy.getFullYear();
-    const f = new Date(anio, mes - 1, dia, hora, min);
-    if (f.getTime() < hoy.getTime()) f.setFullYear(anio + 1);
-    return f.getTime();
-}
 function enDias(n) { const f = new Date(); f.setDate(f.getDate() + n); f.setHours(23, 59, 0, 0); return f.getTime(); }
 
-// Cada plantilla devuelve los cambios que aplica sobre el borrador.
-export const PLANTILLAS = [
-    {
-        id: 'navidad', nombre: 'Navidad y Fin de año', resumen: 'Anuncio festivo, pop-up con regalo, acento rojo, nieve y guirnalda.',
-        fondo: 'linear-gradient(135deg,#7f1d1d,#b91c1c 45%,#166534)', emoji: '🎄',
+// Campaña completa de una temporada: decoración + anuncio + pop-up + acento.
+// Si la fecha todavía no llegó queda programada: el anuncio, el pop-up y la
+// decoración llevan «desde», y no se tocan el acento ni el estilo de la barra,
+// que no tienen vigencia y cambiarían el catálogo hoy mismo.
+function campania(tema, { nombre, resumen, fondo, acento, estilo = 'acento', anuncio, popup, dias = 10 }) {
+    const t = TEMPORADAS.find((x) => x.valor === tema);
+    return {
+        id: tema, tema, nombre: nombre || t.etiqueta, resumen: resumen || t.detalle, fondo, emoji: t.simbolo,
         aplicar: () => {
-            const hasta = finDe(1, 6);
-            return {
-                anuncio: { texto: '🎄 <b>Felices fiestas</b> · Encontrá los regalos para estas fiestas', icono: '', enlaceTexto: '', hasta },
-                anunciosEstilo: 'festivo',
-                popup: { nombre: 'Navidad', estilo: 'festivo', icono: 'fas fa-gift', etiqueta: 'Fiestas', titulo: '¡Felices fiestas!', cuerpo: 'Preparamos una selección especial para regalar. <b>Hacé tu pedido con tiempo</b> y recibilo antes de Navidad.', ctaTexto: 'Ver productos', ctaTipo: 'cerrar', disparador: 'carga', frecuencia: 'sesion', hasta },
-                acento: '#b91c1c',
-                decoracion: { tipo: 'nieve', intensidad: 'sutil', guirnalda: true, hasta }
-            };
+            const v = proximaVentana(tema) || { desde: 0, hasta: enDias(dias), ahora: true };
+            const fechas = { desde: v.ahora ? 0 : v.desde, hasta: v.hasta };
+            return Object.assign({
+                anuncio: Object.assign({}, anuncio, fechas),
+                popup: Object.assign({ nombre: nombre || t.etiqueta, estilo: 'festivo', ctaTexto: 'Ver productos', ctaTipo: 'cerrar', disparador: 'tiempo', segundos: 6, frecuencia: 'sesion' }, popup, fechas),
+                decoracion: Object.assign({ tipo: tema, intensidad: 'sutil', guirnalda: true }, fechas)
+            }, v.ahora ? { anunciosEstilo: estilo, acento } : { programada: v.desde });
         }
-    },
+    };
+}
+
+// Cada plantilla devuelve los cambios que aplica sobre el borrador.
+const CAMPANIAS = [
+    campania('navidad', {
+        fondo: 'linear-gradient(135deg,#7f1d1d,#b91c1c 45%,#166534)', acento: '#b91c1c', estilo: 'festivo',
+        anuncio: { texto: '🎄 <b>Felices fiestas</b> · Encontrá los regalos para esta Navidad' },
+        popup: { icono: 'fas fa-gift', etiqueta: 'Navidad', titulo: '¡Feliz Navidad!', cuerpo: 'Encontrá regalos para toda la familia. <b>Hacé tu pedido con tiempo.</b>' }
+    }),
+    campania('anionuevo', {
+        fondo: 'linear-gradient(135deg,#182345,#2b3f78 55%,#d1961c)', acento: '#1e3a8a',
+        anuncio: { texto: '🥂 <b>¡Feliz Año Nuevo!</b> · Gracias por acompañarnos' },
+        popup: { icono: 'fas fa-champagne-glasses', etiqueta: 'Año Nuevo', titulo: '¡Feliz Año Nuevo!', cuerpo: 'Gracias por elegirnos este año. Brindamos por todo lo que viene.', disparador: 'carga', ctaTexto: 'Ver el catálogo' }
+    }),
+    campania('reyes', {
+        fondo: 'linear-gradient(135deg,#5d2a70,#7b3f8f 50%,#f0b93a)', acento: '#6d28d9',
+        anuncio: { texto: '👑 <b>Llegan los Reyes</b> · Ideas para dejar junto a los zapatos' },
+        popup: { icono: 'fas fa-star', etiqueta: 'Reyes', titulo: 'Los Reyes ya están en camino', cuerpo: 'Juguetes y regalos para la noche más esperada de enero.', ctaTexto: 'Ver regalos' }
+    }),
+    campania('verano', {
+        fondo: 'linear-gradient(135deg,#157c82,#23a3a8 50%,#f9c62f)', acento: '#2a6a82',
+        anuncio: { texto: '🏖️ <b>Vacaciones de verano</b> · Todo para la playa, la pile y el camping' },
+        popup: { icono: 'fas fa-sun', etiqueta: 'Verano', titulo: '¡Llegó el verano!', cuerpo: 'Encontrá todo para disfrutar el calor al aire libre.', frecuencia: 'unaVez' }
+    }),
+    campania('enamorados', {
+        fondo: 'linear-gradient(135deg,#7f1233,#e5344f 55%,#f9b7bf)', acento: '#9f1239',
+        anuncio: { texto: '💘 <b>Día de los Enamorados</b> · Detalles para sorprender' },
+        popup: { icono: 'fas fa-heart', etiqueta: '14 de febrero', titulo: 'Un detalle dice mucho', cuerpo: 'Elegí un regalo para esa persona especial.', ctaTexto: 'Ver ideas' }
+    }),
+    campania('carnaval', {
+        fondo: 'linear-gradient(135deg,#4f2a8e,#e0367f 55%,#f5c542)', acento: '#6d28d9',
+        anuncio: { texto: '🎭 <b>¡Es Carnaval!</b> · Disfraces, espuma y cotillón' },
+        popup: { icono: 'fas fa-star', etiqueta: 'Carnaval', titulo: '¡Que empiece la murga!', cuerpo: 'Todo lo que necesitás para festejar el fin de semana largo.' }
+    }),
+    campania('escolar', {
+        fondo: 'linear-gradient(135deg,#1e3a8a,#2563eb 55%,#93c5fd)', acento: '#1e3a8a',
+        anuncio: { texto: '🎒 <b>Vuelta al cole</b> · Todo para empezar el año' },
+        popup: { icono: 'fas fa-star', etiqueta: 'Temporada escolar', titulo: 'Todo para la vuelta al cole', cuerpo: 'Encontrá artículos para la temporada escolar a precio mayorista.', disparador: 'carga', frecuencia: 'unaVez', estilo: '' }
+    }),
+    campania('pascua', {
+        fondo: 'linear-gradient(135deg,#8f6cc2,#f08a5d 55%,#f9d56e)', acento: '#c2410c',
+        anuncio: { texto: '🐰 <b>Felices Pascuas</b> · Sorpresas para compartir en familia' },
+        popup: { icono: 'fas fa-gift', etiqueta: 'Pascua', titulo: '¡Felices Pascuas!', cuerpo: 'Encontrá ideas para la mesa y para la búsqueda de huevos.', ctaTexto: 'Ver ideas' }
+    }),
+    campania('patria', {
+        fondo: 'linear-gradient(135deg,#4e93c4,#74b4df 45%,#f2b632)', acento: '#2a6a82',
+        anuncio: { texto: '🇦🇷 <b>¡Viva la Patria!</b> · Celebramos con vos' },
+        popup: { icono: 'fas fa-sun', etiqueta: 'Fecha patria', titulo: '¡Viva la Patria!', cuerpo: 'Todo listo para el locro, los pastelitos y la mesa compartida.' }
+    }),
+    campania('padre', {
+        fondo: 'linear-gradient(135deg,#1b4262,#2f6a98 55%,#e8a33d)', acento: '#1e3a8a',
+        anuncio: { texto: '👔 <b>Día del Padre</b> · Regalos para sorprenderlo' },
+        popup: { icono: 'fas fa-gift', etiqueta: 'Día del Padre', titulo: 'Un regalo para papá', cuerpo: 'Herramientas, mates, tecnología y mucho más. <b>Pedí con tiempo.</b>', ctaTexto: 'Ver ideas' }
+    }),
+    campania('invierno', {
+        fondo: 'linear-gradient(135deg,#1e5f6a,#3f86bd 50%,#dcf0fb)', acento: '#2a6a82',
+        anuncio: { texto: '⛄ <b>Vacaciones de invierno</b> · Planes para adentro y para abrigarse' },
+        popup: { icono: 'fas fa-snowflake', etiqueta: 'Invierno', titulo: 'Vacaciones de invierno', cuerpo: 'Juegos, abrigo y todo para pasar el frío en casa.' }
+    }),
+    campania('amigo', {
+        fondo: 'linear-gradient(135deg,#1f7a74,#2f9c95 45%,#f5b93a)', acento: '#376550',
+        anuncio: { texto: '🧉 <b>Día del Amigo</b> · Un detalle para los de siempre' },
+        popup: { icono: 'fas fa-heart', etiqueta: '20 de julio', titulo: '¡Feliz Día del Amigo!', cuerpo: 'Para la juntada, la mateada o un regalo de último momento.', ctaTexto: 'Ver ideas' }
+    }),
+    campania('nino', {
+        fondo: 'linear-gradient(135deg,#2f7fd0,#2aa876 50%,#f5c542)', acento: '#1e3a8a',
+        anuncio: { texto: '🪁 <b>Día del Niño</b> · Juguetes y juegos para su día' },
+        popup: { icono: 'fas fa-gift', etiqueta: 'Día del Niño', titulo: '¡A jugar!', cuerpo: 'Encontrá juguetes y regalos para todas las edades. <b>Pedí con tiempo.</b>', ctaTexto: 'Ver juguetes' }
+    }),
+    campania('primavera', {
+        fondo: 'linear-gradient(135deg,#3f8540,#5fb05a 45%,#f5a3bb)', acento: '#376550',
+        anuncio: { texto: '🌷 <b>Llegó la primavera</b> · Renová tu casa y el jardín' },
+        popup: { icono: 'fas fa-sun', etiqueta: 'Primavera', titulo: '¡Llegó la primavera!', cuerpo: 'Novedades para el jardín, el balcón y los días de sol.' }
+    }),
+    campania('madre', {
+        fondo: 'linear-gradient(135deg,#832a4c,#dd5f50 55%,#f7cfa6)', acento: '#9f1239',
+        anuncio: { texto: '💐 <b>Día de la Madre</b> · Regalos para sorprenderla' },
+        popup: { icono: 'fas fa-heart', etiqueta: 'Día de la Madre', titulo: 'Un regalo para mamá', cuerpo: 'Elegí algo lindo para su día. <b>Pedí con tiempo.</b>', ctaTexto: 'Ver ideas' }
+    }),
+    campania('halloween', {
+        fondo: 'linear-gradient(135deg,#2c2140,#6d4aa1 55%,#f58a2e)', acento: '#6d28d9', estilo: 'oscuro',
+        anuncio: { texto: '🎃 <b>Halloween</b> · Decoración y disfraces de miedo' },
+        popup: { estilo: 'oscuro', icono: 'fas fa-star', etiqueta: 'Halloween', titulo: '¿Dulce o truco?', cuerpo: 'Encontrá todo para decorar y disfrazarte.' }
+    }),
+    campania('aniversario', {
+        resumen: 'Torta, globos y banderines para el cumpleaños del negocio.', fondo: 'linear-gradient(135deg,#5b3fab,#e8567c 55%,#f5b93a)', acento: '#be185d',
+        anuncio: { texto: '🎂 <b>¡Estamos de aniversario!</b> · Gracias por acompañarnos' },
+        popup: { icono: 'fas fa-cake-candles', etiqueta: 'Aniversario', titulo: '¡Cumplimos años!', cuerpo: 'Gracias por ser parte. Festejamos con vos durante estos días.', disparador: 'carga' }
+    })
+];
+
+const COMERCIALES = [
     {
-        id: 'blackfriday', nombre: 'Black Friday', resumen: 'Estética negra, cuenta regresiva y pop-up que lleva a la vitrina de ofertas.',
+        id: 'blackfriday', tema: 'ofertas', nombre: 'Black Friday', resumen: 'Estética negra, cuenta regresiva, etiquetas de descuento y pop-up que lleva a las ofertas.',
         fondo: 'linear-gradient(135deg,#0a0a0a,#262626 60%,#facc15)', emoji: '🖤',
         aplicar: () => {
             const hasta = enDias(4);
@@ -504,35 +649,21 @@ export const PLANTILLAS = [
                 anunciosEstilo: 'oscuro',
                 popup: { nombre: 'Black Friday', estilo: 'oscuro', icono: 'fas fa-bolt', etiqueta: 'Black Friday', titulo: 'Ofertas por tiempo limitado', cuerpo: 'Aprovechá los precios especiales antes de que termine la promoción.', cuentaRegresiva: hasta, ctaTexto: 'Quiero verlas', ctaTipo: 'ofertas', disparador: 'tiempo', segundos: 5, frecuencia: 'sesion', hasta },
                 acento: '#111827',
-                decoracion: { tipo: 'ninguna' }
+                decoracion: { tipo: 'ofertas', intensidad: 'sutil', guirnalda: true, hasta }
             };
         }
     },
     {
-        id: 'hotsale', nombre: 'Hot Sale', resumen: 'Anuncio con enlace a las ofertas, acento naranja y confeti al entrar.',
+        id: 'hotsale', tema: 'ofertas', nombre: 'Hot Sale', resumen: 'Anuncio con enlace a las ofertas, acento naranja y etiquetas de descuento.',
         fondo: 'linear-gradient(135deg,#9a3412,#ea580c 55%,#fbbf24)', emoji: '🔥',
         aplicar: () => {
             const hasta = enDias(3);
             return {
-                anuncio: { texto: '🔥 <b>HOT SALE</b> · Descuentos en toda la tienda', cuentaRegresiva: hasta, hasta, enlace: '#ofertas', enlaceTexto: 'Ver ofertas' },
+                anuncio: { texto: '🔥 <b>HOT SALE</b> · Precios especiales en productos seleccionados', cuentaRegresiva: hasta, hasta, enlace: '#ofertas', enlaceTexto: 'Ver ofertas' },
                 anunciosEstilo: 'acento',
                 popup: { nombre: 'Hot Sale', icono: 'fas fa-fire', etiqueta: 'Hot Sale', titulo: '¡Llegó el Hot Sale!', cuerpo: 'Durante estos días encontrás <b>precios especiales</b> en una selección de productos.', ctaTexto: 'Ver las ofertas', ctaTipo: 'ofertas', disparador: 'carga', frecuencia: 'sesion', hasta },
                 acento: '#c2410c',
-                decoracion: { tipo: 'confeti', intensidad: 'sutil', guirnalda: false, hasta }
-            };
-        }
-    },
-    {
-        id: 'diamadre', nombre: 'Día de la Madre / del Padre', resumen: 'Pop-up de regalo, acento rosa y corazones.',
-        fondo: 'linear-gradient(135deg,#831843,#db2777 55%,#fda4af)', emoji: '💝',
-        aplicar: () => {
-            const hasta = enDias(10);
-            return {
-                anuncio: { texto: '💝 Ideas para regalar en su día · <b>Pedí con tiempo</b>', hasta },
-                anunciosEstilo: 'acento',
-                popup: { nombre: 'Día especial', estilo: 'festivo', icono: 'fas fa-heart', etiqueta: 'Regalos', titulo: 'Un regalo para su día', cuerpo: 'Elegí entre cientos de artículos y sorprendé a quien más querés.', ctaTexto: 'Ver ideas', ctaTipo: 'cerrar', disparador: 'tiempo', segundos: 6, frecuencia: 'sesion', hasta },
-                acento: '#be185d',
-                decoracion: { tipo: 'corazones', intensidad: 'sutil', guirnalda: false, hasta }
+                decoracion: { tipo: 'ofertas', intensidad: 'sutil', guirnalda: true, hasta }
             };
         }
     },
@@ -547,22 +678,14 @@ export const PLANTILLAS = [
                 estado: { modo: 'pausado', titulo: 'Pedidos en pausa por feriado', mensaje: 'Podés seguir viendo el catálogo. Los pedidos se retoman el próximo día hábil.', hasta }
             };
         }
-    },
-    {
-        id: 'escolar', nombre: 'Vuelta al cole', resumen: 'Anuncio y pop-up para la temporada escolar con acento azul.',
-        fondo: 'linear-gradient(135deg,#1e3a8a,#2563eb 55%,#93c5fd)', emoji: '🎒',
-        aplicar: () => {
-            const hasta = enDias(30);
-            return {
-                anuncio: { texto: '🎒 <b>Vuelta al cole</b> · Todo para empezar el año', hasta },
-                anunciosEstilo: 'acento',
-                popup: { nombre: 'Vuelta al cole', icono: 'fas fa-star', etiqueta: 'Temporada escolar', titulo: 'Todo para la vuelta al cole', cuerpo: 'Encontrá artículos para la temporada escolar a precio mayorista.', ctaTexto: 'Ver productos', ctaTipo: 'cerrar', disparador: 'carga', frecuencia: 'unaVez', hasta },
-                acento: '#1e3a8a',
-                decoracion: { tipo: 'estrellas', intensidad: 'sutil', guirnalda: false, hasta }
-            };
-        }
     }
 ];
+
+// Primero la temporada en curso o la que viene; después las comerciales y las sin fecha.
+export function plantillasOrdenadas(ahora = Date.now()) {
+    const conFecha = temporadasPorFecha(ahora).filter((x) => x.v).map((x) => CAMPANIAS.find((c) => c.id === x.t.valor)).filter(Boolean);
+    return conFecha.concat(COMERCIALES, CAMPANIAS.filter((c) => !conFecha.includes(c)));
+}
 
 /* --------------------------------------------------------- ofertas (col. J) */
 

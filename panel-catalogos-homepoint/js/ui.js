@@ -17,7 +17,8 @@ export function h(tag, attrs, ...hijos) {
             if (k === 'class') el.className = v;
             else if (k === 'html') el.innerHTML = v;
             else if (k === 'text') el.textContent = v;
-            else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+            // setProperty: las variables CSS (--algo) no se pueden asignar como propiedad
+            else if (k === 'style' && typeof v === 'object') Object.entries(v).forEach(([p, x]) => { if (p.startsWith('--')) el.style.setProperty(p, x); else el.style[p] = x; });
             else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
             else if (v === true) el.setAttribute(k, '');
             else el.setAttribute(k, v);
@@ -587,7 +588,8 @@ export function dialogo({ titulo, descripcion, cuerpo, acciones = [], ancho = 'm
             resolve(valor);
         };
         const tecla = (e) => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(null); } };
-        caja.append(
+        // filter: append() escribiría «null» en pantalla por cada parte ausente
+        caja.append(...[
             h('header', { class: 'dlg-cabeza' },
                 h('div', null, h('h2', { class: 'dlg-titulo' }, titulo), descripcion ? h('p', { class: 'dlg-desc', html: descripcion }) : null),
                 botonIcono('fa-solid fa-xmark', 'Cerrar', () => cerrar(null))),
@@ -600,7 +602,8 @@ export function dialogo({ titulo, descripcion, cuerpo, acciones = [], ancho = 'm
                 });
                 if (a.autofoco) setTimeout(() => b.focus(), 60);
                 return b;
-            })) : null);
+            })) : null
+        ].filter(Boolean));
         raiz.append(h('div', { class: 'dlg-velo', onclick: () => cerrar(null) }), caja);
         document.body.appendChild(raiz);
         document.addEventListener('keydown', tecla, true);

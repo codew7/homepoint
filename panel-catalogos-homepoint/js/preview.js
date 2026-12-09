@@ -137,6 +137,15 @@ export function crearPreview({ obtenerConfig, obtenerAhora }) {
             iframe.contentWindow.postMessage(msg, origenIframe());
             if (dispositivo === 'movil' && popup.audiencia === 'escritorio') toast('Ojo: este pop-up está configurado sólo para computadora.', 'alerta');
         },
+        // Repite la decoración desde el principio, aunque todavía no sea su fecha.
+        // Primero manda el borrador: puede haber un cambio esperando el debounce.
+        probarDecoracion() {
+            const msg = { tipo: 'hpcms:probarDeco' };
+            if (!listo) { pendiente = msg; return; }
+            clearTimeout(debounce);
+            enviar();
+            iframe.contentWindow.postMessage(msg, origenIframe());
+        },
         ajustar
     };
 }

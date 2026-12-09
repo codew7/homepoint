@@ -4,7 +4,8 @@
    ========================================================================== */
 import {
     CATALOGOS, MODOS_ESTADO, ESTILOS_ANUNCIO, FORMATOS_POPUP, DISPARADORES, FRECUENCIAS, AUDIENCIAS,
-    ACCIONES_CTA, ESTILOS_POPUP, COLORES_INSIGNIA, ACENTOS, DECORACIONES, PLANTILLAS, URL_SITIO,
+    ACCIONES_CTA, ESTILOS_POPUP, COLORES_INSIGNIA, ACENTOS, EFECTOS, URL_SITIO,
+    proximaVentana, temporadasPorFecha, nombreDecoracion, plantillasOrdenadas,
     nuevoAnuncio, nuevoPopup, nuevoBanner, nuevaInsignia, nuevaPregunta, estadoVigencia, aLista, clonar, diferencias,
     ofertasPausadasAhora, ACCIONES_ARTICULO, TIPOS_REGLA_ARTICULO, nuevaReglaArticulo, valoresRegla, coincideRegla, reglaDeFila, normalizarTxt
 } from './schema.js';
@@ -13,6 +14,7 @@ import {
     editorRico, selectorIcono, vigencia, fechaHora, selectorImagen, listaEditable, boton, botonIcono, tarjeta, aviso,
     chipVigencia, toast, dialogo, confirmar, fecha, relativo, moneda, formatearTel, sanear, escapar
 } from './ui.js';
+import { miniatura } from './temporadas.js';
 
 const textoPlano = (html) => { const d = document.createElement('div'); d.innerHTML = html || ''; return d.textContent.trim(); };
 
@@ -83,7 +85,7 @@ function eventosProgramados(app) {
         c.insignias.forEach((n) => agregar(n, 'Insignia «' + n.texto + '»', 'fa-solid fa-certificate', 'insignias'));
         if (CATALOGOS[cat].tieneOfertas && c.ofertas.pausadas) agregar(c.ofertas, 'Pausa de ofertas', 'fa-solid fa-tags', 'ofertas');
         c.articulos.forEach((r) => agregar(r, (r.accion === 'sinStock' ? 'Sin stock forzado' : 'Ocultar artículos') + (r.nota ? ' «' + r.nota + '»' : ''), 'fa-solid fa-eye-slash', 'articulos'));
-        if (c.apariencia.decoracion.tipo !== 'ninguna') agregar(c.apariencia.decoracion, 'Decoración ' + c.apariencia.decoracion.tipo, 'fa-solid fa-snowflake', 'apariencia');
+        if (c.apariencia.decoracion.tipo !== 'ninguna') agregar(c.apariencia.decoracion, 'Decoración «' + nombreDecoracion(c.apariencia.decoracion.tipo) + '»', 'fa-solid fa-snowflake', 'apariencia');
     });
     return eventos.sort((a, b) => a.cuando - b.cuando).slice(0, 12);
 }
@@ -122,7 +124,7 @@ const resumen = {
                         }) : null,
                     accion('Nuevo anuncio', 'fa-solid fa-bullhorn', 'Barra superior con mensaje y enlace', () => app.nuevo('anuncio')),
                     accion('Nuevo pop-up', 'fa-regular fa-window-restore', 'Modal, hoja inferior o aviso flotante', () => app.nuevo('popup')),
-                    accion('Aplicar una temporada', 'fa-solid fa-wand-magic-sparkles', 'Navidad, Black Friday, Hot Sale…', () => app.ir('plantillas')),
+                    accion('Aplicar una temporada', 'fa-solid fa-wand-magic-sparkles', 'Navidad, Día de la Madre, Black Friday…', () => app.ir('plantillas')),
                     accion('Ocultar artículos', 'fa-solid fa-eye-slash', 'Categorías o productos que no van en este catálogo', () => app.ir('articulos')),
                     accion('Cambiar el mínimo', 'fa-solid fa-scale-balanced', 'Monto y unidades para envíos', () => app.ir('condiciones')),
                     accion('Ver el catálogo', 'fa-solid fa-arrow-up-right-from-square', 'Abre la versión publicada', () => window.open(URL_SITIO + CATALOGOS[app.cat].archivo, '_blank', 'noopener')))
@@ -515,6 +517,14 @@ function contraste(hex) {
     return 1.05 / (L + 0.05);
 }
 
+const diaMes = (ms) => new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short' }).format(new Date(ms)).replace('.', '');
+function cuandoVentana(v, ahora) {
+    if (!v) return 'Cuando quieras';
+    if (v.ahora) return 'Ahora · hasta el ' + diaMes(v.hasta);
+    const dias = Math.ceil((v.desde - ahora) / 86400e3);
+    return dias <= 30 ? (dias === 1 ? 'Mañana' : 'En ' + dias + ' días') : 'Desde el ' + diaMes(v.desde);
+}
+
 const apariencia = {
     id: 'apariencia', grupo: 'Estilo', titulo: 'Apariencia y temporada', icono: 'fa-solid fa-palette',
     descripcion: 'Color de acento de botones y precios, y decoración animada para fechas especiales.',
@@ -526,11 +536,44 @@ const apariencia = {
             h('span', { class: 'acento-precio' }, '$12.500'),
             h('span', { class: 'acento-chip' }, 'Disponible'));
         const tipo = ctx.get('apariencia.decoracion.tipo') || 'ninguna';
-        const decos = h('div', { class: 'decos' }, DECORACIONES.map((d) => {
-            const b = h('button', { type: 'button', class: 'deco', 'aria-pressed': String(tipo === d.valor) }, h('span', { class: 'deco-simbolo' }, d.simbolo), h('span', null, d.etiqueta));
-            b.addEventListener('click', () => ctx.set('apariencia.decoracion.tipo', d.valor, { estructura: true }));
+        const ahora = app.ahora();
+        const deco = ctx.get('apariencia.decoracion') || {};
+        const temporadas = temporadasPorFecha(ahora);
+        const elegida = temporadas.find((x) => x.t.valor === tipo);
+        const elegir = (valor) => {
+            if (valor === tipo) { app.preview.probarDecoracion(); return; }
+            const nueva = Object.assign({}, deco, { tipo: valor });
+            // Las temporadas están pensadas con sus adornos colgantes
+            if (!EFECTOS.some((e) => e.valor === valor)) nueva.guirnalda = true;
+            else if (elegida) nueva.guirnalda = false;
+            // Fechas que eran la sugerencia de la temporada anterior no sirven para la nueva
+            if (elegida && elegida.v && deco.hasta === elegida.v.hasta) { nueva.desde = 0; nueva.hasta = 0; }
+            ctx.set('apariencia.decoracion', nueva, { estructura: true });
+            if (valor !== 'ninguna') app.preview.probarDecoracion();
+        };
+        const temas = h('div', { class: 'temas' }, temporadas.map(({ t, v }) => {
+            const b = h('button', { type: 'button', class: 'tema' + (v && v.ahora ? ' tema--ahora' : ''), 'aria-pressed': String(tipo === t.valor), title: t.detalle, style: { '--tema': t.fondo } },
+                h('span', { class: 'tema-portada' }, miniatura(t.valor, t.simbolo)),
+                h('span', { class: 'tema-nombre' }, t.etiqueta),
+                h('span', { class: 'tema-cuando' }, cuandoVentana(v, ahora)));
+            b.addEventListener('click', () => elegir(t.valor));
             return b;
         }));
+        const decos = h('div', { class: 'decos' }, EFECTOS.map((d) => {
+            const b = h('button', { type: 'button', class: 'deco', 'aria-pressed': String(tipo === d.valor) }, h('span', { class: 'deco-simbolo' }, d.simbolo), h('span', null, d.etiqueta));
+            b.addEventListener('click', () => elegir(d.valor));
+            return b;
+        }));
+        const sugerida = elegida && elegida.v;
+        const usaSugerida = sugerida && deco.hasta === sugerida.hasta && (deco.desde || 0) === (sugerida.ahora ? 0 : sugerida.desde);
+        const detalle = elegida ? h('div', { class: 'tema-detalle' },
+            h('div', { class: 'tema-detalle-textos' }, h('strong', null, elegida.t.etiqueta), h('p', null, elegida.t.detalle)),
+            h('div', { class: 'tema-detalle-acciones' },
+                boton('Ver ahora', { variante: 'secundario', tamano: 'chico', icono: 'fa-solid fa-play', titulo: 'La muestra en la vista previa aunque todavía no sea la fecha', accion: () => app.preview.probarDecoracion() }),
+                sugerida && !usaSugerida ? boton(sugerida.ahora ? 'Usar hasta el ' + diaMes(sugerida.hasta) : 'Programar del ' + diaMes(sugerida.desde) + ' al ' + diaMes(sugerida.hasta), {
+                    variante: 'secundario', tamano: 'chico', icono: 'fa-regular fa-calendar-check',
+                    accion: () => ctx.set('apariencia.decoracion', Object.assign({}, deco, { desde: sugerida.ahora ? 0 : sugerida.desde, hasta: sugerida.hasta }), { estructura: true })
+                }) : null)) : null;
         return h('div', { class: 'pila' },
             tarjeta({
                 titulo: 'Color de acento', icono: 'fa-solid fa-droplet',
@@ -542,12 +585,17 @@ const apariencia = {
             }),
             tarjeta({
                 titulo: 'Decoración de temporada', icono: 'fa-solid fa-snowflake',
-                descripcion: 'Animación liviana que no bloquea clics. Se desactiva sola para quien prefiere menos movimiento.',
+                descripcion: 'Ilustraciones animadas livianas, que no bloquean clics. Ordenadas por la fecha más próxima. Para quien prefiere menos movimiento sólo quedan los adornos, quietos.',
                 cuerpo: h('div', { class: 'pila' },
+                    temas,
+                    detalle,
+                    h('h4', { class: 'subtitulo-decos' }, 'Sin temporada'),
                     decos,
                     tipo !== 'ninguna' ? campo({ etiqueta: 'Duración', control: segmentado(ctx, 'apariencia.decoracion.intensidad', [
                         { valor: 'sutil', etiqueta: 'Sólo al entrar (16 s)' }, { valor: 'continua', etiqueta: 'Continua' }], { tamano: 'chico' }) }) : null,
-                    interruptor(ctx, 'apariencia.decoracion.guirnalda', { etiqueta: 'Guirnalda de luces', descripcion: 'Luces titilando bajo el encabezado.' }),
+                    interruptor(ctx, 'apariencia.decoracion.guirnalda', elegida
+                        ? { etiqueta: 'Adornos en el encabezado', descripcion: 'Cuelgan bajo el encabezado toda la temporada. Se recogen solos al bajar por la página.', alCambiar: () => ctx.render() }
+                        : { etiqueta: 'Guirnalda de luces', descripcion: 'Luces titilando bajo el encabezado.', alCambiar: () => ctx.render() }),
                     tipo !== 'ninguna' || ctx.get('apariencia.decoracion.guirnalda') ? campo({ etiqueta: 'Vigencia', control: vigencia(ctx, 'apariencia.decoracion') }) : null)
             }));
     }
@@ -839,17 +887,24 @@ const plantillas = {
     id: 'plantillas', grupo: 'Herramientas', titulo: 'Plantillas', icono: 'fa-solid fa-wand-magic-sparkles',
     descripcion: 'Campañas listas para aplicar en un clic, tus propias plantillas y copia entre catálogos.',
     render(ctx, app) {
+        const ahora = app.ahora();
         const tarjetaPlantilla = (p) => {
             const b = h('article', { class: 'plantilla', style: { '--fondo': p.fondo } },
-                h('div', { class: 'plantilla-portada' }, h('span', { class: 'plantilla-emoji' }, p.emoji)),
+                h('div', { class: 'plantilla-portada' }, p.tema ? miniatura(p.tema, p.emoji) : h('span', { class: 'plantilla-emoji' }, p.emoji)),
                 h('div', { class: 'plantilla-cuerpo' },
                     h('h4', null, p.nombre),
+                    p.id === p.tema && proximaVentana(p.tema, ahora) ? h('span', { class: 'plantilla-cuando' }, cuandoVentana(proximaVentana(p.tema, ahora), ahora)) : null,
                     h('p', null, p.resumen),
                     boton('Aplicar al borrador', { variante: 'secundario', tamano: 'chico', icono: 'fa-solid fa-wand-magic-sparkles', accion: async () => {
-                        const ok = await confirmar(`Aplicar «${p.nombre}»`, `Se agregan elementos al borrador de <b>${CATALOGOS[app.cat].nombre}</b> con fechas sugeridas. Nada se publica hasta que vos lo decidas, y podés deshacerlo con Ctrl+Z.`, { aceptar: 'Aplicar' });
+                        // Hay una sola decoración por catálogo: avisar si ésta pisa a otra que todavía corre
+                        const deco = app.borrador.apariencia.decoracion;
+                        const pisa = p.tema && deco.tipo !== 'ninguna' && deco.tipo !== p.tema && estadoVigencia(deco, ahora) !== 'vencido'
+                            ? `<br><br><b>Ojo:</b> reemplaza la decoración «${escapar(nombreDecoracion(deco.tipo))}» que tenés puesta. Hay una sola a la vez; si querés las dos, aplicá ésta cuando termine la otra.` : '';
+                        const ok = await confirmar(`Aplicar «${p.nombre}»`, `Se agregan elementos al borrador de <b>${CATALOGOS[app.cat].nombre}</b> con fechas sugeridas. Nada se publica hasta que vos lo decidas, y podés deshacerlo con Ctrl+Z.${pisa}`, { aceptar: 'Aplicar' });
                         if (!ok) return;
-                        ctx.reemplazar(aplicarCambiosPlantilla(app.borrador, p.aplicar(), app.cat));
-                        toast(`Plantilla «${p.nombre}» aplicada. Revisala en la vista previa.`, 'ok', { accion: { texto: 'Deshacer', fn: () => app.deshacer() } });
+                        const cambios = p.aplicar();
+                        ctx.reemplazar(aplicarCambiosPlantilla(app.borrador, cambios, app.cat));
+                        toast(cambios.programada ? `«${p.nombre}» quedó programada desde el ${diaMes(cambios.programada)}. Para verla ya: Apariencia → Ver ahora.` : `Plantilla «${p.nombre}» aplicada. Revisala en la vista previa.`, 'ok', { accion: { texto: 'Deshacer', fn: () => app.deshacer() } });
                     } })));
             return b;
         };
@@ -910,7 +965,7 @@ const plantillas = {
             toast(`Copiado al borrador de ${CATALOGOS[otro].nombre}.`, 'ok', { accion: { texto: 'Ir', fn: () => app.cambiarCatalogo(otro) } });
         };
         return h('div', { class: 'pila' },
-            tarjeta({ titulo: 'Temporadas y eventos', icono: 'fa-solid fa-star', descripcion: 'Se agregan al borrador con fechas de fin sugeridas: ajustalas antes de publicar.', cuerpo: h('div', { class: 'plantillas' }, PLANTILLAS.map(tarjetaPlantilla)) }),
+            tarjeta({ titulo: 'Temporadas y eventos', icono: 'fa-solid fa-star', descripcion: 'Anuncio, pop-up y decoración juntos, con fechas sugeridas. Si la fecha no llegó, quedan programados y no cambian el color del catálogo hasta que vos quieras.', cuerpo: h('div', { class: 'plantillas' }, plantillasOrdenadas(ahora).map(tarjetaPlantilla)) }),
             tarjeta({ titulo: 'Mis plantillas', icono: 'fa-regular fa-bookmark', acciones: boton('Guardar borrador como plantilla', { variante: 'secundario', tamano: 'chico', icono: 'fa-solid fa-plus', accion: guardarPropia }), cuerpo: propias }),
             tarjeta({ titulo: 'Copiar entre catálogos', icono: 'fa-regular fa-clone', descripcion: `Llevá secciones de <b>${CATALOGOS[app.cat].nombre}</b> al borrador de <b>${CATALOGOS[otro].nombre}</b>.`, cuerpo: boton(`Copiar a ${CATALOGOS[otro].nombre}…`, { variante: 'secundario', icono: 'fa-regular fa-clone', accion: copiar }) }));
     }
