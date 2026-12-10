@@ -3479,7 +3479,7 @@
     .pp-btn-wa:active { transform: scale(.92); }
     .pp-btn-wa.disabled { color: var(--ink-4); pointer-events: none; opacity: .45; }
 
-    /* Link de despacho (solo Flecha Carga): mismo boton de 38px que el de
+    /* Aviso de despacho (Flecha Carga y Correo Argentino): mismo boton de 38px que el de
        WhatsApp. Gris sin link; con link toma el color del aviso al cliente:
        ambar en camino, verde enviado, rojo si no se pudo mandar. */
     .pp-btn-desp, .pp-btn-id {
@@ -7387,8 +7387,9 @@
     </div>
   </div>
 
-  <!-- MODAL LINK DE DESPACHO (Flecha Carga): se pega el link del envio, se
-       guarda en pedidos/<id>/despacho y WhatsAppSync se lo manda al cliente. -->
+  <!-- MODAL AVISO DE DESPACHO: se pega el link del envio (Flecha Carga) o el
+       numero de guia (Correo Argentino), se guarda en pedidos/<id>/despacho y
+       WhatsAppSync se lo manda al cliente. Los textos los pone abrirDespacho. -->
   <div class="modal-backdrop" id="despModal" role="dialog" aria-modal="true" aria-labelledby="despTitulo">
     <div class="modal-box modal-box--form paq-box">
       <div class="paq-head">
@@ -7399,7 +7400,7 @@
         </div>
       </div>
 
-      <div class="paq-seccion">Link del env&iacute;o</div>
+      <div class="paq-seccion" id="despRotulo">Link del env&iacute;o</div>
       <label class="paq-campo">
         <span class="paq-input desp-input"><input id="despLink" type="url" inputmode="url" autocomplete="off" placeholder="Peg&aacute; el link ac&aacute;" aria-label="Link del envío"></span>
       </label>
@@ -12179,7 +12180,7 @@
         sec('Botones de la derecha') +
         fila('<span class="pp-btn-id">' + IC_ROTULO_IMPRESO + '</span>', 'Imprimir Id', 'aparece mientras falta imprimir la etiqueta de Id; tocarlo la imprime.') +
         fila('<span class="pp-btn-wa">' + IC_CHAT + '</span>', 'WhatsApp', 'escribirle al cliente.') +
-        fila('<span class="pp-btn-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="17" x2="20" y2="17"></line></svg></span>', 'Más acciones', 'imprimir, peso, link de despacho (Flecha Carga), pago y entrega.');
+        fila('<span class="pp-btn-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="17" x2="20" y2="17"></line></svg></span>', 'Más acciones', 'imprimir, peso, link de despacho (Flecha Carga), número de guía (Correo Argentino), pago y entrega.');
     }
     const leyendasModal = document.getElementById('leyendasModal');
     document.getElementById('ppBtnImpresoras').addEventListener('click', () => {
@@ -12492,12 +12493,15 @@
         ['ticket-rotulo', 'Ticket + rótulo', IC_MENU_TICKET_ROTULO],
         ['paquete', 'Peso y tamaño', IC_MENU_MEDIDAS, false, p.paquete ? paqueteTextoCorto(p.paquete) : '']
       ];
-      // Link de despacho (solo Flecha Carga): el dato muestra como va el aviso.
-      if (p.tipoEntrega === 'Flecha Carga') {
+      // Aviso de despacho: link (Flecha Carga) o numero de guia (Correo
+      // Argentino). El dato muestra como va el aviso.
+      if (p.tipoEntrega === 'Flecha Carga' || despEsCorreo(p)) {
+        const t = despTextosModo(p);
+        const cargado = despLinkVigente(p);
         const clase = despEstadoClase(p);
-        const dato = !p.despachoLink ? '' : clase === 'is-enviado' ? 'Enviado'
+        const dato = !cargado ? '' : clase === 'is-enviado' ? 'Enviado'
                    : clase === 'is-error' ? 'Error' : 'Enviando';
-        acciones.push(['desp', p.despachoLink ? 'Link de despacho' : 'Pegar link de despacho', IC_LINK, false, dato]);
+        acciones.push(['desp', cargado ? t.titulo : t.pegar, IC_LINK, false, dato]);
       }
       if (ofrecePago) acciones.push(['pago', 'Pago', IC_MENU_PAGO]);
       // Entregar genera movimientos de stock: solo para la cuenta root, igual
@@ -15553,10 +15557,12 @@
 
 
     // ==========================================
-    // LINK DE DESPACHO (Flecha Carga)
+    // AVISO DE DESPACHO (Flecha Carga y Correo Argentino)
     // ==========================================
-    // En la fila de pendientes con entrega Flecha Carga hay un boton para
-    // pegar el link del envio. Se guarda en dos lados:
+    // En el menu de acciones de los pendientes se pega el link del envio
+    // (Flecha Carga) o el numero de guia (Correo Argentino). Con la guia se
+    // arma el link oficial del Correo, que abre con el numero ya cargado: se
+    // guarda siempre un link, y de el se vuelve a sacar la guia. Va a dos lados:
     //   pedidos/<id>/despacho       { link, ts, por }   (base de pedidos)
     //   despachos/<id>              { tel, nombre, link, t, por }
     //                               (base de WhatsApp, proyecto aparte)
@@ -15599,12 +15605,60 @@
       if (despEnviosRef) { despEnviosRef.off(); despEnviosRef = null; }
     }
 
+    const DESP_CORREO_URL = 'https://www.correoargentino.com.ar/formularios/e-commerce?id=';
+    function despEsCorreo(p) { return !!p && p.tipoEntrega === 'Correo Argentino'; }
+
+    // Link del Correo -> su numero de guia, o '' si el link es de otra empresa.
+    // Igual que guiaDeLink en WhatsAppSync/index.js.
+    function despGuiaDeLink(link) {
+      const l = String(link || '');
+      const guia = l.startsWith(DESP_CORREO_URL) ? l.slice(DESP_CORREO_URL.length) : '';
+      return /^[A-Z0-9]+$/.test(guia) ? guia : '';
+    }
+
+    // Guia pegada -> guia limpia, o '' si no sirve. El Correo la pide sin
+    // puntos ni espacios y en mayusculas. Tambien sirve pegar el link del Correo
+    // con el numero. El codigo corto (HC123456789AR) no: en esa pagina no da nada.
+    function despNormalizarGuia(v) {
+      let t = String(v || '').trim();
+      const enLink = t.match(/[?&]id=([^&#\s]+)/i);
+      if (enLink) t = enLink[1];
+      t = t.replace(/[\s.\-]+/g, '').toUpperCase();
+      if (/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(t)) return '';
+      return /^[A-Z0-9]{10,40}$/.test(t) && /\d/.test(t) ? t : '';
+    }
+
+    // Link guardado, solo si es de la empresa con la que sale hoy el pedido:
+    // si se cambio la entrega, el de la otra empresa no cuenta.
+    function despLinkVigente(p) {
+      const link = p.despachoLink || '';
+      return despEsCorreo(p) === !!despGuiaDeLink(link) ? link : '';
+    }
+
+    // Textos de la ventana y del menu segun la empresa.
+    function despTextosModo(p) {
+      return despEsCorreo(p) ? {
+        titulo: 'Número de guía', pegar: 'Pegar número de guía',
+        rotulo: 'Número de guía del Correo Argentino', placeholder: 'Pegá el número acá',
+        guardado: 'Número guardado', mismo: 'Este mismo número',
+        vacio: 'Pegá el número de guía.',
+        invalido: 'Eso no parece un número de guía. Copiá el largo entero (no el corto que termina en AR).'
+      } : {
+        titulo: 'Link de despacho', pegar: 'Pegar link de despacho',
+        rotulo: 'Link del envío', placeholder: 'Pegá el link acá',
+        guardado: 'Link guardado', mismo: 'Este mismo link',
+        vacio: 'Pegá el link del envío.',
+        invalido: 'Eso no parece un link de Flecha Carga. Copialo entero (empieza con https://).'
+      };
+    }
+
     // Estado del aviso para el color del boton. Solo cuenta el envio si es
     // del mismo link que tiene el pedido.
     function despEstadoClase(p) {
-      if (!p.despachoLink) return '';
+      const link = despLinkVigente(p);
+      if (!link) return '';
       const e = despEnvios[p.id];
-      if (!e || e.link !== p.despachoLink) return 'is-espera';
+      if (!e || e.link !== link) return 'is-espera';
       if (e.estado === 'enviado') return 'is-enviado';
       if (e.estado === 'error' || e.estado === 'vencido') return 'is-error';
       return 'is-espera';
@@ -15617,6 +15671,13 @@
     }
     function despTexto(nombre, link) {
       const n = despPrimerNombre(nombre);
+      const guia = despGuiaDeLink(link);
+      if (guia) {
+        return (n ? n + ', t' : 'T') + 'u pedido ya fue despachado por Correo Argentino.\n\n' +
+          'Número de seguimiento: ' + guia + '\n\n' +
+          'Para ver el estado del envío, tocá este link (el número ya está cargado) y después el botón «Consultar»:\n' +
+          link + '\n\nPuede demorar unas horas en actualizarse. ¡Muchas gracias nuevamente! 😊';
+      }
       return (n ? n + ', t' : 'T') + 'u pedido ya fue despachado. Te adjunto el link con el que podrás verificar toda la información:\n\n' +
         link + '\n\n¡Muchas gracias nuevamente! 😊';
     }
@@ -15632,14 +15693,25 @@
       return t;
     }
 
+    // Lo escrito en la ventana -> link a guardar, o '' si no sirve.
+    function despLinkEscrito() {
+      if (despEsCorreo(despPedido)) {
+        const guia = despNormalizarGuia(despLinkInput.value);
+        return guia ? DESP_CORREO_URL + guia : '';
+      }
+      const link = despNormalizarLink(despLinkInput.value);
+      return despGuiaDeLink(link) ? '' : link;
+    }
+
     function despPintarEstado() {
       const p = despPedido;
       if (!p) return;
+      const link = despLinkVigente(p);
       const e = despEnvios[p.id];
       despEstadoEl.className = 'desp-estado';
       despEstadoEl.textContent = '';
-      if (!p.despachoLink || !e || e.link !== p.despachoLink) {
-        if (p.despachoLink) { despEstadoEl.classList.add('is-espera'); despEstadoEl.textContent = 'Link guardado. Esperando que la PC del local lo envíe.'; }
+      if (!link || !e || e.link !== link) {
+        if (link) { despEstadoEl.classList.add('is-espera'); despEstadoEl.textContent = despTextosModo(p).guardado + '. Esperando que la PC del local lo envíe.'; }
         return;
       }
       if (e.estado === 'enviado') {
@@ -15655,9 +15727,9 @@
     }
 
     function despPintarVista() {
-      const link = despNormalizarLink(despLinkInput.value);
-      document.getElementById('despVista').textContent =
-        despTexto(despPedido ? despPedido.nombre : '', link || '(link)');
+      // Sin guia todavia, la vista previa se arma igual con un numero de muestra.
+      const link = despLinkEscrito() || (despEsCorreo(despPedido) ? DESP_CORREO_URL + '000000' : '(link)');
+      document.getElementById('despVista').textContent = despTexto(despPedido ? despPedido.nombre : '', link);
     }
 
     function abrirDespacho(p) {
@@ -15669,13 +15741,22 @@
       num.textContent = String(p.id).slice(-8).toUpperCase();
       ref.appendChild(num);
       ref.appendChild(document.createTextNode(' · ' + p.nombre));
-      despLinkInput.value = p.despachoLink || '';
+      const textos = despTextosModo(p);
+      const correo = despEsCorreo(p);
+      const cargado = despLinkVigente(p);
+      document.getElementById('despTitulo').textContent = textos.titulo;
+      document.getElementById('despRotulo').textContent = textos.rotulo;
+      despLinkInput.type = correo ? 'text' : 'url';
+      despLinkInput.inputMode = correo ? 'text' : 'url';
+      despLinkInput.placeholder = textos.placeholder;
+      despLinkInput.setAttribute('aria-label', textos.rotulo);
+      despLinkInput.value = correo ? despGuiaDeLink(cargado) : cargado;
       despErrorEl.textContent = '';
       despLinkInput.closest('.paq-input').classList.remove('is-error');
       despPassInput.value = '';
       despLoginEl.hidden = !waApp || !!waApp.auth().currentUser;
       despGuardarBtn.disabled = false;
-      despGuardarBtn.textContent = p.despachoLink ? 'Guardar y reenviar' : 'Guardar y enviar';
+      despGuardarBtn.textContent = cargado ? 'Guardar y reenviar' : 'Guardar y enviar';
       despPintarVista();
       despPintarEstado();
       despModal.classList.add('active');
@@ -15697,10 +15778,11 @@
       const p = despPedido;
       if (despGuardando || !p) return;
       despErrorEl.textContent = '';
-      const link = despNormalizarLink(despLinkInput.value);
+      const textos = despTextosModo(p);
+      const link = despLinkEscrito();
       if (!link) {
         despLinkInput.closest('.paq-input').classList.add('is-error');
-        despFallo(despLinkInput.value.trim() ? 'Eso no parece un link. Copialo entero (empieza con https://).' : 'Pegá el link del envío.');
+        despFallo(despLinkInput.value.trim() ? textos.invalido : textos.vacio);
         despLinkInput.focus();
         return;
       }
@@ -15712,7 +15794,7 @@
       if (e && e.estado === 'enviado' && e.link === link) {
         const ok = await confirmarAccion({
           titulo: '¿Enviarlo otra vez?',
-          texto: 'Este mismo link ya se le mandó al cliente. Si seguís, le llega de nuevo.',
+          texto: textos.mismo + ' ya se le mandó al cliente. Si seguís, le llega de nuevo.',
           confirmar: 'Reenviar',
           volver: 'Volver'
         });
@@ -15754,7 +15836,7 @@
         }), PAQ_PLAZO_MS).catch(err => { if (!(err && err.esTimeout)) throw err; });
         despGuardando = false;
         cerrarDespacho();
-        showToast('✅ Link guardado. El WhatsApp sale desde la PC del local');
+        showToast('✅ ' + textos.guardado + '. El WhatsApp sale desde la PC del local');
         if (ppVivo) ppProgramarPintado();
       } catch (err) {
         console.error('Error guardando link de despacho:', err);

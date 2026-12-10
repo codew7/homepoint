@@ -50,24 +50,33 @@ pedidosv2 el comprobante y el pedido muestran el aviso ("Comprobante posiblement
 se marca **Aprobado**, la marca se quita. El verificador deja su resultado en `comprobantes\verificacion.json` y el
 script de descarga es el único que renombra y sube el aviso a Firebase (`lineas/<línea>/imgsIdx/{id}/verif`).
 
-- Lo único que envía es el **aviso de despacho** de Flecha Carga (ver abajo). Ningún otro mensaje.
+- Lo único que envía es el **aviso de despacho** de Flecha Carga y Correo Argentino (ver abajo). Ningún otro mensaje.
 - Comprobantes y cotizaciones se borran solos a los 90 días.
 - La primera vez que lee una imagen baja el idioma español del lector de texto (necesita internet).
 - Si a algún banco no lo reconoce, se agrega a la lista `BANCOS` al principio de `index.js`.
 - La PC tiene que estar prendida para que se guarden los mensajes. Al prenderla,
   recupera lo que entró mientras estuvo apagada.
 
-### Aviso de despacho (Flecha Carga)
-En pedidosv2, en la lista de pendientes, los pedidos con entrega **Flecha Carga** tienen un botón con un
-eslabón a la derecha. Ahí se pega el link del envío: queda guardado en el pedido y este programa le manda
-al cliente, desde el 11 7646-0030:
+### Aviso de despacho (Flecha Carga y Correo Argentino)
+En pedidosv2, en la lista de pendientes, el menú ☰ de los pedidos con entrega **Flecha Carga** tiene la opción
+**Pegar link de despacho**. El link queda guardado en el pedido y este programa le manda al cliente,
+desde el 11 7646-0030:
 
 > Juan, tu pedido ya fue despachado. Te adjunto el link con el que podrás verificar toda la información:
 > https://...
 > ¡Muchas gracias nuevamente! 😊
 
-- El botón se pone **ámbar** mientras espera, **verde** cuando se envió y **rojo** si no se pudo
-  (número sin WhatsApp, por ejemplo). Al tocarlo de nuevo se ve el detalle y se puede reenviar.
+En los de **Correo Argentino** la opción es **Pegar número de guía**. Con el número se arma solo el link oficial
+de seguimiento, que abre con la guía ya cargada (el cliente solo toca «Consultar»):
+
+> Juan, tu pedido ya fue despachado por Correo Argentino.
+> Número de seguimiento: 000...
+> Para ver el estado del envío, tocá este link (el número ya está cargado) y después el botón «Consultar»:
+> https://www.correoargentino.com.ar/formularios/e-commerce?id=000...
+> Puede demorar unas horas en actualizarse. ¡Muchas gracias nuevamente! 😊
+
+- El menú muestra **Enviando**, **Enviado** o **Error** (número sin WhatsApp, por ejemplo). Al entrar de nuevo
+  se ve el detalle y se puede reenviar.
 - La PC del local tiene que estar prendida con WhatsAppSync abierto. Si estaba apagada, sale al prenderla,
   salvo que hayan pasado más de 3 días.
 - Se guarda en la base de WhatsApp en `lineas/envios/despachos/{pedido}`.
@@ -147,7 +156,7 @@ funciona por separado y, si una falla, las demás siguen. Cada línea tiene **su
 | Mensajes nuestros que se guardan | Cotizaciones (con «Subtotal $») | Solo el mensaje con la palabra **alias** |
 | Comprobantes de pago del cliente | Sí | Sí |
 | Archivos que mandamos nosotros | Remitos de envío | **Ninguno** |
-| Aviso de despacho (Flecha Carga) | Sí | No |
+| Aviso de despacho (Flecha Carga y Correo Argentino) | Sí | No |
 | Asignar comprobantes a pedidos | Sí, con su base de pedidos | Sí, con su base de pedidos |
 
 En las líneas de **cobros**, nuestro mensaje que trae la palabra **alias** (el que le pasa al cliente los datos

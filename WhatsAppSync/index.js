@@ -25,7 +25,7 @@
 // misma clave desde el telefono del cliente, asi que da igual si en el pedido
 // se cargo con 0, con +54 o con 549.
 //
-// Lo unico que envia es el aviso de despacho de Flecha Carga (lineas/<nodo>/despachos/, ver
+// Lo unico que envia es el aviso de despacho de Flecha Carga o Correo Argentino (lineas/<nodo>/despachos/, ver
 // "Avisos de despacho" mas abajo), con un texto fijo. Nunca marca como
 // leido ni manda otra cosa. El administrador puede reiniciar la conexion o
 // vincular de nuevo desde pedidosv2 (lineas/<nodo>/control/, ver "Manejo a
@@ -1838,8 +1838,10 @@ async function textoDePdf(buffer) {
   // -------------------------------------------------------------------
   // Avisos de despacho: lo UNICO que este programa envia.
   // pedidosv2 escribe lineas/<nodo>/despachos/{pedidoId} { tel, nombre, link, t, por } cuando
-  // se pega el link de despacho de un pedido de Flecha Carga. Aca se arma
-  // siempre el mismo texto (desde pedidosv2 no se puede mandar otra cosa),
+  // se pega el link de despacho de un pedido de Flecha Carga o el numero de
+  // guia de uno de Correo Argentino (llega como link oficial con el numero
+  // cargado). Aca se arma siempre el mismo texto, uno por empresa (desde
+  // pedidosv2 no se puede mandar otra cosa),
   // se envia y se anota en el mismo nodo:
   //   estado: 'enviado' (+ enviadoEn) | 'error' (+ error) | 'vencido'
   // Si pedidosv2 vuelve a guardar, reescribe el nodo sin estado y sale de
@@ -1859,9 +1861,25 @@ async function textoDePdf(buffer) {
     return n ? n.charAt(0).toLocaleUpperCase('es') + n.slice(1).toLocaleLowerCase('es') : '';
   }
 
+  // Link del Correo Argentino -> su numero de guia, o '' si es de otra
+  // empresa. Igual que despGuiaDeLink en pedidosv2.
+  const CORREO_URL = 'https://www.correoargentino.com.ar/formularios/e-commerce?id=';
+  function guiaDeLink(link) {
+    const l = String(link || '');
+    const guia = l.startsWith(CORREO_URL) ? l.slice(CORREO_URL.length) : '';
+    return /^[A-Z0-9]+$/.test(guia) ? guia : '';
+  }
+
   // Mismo texto que muestra pedidosv2 en la vista previa (despTexto).
   function textoDespacho(v) {
     const n = primerNombre(v.nombre);
+    const guia = guiaDeLink(v.link);
+    if (guia) {
+      return (n ? n + ', t' : 'T') + 'u pedido ya fue despachado por Correo Argentino.\n\n' +
+        'Número de seguimiento: ' + guia + '\n\n' +
+        'Para ver el estado del envío, tocá este link (el número ya está cargado) y después el botón «Consultar»:\n' +
+        v.link + '\n\nPuede demorar unas horas en actualizarse. ¡Muchas gracias nuevamente! 😊';
+    }
     return (n ? n + ', t' : 'T') + 'u pedido ya fue despachado. Te adjunto el link con el que podrás verificar toda la información:\n\n' +
       v.link + '\n\n¡Muchas gracias nuevamente! 😊';
   }
