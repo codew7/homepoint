@@ -232,6 +232,7 @@ sin bandeja: no usarlo al mismo tiempo que la app.
 
 | Problema | Qué hacer |
 |---|---|
+| Figura conectado pero no entran mensajes | Desde la versión 1.6.7 se arregla solo: si en 30 minutos (en horario de trabajo) no llega nada, se reconecta; si sigue igual, se reinicia. No hace falta desvincular. En la **Actividad** queda anotado con "ATENCIÓN". |
 | Vuelve a pedir el QR | Se desvinculó desde el celular o pasó mucho tiempo sin conexión. Escaneá de nuevo. |
 | "se vinculó el número X y se esperaba..." | Escaneaste con otro celular. Usá el de esa línea (el que dice el QR). |
 | "La clave o la base de Firebase no sirven" | La clave no es del proyecto de WhatsApp. Elegí la clave correcta (una sola para toda la PC). |

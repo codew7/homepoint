@@ -464,7 +464,7 @@ async function textoDePdf(buffer) {
 
   const B = await import('baileys');
   const makeWASocket = B.default;
-  const { BufferJSON, initAuthCreds, fetchLatestBaileysVersion, Browsers, DisconnectReason,
+  const { BufferJSON, initAuthCreds, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers, DisconnectReason,
     normalizeMessageContent, getContentType, isLidUser, isPnUser, proto, downloadMediaMessage } = B;
   const TIPO_REVOCAR = proto.Message.ProtocolMessage.Type.REVOKE;
   const TIPO_EDITAR = proto.Message.ProtocolMessage.Type.MESSAGE_EDIT;
@@ -500,34 +500,58 @@ async function textoDePdf(buffer) {
   function esperarEscrituras(ms) {
     return Promise.race([Promise.all([...escrituras]), new Promise(r => setTimeout(r, ms))]);
   }
+  // En Windows el antivirus o una lectura en curso pueden tener tomado el
+  // archivo un instante (EPERM, EBUSY, EACCES). Se reintenta: si se perdiera
+  // esa escritura, la sesion quedaria con una clave vieja.
+  async function conReintentos(tarea) {
+    for (let intento = 0; ; intento++) {
+      try { return await tarea(); } catch (e) {
+        if (intento >= 8 || !['EPERM', 'EBUSY', 'EACCES', 'EMFILE'].includes(e && e.code)) throw e;
+        await new Promise(r => setTimeout(r, 25 * 2 ** intento));
+      }
+    }
+  }
+  const DIAS_SECRETOS = 3;
   async function sesionSegura(carpeta) {
     await fs.promises.mkdir(carpeta, { recursive: true });
-    const nombre = (f) => path.join(carpeta, String(f).replace(/\//g, '__').replace(/:/g, '-'));
+    const nombre = (f) => path.join(carpeta, String(f).replace(/[\\/]/g, '__').replace(/:/g, '-'));
     const guardar = (datos, f) => {
       const archivo = nombre(f);
       return enCola(archivo, async () => {
         const tmp = archivo + '.tmp';
-        await fs.promises.writeFile(tmp, JSON.stringify(datos, BufferJSON.replacer));
-        await fs.promises.rename(tmp, archivo);
+        const texto = JSON.stringify(datos, BufferJSON.replacer);
+        await conReintentos(() => fs.promises.writeFile(tmp, texto));
+        await conReintentos(() => fs.promises.rename(tmp, archivo));
       });
     };
     const borrar = (f) => {
       const archivo = nombre(f);
-      return enCola(archivo, () => fs.promises.unlink(archivo).catch(() => {}));
+      return enCola(archivo, () => conReintentos(() => fs.promises.unlink(archivo)).catch(e => { if (e.code !== 'ENOENT') throw e; }));
     };
     const leer = async (f) => {
       const archivo = nombre(f);
       await (colas.get(archivo) || Promise.resolve());
       let texto;
-      try { texto = await fs.promises.readFile(archivo, 'utf8'); } catch (_) { return null; }   // no existe
+      try { texto = await conReintentos(() => fs.promises.readFile(archivo, 'utf8')); } catch (e) {
+        if (e.code === 'ENOENT') return null;   // no existe
+        throw e;                                // existe pero no se pudo leer: no es lo mismo
+      }
       try { return JSON.parse(texto, BufferJSON.reviver); } catch (_) {
         log('ATENCIÓN: archivo de sesión dañado (' + f + '). Si WhatsApp deja de recibir mensajes, desvinculá y volvé a escanear el QR.');
         return null;
       }
     };
-    // Restos de una escritura cortada en una version vieja: se descartan
+    // Se descartan los restos de una escritura cortada y los "secretos" viejos
+    // de mensajes (Baileys 7.2 guarda un archivo por mensaje, para leer las
+    // ediciones, y no los borra nunca).
     try {
-      for (const f of await fs.promises.readdir(carpeta)) if (f.endsWith('.tmp')) await fs.promises.unlink(path.join(carpeta, f)).catch(() => {});
+      const corte = Date.now() - DIAS_SECRETOS * 86400000;
+      for (const f of await fs.promises.readdir(carpeta)) {
+        const ruta = path.join(carpeta, f);
+        if (colas.has(ruta) || colas.has(ruta.replace(/\.tmp$/, ''))) continue;   // se esta escribiendo ahora
+        const viejo = f.startsWith('message-secret-') && (await fs.promises.stat(ruta)).mtimeMs < corte;
+        if (viejo || f.endsWith('.tmp')) await fs.promises.unlink(ruta).catch(() => {});
+      }
     } catch (_) { /* nada */ }
     const creds = (await leer('creds.json')) || initAuthCreds();
     return {
@@ -586,7 +610,14 @@ async function textoDePdf(buffer) {
   // que WhatsApp entrego algun mensaje (conectado pero con ult viejo = la
   // conexion esta "sorda": figura bien pero no llega nada).
   let estadoWa = { con: false, qr: false, desde: Date.now() };
+  // v: version instalada. pend: avisos que WhatsApp tenia guardados en la
+  // ultima conexion. rec: ultima recuperacion automatica { t, motivo, accion }.
+  // Sirven para saber a distancia como viene la PC del local.
   let ultMensaje = 0;
+  let pendientesWa = null;
+  let recuperacion = null;
+  let versionApp = '';
+  try { versionApp = require('./package.json').version || ''; } catch (_) { /* nada */ }
   function anotarEstado(cambio) {
     if (cambio) {
       const nuevo = Object.assign({}, estadoWa, cambio);
@@ -594,28 +625,96 @@ async function textoDePdf(buffer) {
       if (nuevo.con !== estadoWa.con) nuevo.desde = Date.now();
       estadoWa = nuevo;
     }
-    db.ref('info/estado').set(Object.assign({}, estadoWa, { t: Date.now(), ult: ultMensaje || null }))
+    db.ref('info/estado').set(Object.assign({}, estadoWa, {
+      t: Date.now(), ult: ultMensaje || null, v: versionApp || null, pend: pendientesWa, rec: recuperacion
+    }))
       .catch(e => log('No se pudo anotar el estado de la conexión:', e && e.message ? e.message : e));
   }
   // ult arranca con el ultimo valor guardado, asi un reinicio no lo "rejuvenece"
-  try { ultMensaje = Number((await db.ref('info/estado/ult').once('value')).val()) || 0; } catch (_) { /* arranca en 0 */ }
+  try {
+    const previo = (await db.ref('info/estado').once('value')).val() || {};
+    ultMensaje = Number(previo.ult) || 0;
+    recuperacion = previo.rec || null;
+  } catch (_) { /* arranca en 0 */ }
   anotarEstado();
   setInterval(() => anotarEstado(), 5 * 60000);
 
-  // Conexion sorda: si pasan 2 horas conectado sin que llegue ningun mensaje
-  // se reconecta sola (no hace falta desvincular: al reconectar WhatsApp
-  // entrega lo que haya quedado pendiente). Como mucho una vez cada 2 horas.
-  const SORDA_MS = 2 * 3600000;
-  let ultReconexionSorda = Date.now();
-  setInterval(() => {
-    if (!conectado || !sock) return;
+  // -------------------------------------------------------------------
+  // Vigilante: WhatsApp puede figurar conectado y no entregar nada ("sordo").
+  // Pasaba con Baileys 7.0.0-rc14: no confirmaba los estados de los contactos
+  // y pedia solo los primeros 100 avisos pendientes, asi que WhatsApp retenia
+  // el resto, incluidos los mensajes nuevos, hasta volver a escanear el QR
+  // (issue 2954 de Baileys, corregido en la 7.2.0). Por si vuelve a trabarse
+  // por otro motivo, cada minuto se revisa si:
+  //   - quedo a medias la entrega de lo pendiente al conectar
+  //   - entran mensajes pero el programa no los procesa
+  //   - no llega absolutamente nada (ni mensajes ni acuses de recibo)
+  //   - hace rato que no se logra conectar
+  // Primero se reconecta; si con eso no se arregla, se cierra el motor y la
+  // app lo vuelve a abrir limpio a los 15 segundos. La sesion se conserva: no
+  // hay que escanear nada, y lo que quedo pendiente entra al reconectar.
+  // -------------------------------------------------------------------
+  const MIN = 60000;
+  const VIG = {
+    cadaMs: MIN,
+    atascoMs: 3 * MIN,            // pendientes sin terminar de llegar
+    sinProcesarMs: 5 * MIN,       // mensajes recibidos que no salen
+    silencioMs: 30 * MIN,         // sin nada, en horario de trabajo
+    silencioLargoMs: 2 * 60 * MIN,   // sin nada, de noche o domingo
+    sinConexionMs: 10 * MIN,
+    entreIntentosMs: 15 * MIN     // como mucho una recuperacion cada tanto
+  };
+  const vig = { abierta: 0, ultQr: 0, ultServidor: 0, pendientesListos: false, sinProcesar: 0, reconexiones: 0 };
+  let recuperando = false;
+  function enHorario(ahora) {
+    const d = new Date(ahora);
+    return d.getDay() !== 0 && d.getHours() >= 9 && d.getHours() < 20;
+  }
+  function motivoDeTraba(ahora) {
+    if (estadoWa.qr) return '';   // falta escanear el QR: no es una traba
+    if (!conectado) {
+      return ahora - Math.max(estadoWa.desde, inicioMotor, vig.ultQr) > VIG.sinConexionMs ? 'no se logra conectar' : '';
+    }
+    const ultimo = Math.max(vig.ultServidor, vig.abierta);
+    if (pendientesWa && !vig.pendientesListos && ahora - ultimo > VIG.atascoMs) return 'WhatsApp no terminó de entregar lo pendiente';
+    if (vig.sinProcesar && ahora - vig.sinProcesar > VIG.sinProcesarMs) return 'entran mensajes pero no se procesan';
+    if (ahora - ultimo > (enHorario(ahora) ? VIG.silencioMs : VIG.silencioLargoMs)) return 'no llega nada de WhatsApp';
+    return '';
+  }
+  const inicioMotor = Date.now();
+  async function vigilar() {
+    if (recuperando || deteniendo) return;
     const ahora = Date.now();
-    const ultimo = Math.max(ultMensaje, estadoWa.desde || 0);
-    if (ahora - ultimo < SORDA_MS || ahora - ultReconexionSorda < SORDA_MS) return;
-    ultReconexionSorda = ahora;
-    log('No llega ningún mensaje desde hace más de 2 horas. Se reconecta por las dudas.');
-    try { sock.end(new Error('reconexion por silencio')); } catch (_) { /* el cierre reconecta igual */ }
-  }, 10 * 60000);
+    if (recuperacion && Math.abs(ahora - recuperacion.t) < VIG.entreIntentosMs) return;
+    const motivo = motivoDeTraba(ahora);
+    if (!motivo) return;
+    recuperando = true;
+    try {
+      // Sin conexion ya se esta reintentando: directamente se reinicia
+      const reiniciar = !conectado || vig.reconexiones >= 1;
+      recuperacion = { t: ahora, motivo, accion: reiniciar ? 'reinicio' : 'reconexion' };
+      log('ATENCIÓN: ' + motivo + '. ' + (reiniciar ? 'Se reinicia el programa solo.' : 'Se reconecta solo.'));
+      if (reiniciar) {
+        anotarEstado();
+        await cerrarConCalma(5);
+      } else {
+        vig.reconexiones++;
+        await Promise.race([sock.end(new Error('reconexion del vigilante')), new Promise(r => setTimeout(r, 10000))]);
+      }
+    } catch (e) {
+      log('Vigilante:', e && e.message ? e.message : e);
+    } finally { recuperando = false; }
+  }
+  setInterval(vigilar, VIG.cadaMs);
+
+  // Cierra la conexion, termina de guardar la sesion y sale
+  async function cerrarConCalma(codigo) {
+    deteniendo = true;
+    try { if (sock) sock.ev.removeAllListeners('connection.update'); } catch (_) { /* nada */ }
+    try { if (sock) Promise.resolve(sock.end(undefined)).catch(() => {}); } catch (_) { /* nada */ }
+    await esperarEscrituras(3000);
+    process.exit(codigo);
+  }
 
   // Pedidos de la app de bandeja:
   //   'detener': cerrar con calma (termina de guardar la sesion y sale).
@@ -628,11 +727,7 @@ async function textoDePdf(buffer) {
       const m = e && e.data;
       if (m && m.tipo === 'detener') {
         if (deteniendo) return;
-        deteniendo = true;
-        try { if (sock) sock.ev.removeAllListeners('connection.update'); } catch (_) { /* nada */ }
-        try { if (sock) sock.end(undefined); } catch (_) { /* nada */ }
-        await esperarEscrituras(3000);
-        process.exit(0);
+        await cerrarConCalma(0);
       }
       if (!m || m.tipo !== 'desvincular') return;
       log('Desvinculando este WhatsApp...');
@@ -820,13 +915,35 @@ async function textoDePdf(buffer) {
     return cuenta;
   }
 
+  // Si falla un intento se prueba de nuevo, cada vez mas espaciado (hasta 1 min)
+  let intentos = 0;
+  let versionVencida = false;
+  function reconectar(ms) {
+    setTimeout(() => {
+      if (deteniendo) return;
+      conectar().catch(e => {
+        log('No se pudo iniciar la conexión:', e && e.message ? e.message : e);
+        reconectar(esperaReintento());
+      });
+    }, ms);
+  }
+  function esperaReintento() { return Math.min(60000, 5000 * 2 ** Math.min(intentos++, 4)); }
+
   async function conectar() {
     const { state, saveCreds } = await sesionSegura(DIR_SESION);
+    // Version de WhatsApp Web: la que recomienda Baileys; si WhatsApp la
+    // rechaza por vieja (codigo 405), la que esta publicada en este momento.
     let version;
-    try { ({ version } = await fetchLatestBaileysVersion()); } catch (_) { /* usa la de la libreria */ }
+    try {
+      ({ version } = await Promise.race([
+        versionVencida ? fetchLatestWaWebVersion() : fetchLatestBaileysVersion(),
+        new Promise((_, no) => setTimeout(() => no(new Error('demora')), 10000))
+      ]));
+    } catch (_) { /* usa la de la libreria */ }
+    if (deteniendo) return;
 
     sock = makeWASocket({
-      version,
+      ...(version ? { version } : {}),
       auth: state,
       browser: Browsers.windows(CFG.NOMBRE_LINEA ? 'WhatsAppSync · ' + CFG.NOMBRE_LINEA : 'WhatsAppSync'),
       logger: registroBaileys,
@@ -837,8 +954,31 @@ async function textoDePdf(buffer) {
 
     sock.ev.on('creds.update', saveCreds);
 
-    sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    // Señales de vida para el vigilante: todo lo que entrega WhatsApp, aunque
+    // despues no se guarde (grupos, estados, acuses de recibo...)
+    for (const tipo of ['message', 'receipt', 'notification', 'status', 'call']) {
+      sock.ws.on('CB:' + tipo, (nodo) => {
+        vig.ultServidor = Date.now();
+        // De un chat individual y cifrado: tiene que terminar en messages.upsert
+        const de = String((nodo.attrs && nodo.attrs.from) || '');
+        if (tipo === 'message' && !vig.sinProcesar && esChatIndividual(de)) vig.sinProcesar = Date.now();
+      });
+    }
+    sock.ws.on('CB:ib,,offline_preview', (nodo) => {
+      const hijo = Array.isArray(nodo.content) ? nodo.content.find(x => x.tag === 'offline_preview') : null;
+      pendientesWa = Number(hijo && hijo.attrs && hijo.attrs.count) || 0;
+      if (pendientesWa) log('WhatsApp tenía', pendientesWa, 'avisos pendientes. Se están recibiendo...');
+    });
+
+    sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr, receivedPendingNotifications }) => {
+      if (receivedPendingNotifications) {
+        vig.pendientesListos = true;
+        if (pendientesWa) log('Pendientes de WhatsApp: recibidos todos.');
+      }
+      if (connection === 'connecting') { vig.pendientesListos = false; vig.sinProcesar = 0; pendientesWa = 0; }
       if (qr) {
+        vig.ultQr = Date.now();   // hay conexion, solo falta escanear
+        intentos = 0;
         anotarEstado({ con: false, qr: true });
         avisar({ tipo: 'qr', qr: await QRCode.toDataURL(qr, { width: 420, margin: 2 }) });
         log('Escaneá el QR desde el celular del', CFG.NUMERO_ESPERADO,
@@ -868,6 +1008,8 @@ async function textoDePdf(buffer) {
         log('Conectado como', propio + '. Guardando mensajes...');
         avisar({ tipo: 'conectado', numero: propio });
         conectado = true;
+        vig.abierta = Date.now();
+        intentos = 0;
         anotarEstado({ con: true, qr: false });
         revisarEnvios();
       }
@@ -881,14 +1023,15 @@ async function textoDePdf(buffer) {
         if (codigo === DisconnectReason.loggedOut) {
           log('Se desvinculó desde el celular. Hay que escanear el QR de nuevo.');
           fs.rmSync(DIR_SESION, { recursive: true, force: true });
-          setTimeout(conectar, 2000);
+          reconectar(2000);
         } else if (codigo === DisconnectReason.connectionReplaced) {
           log('Otra copia de este programa tomó la conexión. Esta se cierra.');
           process.exit(3);
         } else {
           // 515 (reinicio pedido) llega siempre justo despues de escanear el QR
           if (codigo !== DisconnectReason.restartRequired) log('Conexión cerrada (código', codigo + '). Reconectando...');
-          setTimeout(conectar, codigo === DisconnectReason.restartRequired ? 500 : 5000);
+          if (codigo === 405) versionVencida = true;
+          reconectar(codigo === DisconnectReason.restartRequired ? 500 : esperaReintento());
         }
       }
     });
@@ -911,7 +1054,11 @@ async function textoDePdf(buffer) {
 
     // Mensajes nuevos, enviados desde el celular, y lo que entro con la PC apagada
     sock.ev.on('messages.upsert', async ({ messages }) => {
-      if (messages && messages.length) ultMensaje = Date.now();
+      if (messages && messages.length) {
+        ultMensaje = Date.now();
+        vig.sinProcesar = 0;
+        vig.reconexiones = 0;
+      }
       // Mensaje que llego pero no se pudo descifrar (en el celular dice
       // "Esperando el mensaje"): si se repite es que la sesion se rompio.
       for (const msg of messages || []) {
@@ -1654,7 +1801,7 @@ async function textoDePdf(buffer) {
     log('Línea de cobros: solo se guardan los comprobantes de pago de los clientes y nuestros mensajes con la palabra «alias».');
   }
   log('Iniciando WhatsApp' + (CFG.NOMBRE_LINEA ? ' (línea ' + CFG.NOMBRE_LINEA + ', ' + CFG.NUMERO_ESPERADO + ')' : '') + '...');
-  await conectar();
+  reconectar(0);
 })().catch(e => {
   log('Error al iniciar:', e && e.message ? e.message : e);
   process.exit(1);
