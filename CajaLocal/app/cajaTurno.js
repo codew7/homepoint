@@ -730,17 +730,15 @@
   // ------------------------------------------------------------ abrir turno --
   // resolver: si viene de una venta, recibe el id del turno abierto o null.
   function pasoAbrir(resolver) {
-    const u = caja && caja.ultimo;
-    const sugerido = u && Number(u.contado) > 0 ? Number(u.contado) : 0;
+    // El cambio inicial arranca siempre en 0 (vacío = 0): no se propone lo
+    // contado en el último cierre.
     mostrar(`
       <form class="usr-clave-card caja-card" novalidate>
         ${cabecera('Abrir turno · ' + nombreCaja(), resolver
           ? 'Para cobrar en efectivo hay que abrir el turno. Contá el cambio que hay en el cajón.'
           : 'Contá el cambio que hay en el cajón.')}
         <label class="caja-campo-label" for="cajaFondo">Cambio inicial</label>
-        <input id="cajaFondo" class="caja-input" inputmode="numeric" autocomplete="off" placeholder="$ 0"
-               value="${sugerido ? sugerido.toLocaleString('es-AR') : ''}">
-        ${sugerido ? `<p class="caja-ayuda">Es lo que se contó en el último cierre. Si no coincide, corregilo.</p>` : ''}
+        <input id="cajaFondo" class="caja-input" inputmode="numeric" autocomplete="off" placeholder="$ 0">
         ${cierrePendienteHtml()}
         <div class="usr-clave-error" role="alert"></div>
         <div class="usr-clave-acciones">
@@ -752,7 +750,6 @@
     const input = dlg.querySelector('#cajaFondo');
     formatearAlEscribir(input);
     conectarCierrePendiente();
-    input.select();
     dlg.querySelector('[data-accion="volver"]').addEventListener('click', () => {
       if (resolver) cerrarDlg(null); else abrirPanel();
     });
@@ -1172,7 +1169,7 @@
           <div class="caja-detalle-total"><dt>Debería haber</dt><dd>${pesos(turno.esperado)}</dd></div>
           <div class="caja-detalle-total"><dt>Contado</dt><dd>${pesos(turno.contado)}</dd></div>
         </dl>
-        <p class="caja-ayuda">El próximo turno va a proponer ${pesos(turno.contado)} como cambio inicial.${puedeImprimir() ? ' Si ahora no se imprime, se va a poder imprimir al abrir el turno siguiente.' : ''}</p>
+        ${puedeImprimir() ? '<p class="caja-ayuda">Si ahora no se imprime, se va a poder imprimir al abrir el turno siguiente.</p>' : ''}
         <div class="usr-clave-error" role="alert"></div>
         <div class="usr-clave-acciones">
           <button type="button" class="usr-clave-btn usr-clave-cancelar" data-accion="imprimir">Imprimir</button>
