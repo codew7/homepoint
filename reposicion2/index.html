@@ -113,6 +113,7 @@ svg { display: block; }
 .puesto-ic svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .puesto[data-p="deposito"] .puesto-ic { background: var(--amb-s); color: var(--amb); }
 .puesto[data-p="salon"] .puesto-ic { background: var(--blu-s); color: var(--blu); }
+.puesto[data-p="etiquetas"] .puesto-ic { background: var(--ink); color: #fff; }
 .puesto b { display: block; font-family: var(--display); font-size: 22px; font-weight: 800; letter-spacing: -.01em; color: var(--ink); }
 .puesto span { color: var(--muted); font-size: 14.5px; }
 .puesto > svg { width: 20px; height: 20px; fill: none; stroke: var(--faint); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -135,6 +136,7 @@ svg { display: block; }
 .quien-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 body[data-puesto="deposito"] .quien-ic { background: var(--amb-s); color: var(--amb); }
 body[data-puesto="salon"] .quien-ic { background: var(--blu-s); color: var(--blu); }
+body[data-puesto="etiquetas"] .quien-ic { background: var(--ink); color: #fff; }
 .quien b { display: block; font-family: var(--display); font-weight: 800; font-size: 19px; letter-spacing: -.01em; line-height: 1.1; }
 .quien small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--grn-l); flex: none; box-shadow: 0 0 0 3px rgba(92,191,127,.18); }
@@ -272,6 +274,7 @@ body[data-puesto="salon"] .quien-ic { background: var(--blu-s); color: var(--blu
 .barra .btn { min-height: 60px; border-radius: 18px; font-size: 17px; }
 .barra .btn-soft { padding: 0; }
 .barra-et { grid-template-columns: 1fr auto auto; align-items: center; }
+.barra-et .btn-soft { width: 56px; padding: 0; }
 .barra-et .txt b { display: block; font-family: var(--display); font-size: 18px; font-weight: 800; }
 .barra-et .txt span { color: var(--muted); font-size: 13.5px; font-weight: 600; }
 
@@ -538,7 +541,7 @@ body[data-puesto="salon"] .quien-ic { background: var(--blu-s); color: var(--blu
   <div id="arrPuesto">
     <div class="arr-marca"><img src="../faviconnegro.png" alt="">HomePoint · Showroom</div>
     <h1 class="arr-titulo">Reposición <span style="color:var(--amb)">2</span></h1>
-    <p class="arr-sub">¿Desde dónde vas a usar este equipo?</p>
+    <p class="arr-sub">¿Qué vas a hacer en este equipo?</p>
     <div class="puestos">
       <button class="puesto" data-p="deposito" type="button">
         <span class="puesto-ic" data-ic="deposito"></span>
@@ -548,6 +551,11 @@ body[data-puesto="salon"] .quien-ic { background: var(--blu-s); color: var(--blu
       <button class="puesto" data-p="salon" type="button">
         <span class="puesto-ic" data-ic="salon"></span>
         <span><b>Salón</b><span>Abajo. Decido qué hace falta y pido artículos.</span></span>
+        <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+      <button class="puesto" data-p="etiquetas" type="button">
+        <span class="puesto-ic" data-ic="compartir"></span>
+        <span><b>Etiquetas QR</b><span>Elijo artículos e imprimo sus etiquetas.</span></span>
         <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
       </button>
     </div>
@@ -895,15 +903,30 @@ function fotoError(el) {
 
 // ---------------------------------------------------------------- arranque
 function mostrarArranque() {
+  PUESTO = '';
+  $('app').hidden = true;
+  document.title = 'Reposición 2 · HomePoint';
   $('arranque').hidden = false;
   $('arrPuesto').hidden = false;
 }
 document.querySelectorAll('.puesto').forEach(b => b.addEventListener('click', () => {
   activarAudio();
   pantallaCompleta();
+  if (b.dataset.p === 'etiquetas') { entrarEtiquetas(); return; }
   PUESTO = b.dataset.p;
   entrar();
 }));
+// Etiquetas QR desde la pantalla principal: no hace falta elegir puesto.
+// PUESTO queda vacío y "Volver" regresa a la pantalla principal.
+function entrarEtiquetas() {
+  $('arranque').hidden = true;
+  $('app').hidden = false;
+  document.body.dataset.puesto = 'etiquetas';
+  irVista('etiq');
+  pedirWakeLock();
+  revisarAudio();
+}
+function salirEtiquetas() { if (PUESTO) irVista('ahora'); else mostrarArranque(); }
 function entrar() {
   // Los registros se anotan con el nombre del puesto.
   NOMBRE = PUESTO === 'salon' ? 'Salón' : 'Depósito';
@@ -1230,7 +1253,7 @@ function irVista(v) {
   $('seg').hidden = v === 'etiq';
   document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (v === 'etiq') {
-    $('quienIc').innerHTML = IC.volver; $('quienPuesto').textContent = 'Etiquetas QR'; $('quienNombre').textContent = 'Volver a ' + (PUESTO === 'salon' ? 'Salón' : 'Depósito');
+    $('quienIc').innerHTML = IC.volver; $('quienPuesto').textContent = 'Etiquetas QR'; $('quienNombre').textContent = !PUESTO ? 'Volver al inicio' : 'Volver a ' + (PUESTO === 'salon' ? 'Salón' : 'Depósito');
     pintarEtiquetas();
   } else {
     $('quienIc').innerHTML = IC[PUESTO]; $('quienPuesto').textContent = PUESTO === 'salon' ? 'Salón' : 'Depósito'; $('quienNombre').textContent = 'Reposición';
@@ -1261,7 +1284,7 @@ function pintar() {
   if ($('app').hidden) return;
   const listo = yaCargado.a && yaCargado.h;
   // Insignia: lo que espera a este puesto
-  const pend = PUESTO === 'salon' ? porEstado('ofrecido').length : porEstado('pedido').length;
+  const pend = !PUESTO ? 0 : PUESTO === 'salon' ? porEstado('ofrecido').length : porEstado('pedido').length;
   $('bdgAhora').hidden = !pend; $('bdgAhora').textContent = pend;
   document.title = (pend ? '(' + pend + ') ' : '') + 'Reposición 2 · HomePoint';
   if (vista === 'ahora') {
@@ -1534,10 +1557,10 @@ $('tkOk').addEventListener('click', () => { const q = +tkValor, cb = tkCb; cerra
 // --- Menú ---
 function abrirMenu() {
   const it = (ic, t, s, acc) => '<button type="button" data-m="' + acc + '"><span class="mi">' + IC[ic] + '</span><span>' + t + (s ? '<small>' + s + '</small>' : '') + '</span>' + IC.chev + '</button>';
-  $('menuTit').textContent = PUESTO === 'salon' ? 'Salón' : 'Depósito';
+  $('menuTit').textContent = !PUESTO ? 'Etiquetas QR' : PUESTO === 'salon' ? 'Salón' : 'Depósito';
   $('menu').innerHTML =
-    it('etiq', 'Etiquetas QR', 'Para artículos sin código de barras', 'etiq') +
-    it('cambiar', PUESTO === 'salon' ? 'Usar como Depósito' : 'Usar como Salón', 'Cambia el puesto de este equipo', 'puesto') +
+    (!PUESTO ? '' : it('etiq', 'Etiquetas QR', 'Para artículos sin código de barras', 'etiq') +
+      it('cambiar', PUESTO === 'salon' ? 'Usar como Depósito' : 'Usar como Salón', 'Cambia el puesto de este equipo', 'puesto')) +
     it('recarga', 'Actualizar catálogo', CAT.lista.length ? CAT.lista.length.toLocaleString('es-AR') + ' artículos cargados' : 'Cargando…', 'catalogo') +
     it('cfg', 'Configuración', 'Etiqueta, impresora y sonido', 'cfg') +
     (instalada() ? '' : it('bajar', 'Instalar en este celular', 'Queda como una app en la pantalla de inicio', 'instalar')) +
@@ -1545,7 +1568,7 @@ function abrirMenu() {
   abrirHoja('hMenu');
 }
 $('btnMenu').addEventListener('click', abrirMenu);
-$('btnQuien').addEventListener('click', () => { if (vista === 'etiq') irVista('ahora'); else abrirMenu(); });
+$('btnQuien').addEventListener('click', () => { if (vista === 'etiq') salirEtiquetas(); else abrirMenu(); });
 $('menu').addEventListener('click', e => {
   const b = e.target.closest('[data-m]'); if (!b) return;
   const m = b.dataset.m;
@@ -2102,7 +2125,7 @@ function marcarImpresas(items) {
 // Toda lectura (pistola por teclado, cámara o lector del colector) termina en lectura().
 function lectura(texto, desdeCam) {
   texto = String(texto || '').trim();
-  if (!texto || !PUESTO || $('app').hidden) return;
+  if (!texto || $('app').hidden) return;
   if (!CAT.listo) { toast('Esperá a que cargue el catálogo', 'info'); return; }
   if (vista === 'etiq') { etLectura(texto, desdeCam); return; }
   if (PUESTO !== 'salon') { toast('En esta versión escanea el Lector (la PC). Acá podés agregar a mano.', 'info'); return; }
@@ -2334,7 +2357,7 @@ $('btnInstalar').addEventListener('click', instalar);
 window.__repoAtras = () => {
   if (camAbierta()) { camCerrar(); return true; }
   if (hojaAbierta) { cerrarHoja(); return true; }
-  if (!$('app').hidden && vista !== 'ahora') { irVista('ahora'); return true; }
+  if (!$('app').hidden && vista !== 'ahora') { if (vista === 'etiq') salirEtiquetas(); else irVista('ahora'); return true; }
   return false;
 };
 

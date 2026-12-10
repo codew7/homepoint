@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#ffd60a">
+<meta name="description" content="Escaneá la etiqueta QR de un artículo y mirá su foto, su nombre y sus códigos.">
+<meta property="og:title" content="Lector de etiquetas · HomePoint">
+<meta property="og:description" content="Escaneá la etiqueta QR de un artículo y mirá su foto, su nombre y sus códigos.">
+<title>Lector de etiquetas · HomePoint</title>
+<link rel="icon" type="image/png" href="../faviconnegro.png">
+<link rel="apple-touch-icon" href="../reposicion2/apple-touch-icon.png">
+<link rel="preconnect" href="https://pedidos-87064-default-rtdb.firebaseio.com" crossorigin>
+<link rel="preconnect" href="https://homepoint.uno">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* =========================================================================
+   LECTOR DE ETIQUETAS · HOMEPOINT  (público, sin usuario ni clave)
+   Lee el QR de las etiquetas de Reposición (el QR lleva el código interno) y
+   muestra foto, código interno, nombre y códigos de barras.
+   Tres pantallas: inicio (amarillo), cámara (negro) y ficha (blanco).
+   El amarillo es el de las etiquetas de góndola: en la cámara marca el QR
+   encontrado y en la ficha lleva el código interno.
+   ========================================================================= */
+:root {
+  --amarillo: #ffd60a;
+  --tinta: #14161a;
+  --gris: #5d636e;
+  --linea: #dfe2e7;
+  --fondo: #ffffff;
+  --suave: #f3f4f6;
+  --curva: cubic-bezier(.32, .72, 0, 1);
+  --sale: cubic-bezier(.23, 1, .32, 1);
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --lado: max(20px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body {
+  font-family: 'Archivo', 'Helvetica Neue', Arial, sans-serif; font-size: 17px; line-height: 1.4; color: var(--tinta);
+  background: var(--amarillo); overflow: hidden; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%;
+}
+button, input { font: inherit; color: inherit; border: 0; background: none; border-radius: 0; }
+button { cursor: pointer; touch-action: manipulation; }
+svg, img, video { display: block; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }
+#camara :focus-visible { outline-color: var(--amarillo); }
+
+.btn {
+  display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 60px; padding: 0 24px;
+  border-radius: 16px; background: var(--tinta); color: #fff; font-size: 18px; font-weight: 650;
+  transition: transform .14s var(--sale);
+}
+.btn:active { transform: scale(.975); }
+.btn svg { width: 24px; height: 24px; }
+.ico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.pant { position: fixed; inset: 0; visibility: hidden; }
+body[data-v="inicio"] #inicio, body[data-v="camara"] #camara, body[data-v="ficha"] #ficha { visibility: visible; }
+/* La pantalla de atrás sigue a la vista mientras la ficha sube. */
+body[data-v="ficha"] #inicio, body[data-v="ficha"] #camara { transition: visibility 0s .38s; }
+
+/* ---------- Inicio ---------- */
+#inicio {
+  background: var(--amarillo); overflow-y: auto; display: flex; flex-direction: column;
+  padding: calc(var(--sat) + 24px) var(--lado) calc(var(--sab) + 24px);
+}
+.logo { width: 132px; height: auto; }
+.ini { width: 100%; max-width: 420px; margin: auto; padding: 32px 0 8px; }
+/* Réplica de la etiqueta real: 70 × 30 mm, QR a la izquierda. El QR funciona. */
+.etiqueta {
+  aspect-ratio: 70 / 30; background: #fff; border-radius: 8px; display: flex; align-items: center;
+  gap: 5%; padding: 4.5%; box-shadow: 0 1px 1px rgba(90, 66, 0, .16), 0 22px 40px -18px rgba(90, 66, 0, .5);
+}
+.etiqueta svg { flex: none; width: 37%; aspect-ratio: 1; }
+.etiqueta b { display: block; font-size: clamp(17px, 5.6vw, 24px); line-height: 1.06; font-weight: 800; font-stretch: 88%; }
+.etiqueta span { display: block; margin-top: 7px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ini h1 { font-size: clamp(34px, 10vw, 44px); line-height: 1; font-weight: 800; font-stretch: 88%; letter-spacing: -.02em; margin: 34px 0 10px; text-wrap: balance; }
+.ini p { font-size: 17px; max-width: 34ch; }
+.ini .btn { margin-top: 26px; }
+.aviso { margin-top: 18px; padding: 14px 16px; background: #fff; border-radius: 12px; font-size: 15.5px; }
+.aviso b { display: block; font-weight: 700; }
+.mano { margin-top: 14px; display: flex; border-radius: 16px; box-shadow: inset 0 0 0 2px var(--tinta); }
+.mano input { flex: 1; min-width: 0; height: 60px; padding: 0 4px 0 20px; font-size: 18px; font-weight: 550; outline: none; }
+.mano input::placeholder { color: #544500; opacity: 1; }
+.mano:focus-within { background: #fff; }
+.mano button { flex: none; padding: 0 20px; font-weight: 700; border-radius: 16px; }
+
+/* ---------- Cámara ---------- */
+#camara { background: #0b0c0e; color: #fff; overflow: hidden; }
+#video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; }
+#video.on { opacity: 1; }
+.mira {
+  --m: min(68vw, 44vh, 340px);
+  position: absolute; left: 50%; top: 46%; width: var(--m); height: var(--m); transform: translate(-50%, -50%);
+  border-radius: 28px; box-shadow: 0 0 0 200vmax rgba(11, 12, 14, .5); transition: opacity .12s;
+}
+.mira svg { width: 100%; height: 100%; overflow: visible; }
+#camara.leyo .mira { opacity: 0; }
+#marca { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
+#marca polygon { fill: rgba(255, 214, 10, .28); stroke: var(--amarillo); stroke-width: 7; stroke-linejoin: round; }
+#camara.leyo #marca { opacity: 1; }
+#camara.leyo #marca polygon { transform-box: fill-box; transform-origin: center; animation: engancha .2s var(--sale) both; }
+@keyframes engancha { from { transform: scale(1.35); opacity: 0; } }
+.cam-a { position: absolute; left: var(--lado); right: var(--lado); top: calc(var(--sat) + 16px); display: flex; justify-content: space-between; }
+.red { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: rgba(11, 12, 14, .62); color: #fff; transition: transform .14s var(--sale), background-color .15s; }
+.red:active { transform: scale(.94); }
+.red svg { width: 24px; height: 24px; }
+.red[aria-pressed="true"] { background: var(--amarillo); color: var(--tinta); }
+.cam-t { position: absolute; left: var(--lado); right: var(--lado); bottom: calc(var(--sab) + 44px); text-align: center; text-wrap: balance; font-size: 20px; font-weight: 650; }
+
+/* ---------- Ficha ---------- */
+#ficha {
+  z-index: 2; background: var(--fondo); overflow-y: auto; overscroll-behavior: contain; transform: translateY(100%);
+  transition: transform .26s var(--curva), visibility 0s .26s;
+}
+body[data-v="ficha"] #ficha { transform: none; transition: transform .38s var(--curva); }
+.art { min-height: 100%; display: flex; flex-direction: column; }
+#cuerpo { display: contents; }
+.foto { position: relative; width: 100%; height: min(100vw, 45vh); height: min(100vw, 45dvh); padding-top: var(--sat); background: #fff; flex: none; }
+.foto img { width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity .22s; }
+.foto img.on { opacity: 1; }
+.foto.espera::before { content: ''; position: absolute; inset: 0; background: var(--suave); animation: late 1.3s ease-in-out infinite alternate; }
+@keyframes late { to { opacity: .45; } }
+.sinfoto { position: absolute; inset: 0; display: grid; place-items: center; background: var(--suave); color: var(--gris); font-size: 16px; }
+.datos { flex: 1; padding: 0 var(--lado) 28px; }
+/* Código interno: la etiqueta amarilla de góndola, montada sobre la foto. */
+.interno { position: relative; display: inline-block; margin-top: -26px; padding: 10px 18px 9px; background: var(--amarillo); border-radius: 10px; }
+.interno small { display: block; font-size: 14px; font-weight: 600; line-height: 1.2; }
+.interno output { display: block; font-size: clamp(46px, 14vw, 64px); line-height: .98; font-weight: 800; font-stretch: 80%; letter-spacing: -.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.nombre { margin-top: 18px; font-size: clamp(25px, 7.2vw, 38px); line-height: 1.08; font-weight: 750; font-stretch: 88%; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; outline: none; }
+.nombre.espera { width: 78%; height: 1.08em; border-radius: 8px; background: var(--suave); animation: late 1.3s ease-in-out infinite alternate; }
+.barras { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--linea); }
+.barras h2 { font-size: 16px; font-weight: 600; color: var(--gris); }
+.barras ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 24px; margin-top: 14px; }
+.barras button { display: block; width: 100%; text-align: left; border-radius: 4px; }
+.barras button svg { width: 100%; height: 46px; }
+.barras button span { display: block; margin-top: 7px; font-size: clamp(16px, 4.7vw, 19px); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.barras button:active { opacity: .6; }
+.barras p { margin-top: 8px; max-width: 40ch; }
+.falla { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 60px var(--lado) 40px; }
+.falla h1 { font-size: 32px; line-height: 1.06; font-weight: 800; font-stretch: 88%; letter-spacing: -.015em; text-wrap: balance; outline: none; }
+.falla p { margin-top: 12px; color: var(--gris); max-width: 36ch; }
+.falla button { align-self: flex-start; margin-top: 20px; font-weight: 700; text-decoration: underline; text-underline-offset: 5px; min-height: 44px; }
+.pie { position: sticky; bottom: 0; padding: 22px var(--lado) calc(var(--sab) + 18px); background: linear-gradient(rgba(255,255,255,0), #fff 20px); }
+
+@media (hover: hover) {
+  .btn:hover { background: #000; }
+  .barras button:hover span { text-decoration: underline; text-underline-offset: 4px; }
+}
+/* Computadora o tablet apaisada: foto a la izquierda, datos a la derecha. */
+@media (min-width: 820px) {
+  .logo { width: 156px; }
+  .art.ok { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
+  .foto { grid-row: 1 / 3; height: 100vh; height: 100dvh; position: sticky; top: 0; padding: 40px; }
+  .datos { align-self: center; padding: 56px 64px 24px; width: 100%; max-width: 680px; }
+  .interno { margin-top: 0; }
+  .pie { padding: 22px 64px 40px; width: 100%; max-width: 680px; }
+  .pie .btn { max-width: 360px; }
+  .falla { margin: 0 auto; width: 100%; max-width: 520px; }
+  .art:not(.ok) .pie { margin: 0 auto; max-width: 520px; padding: 14px var(--lado) 60px; }
+}
+/* Celular acostado */
+@media (max-height: 480px) and (orientation: landscape) {
+  .ini { padding-top: 16px; }
+  .cam-t { bottom: calc(var(--sab) + 14px); font-size: 17px; }
+  .mira { --m: 56vh; top: 45%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
+}
+</style>
+</head>
+<body data-v="inicio">
+
+<main class="pant" id="inicio">
+  <img class="logo" src="../logo.png" width="500" height="87" alt="HomePoint">
+  <div class="ini">
+    <div class="etiqueta" aria-hidden="true">
+      <svg viewBox="0 0 21 21" shape-rendering="crispEdges"><path d="M0 0h7v1h-7zM10 0h2v1h-2zM14 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM9 1h3v1h-3zM14 1h1v1h-1zM20 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM14 2h1v1h-1zM16 2h3v1h-3zM20 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM14 3h1v1h-1zM16 3h3v1h-3zM20 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM9 4h1v1h-1zM12 4h1v1h-1zM14 4h1v1h-1zM16 4h3v1h-3zM20 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h2v1h-2zM11 5h2v1h-2zM14 5h1v1h-1zM20 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h7v1h-7zM10 7h3v1h-3zM0 8h1v1h-1zM3 8h1v1h-1zM5 8h2v1h-2zM8 8h1v1h-1zM10 8h1v1h-1zM13 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM5 9h1v1h-1zM7 9h3v1h-3zM14 9h1v1h-1zM17 9h1v1h-1zM20 9h1v1h-1zM1 10h2v1h-2zM4 10h1v1h-1zM6 10h2v1h-2zM10 10h1v1h-1zM12 10h2v1h-2zM18 10h3v1h-3zM0 11h3v1h-3zM4 11h2v1h-2zM10 11h2v1h-2zM20 11h1v1h-1zM1 12h1v1h-1zM5 12h4v1h-4zM12 12h1v1h-1zM14 12h1v1h-1zM16 12h2v1h-2zM20 12h1v1h-1zM8 13h4v1h-4zM15 13h3v1h-3zM19 13h2v1h-2zM0 14h7v1h-7zM9 14h1v1h-1zM13 14h1v1h-1zM15 14h1v1h-1zM17 14h2v1h-2zM0 15h1v1h-1zM6 15h1v1h-1zM8 15h1v1h-1zM10 15h4v1h-4zM15 15h3v1h-3zM0 16h1v1h-1zM2 16h3v1h-3zM6 16h1v1h-1zM9 16h1v1h-1zM11 16h1v1h-1zM14 16h4v1h-4zM20 16h1v1h-1zM0 17h1v1h-1zM2 17h3v1h-3zM6 17h1v1h-1zM8 17h1v1h-1zM11 17h1v1h-1zM15 17h1v1h-1zM19 17h2v1h-2zM0 18h1v1h-1zM2 18h3v1h-3zM6 18h1v1h-1zM9 18h1v1h-1zM12 18h1v1h-1zM16 18h1v1h-1zM20 18h1v1h-1zM0 19h1v1h-1zM6 19h1v1h-1zM9 19h2v1h-2zM13 19h5v1h-5zM0 20h7v1h-7zM8 20h2v1h-2zM11 20h2v1h-2zM16 20h1v1h-1zM19 20h1v1h-1z"/></svg>
+      <div><b>DISPENSER AUTOMATICO</b><span>10020</span></div>
+    </div>
+    <h1>Escaneá la etiqueta</h1>
+    <p>Apuntá al QR y mirá la foto, el nombre y los códigos del artículo.</p>
+    <div class="aviso" id="aviso" role="alert" hidden></div>
+    <button class="btn" type="button" id="abrir"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V6a3 3 0 0 1 3-3h2M16 3h2a3 3 0 0 1 3 3v2M21 16v2a3 3 0 0 1-3 3h-2M8 21H6a3 3 0 0 1-3-3v-2"/><path d="M8.5 8.5h7v7h-7z"/></svg>Abrir la cámara</button>
+    <form class="mano" id="mano" autocomplete="off">
+      <input id="codigo" name="codigo" type="text" inputmode="numeric" enterkeyhint="search" maxlength="30" placeholder="O escribí el código" aria-label="Código interno del artículo">
+      <button type="submit">Buscar</button>
+    </form>
+  </div>
+</main>
+
+<section class="pant" id="camara" aria-label="Cámara" inert>
+  <video id="video" playsinline muted></video>
+  <div class="mira" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M1 20V9a8 8 0 0 1 8-8h11M80 1h11a8 8 0 0 1 8 8v11M99 80v11a8 8 0 0 1-8 8H80M20 99H9a8 8 0 0 1-8-8V80"/></svg></div>
+  <svg id="marca" aria-hidden="true"><polygon/></svg>
+  <div class="cam-a">
+    <button class="red" type="button" id="cerrar" aria-label="Cerrar la cámara"><svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <button class="red" type="button" id="luz" aria-label="Linterna" aria-pressed="false" hidden><svg class="ico" viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12L13 2z"/></svg></button>
+  </div>
+  <p class="cam-t" id="camTx" role="status"></p>
+</section>
+
+<section class="pant" id="ficha" aria-label="Artículo" inert>
+  <div class="art" id="art">
+    <div id="cuerpo"></div>
+    <div class="pie"><button class="btn" type="button" id="otro"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V6a3 3 0 0 1 3-3h2M16 3h2a3 3 0 0 1 3 3v2M21 16v2a3 3 0 0 1-3 3h-2M8 21H6a3 3 0 0 1-3-3v-2"/><path d="M8.5 8.5h7v7h-7z"/></svg><span id="otroTx">Escanear otro</span></button></div>
+  </div>
+</section>
+
+<script>
+'use strict';
+// =========================================================================
+// De dónde salen los datos: de "articulos" en Firebase, que ya es de lectura
+// pública. Se piden SÓLO el nombre y los códigos de barras del artículo leído
+// (unos bytes por lectura). A propósito no se usa config.js ni la planilla de
+// Google: tienen precios y costos que esta página no necesita.
+// La foto es siempre homepoint.uno/img/{código}.jpg.
+// El enlace con #código abre el artículo directo: …/qr/#10020
+// =========================================================================
+const BASE = 'https://pedidos-87064-default-rtdb.firebaseio.com/articulos/';
+const FOTOS = 'https://homepoint.uno/img/';
+const CODIGO = /^[A-Za-z0-9_-]{1,30}$/;
+const TX_APUNTAR = 'Apuntá al QR de la etiqueta';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const conTactil = matchMedia('(pointer: coarse)').matches;
+
+function ver(v) {
+  document.body.dataset.v = v;
+  ['inicio', 'camara', 'ficha'].forEach(p => { $(p).inert = p !== v; });
+  document.querySelector('meta[name="theme-color"]').content = v === 'inicio' ? '#ffd60a' : v === 'camara' ? '#0b0c0e' : '#ffffff';
+  if (v === 'inicio' && !conTactil) $('codigo').focus(); // en la PC se puede escribir (o usar una pistola) sin tocar nada
+}
+
+// ---------------------------------------------------------------- datos
+const vistos = new Map(); // código → promesa con { nombre, barras } o null si no existe
+function pedir(codigo) {
+  if (vistos.has(codigo)) return vistos.get(codigo);
+  const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), 10000);
+  const campo = async c => {
+    const r = await fetch(BASE + encodeURIComponent(codigo) + '/' + c + '.json', { signal: corte.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  };
+  const p = Promise.all([campo('Nombre'), campo('CodigoBarras')]).then(([n, b]) => n == null ? null : {
+    nombre: String(n).trim() || codigo,
+    barras: [...new Set(String(b || '').split(',').map(x => x.trim()).filter(Boolean))]
+  });
+  vistos.set(codigo, p);
+  // Sólo se recuerda lo que se encontró: un error o un artículo que falta se vuelve a pedir.
+  p.then(a => { if (!a) vistos.delete(codigo); }, () => vistos.delete(codigo)).then(() => clearTimeout(reloj));
+  return p;
+}
+
+// ---------------------------------------------------------------- códigos de barras dibujados
+// Son códigos reales: se pueden leer con una pistola desde la pantalla.
+const EAN_L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+const EAN_P = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+const invertir = s => s.replace(/./g, c => c === '0' ? '1' : '0');
+function ean13(t) {
+  const d = [...t].map(Number);
+  if (d.reduce((s, n, i) => s + n * (i % 2 ? 3 : 1), 0) % 10) return null; // dígito verificador incorrecto
+  let s = '101';
+  for (let i = 1; i < 13; i++) {
+    const l = EAN_L[d[i]];
+    if (i === 7) s += '01010';
+    s += i > 6 ? invertir(l) : EAN_P[d[0]][i - 1] === 'L' ? l : [...invertir(l)].reverse().join('');
+  }
+  return s + '101';
+}
+const C128 = ('212222222122222221121223121322131222122213122312132212221213221312231212112232122132122231113222123122123221223211' +
+  '221132221231213212223112312131311222321122321221312212322112322211212123212321232121111323131123131321112313132113' +
+  '132311211313231113231311112133112331132131113123113321133121313121211331231131213113213311213131311123311321331121' +
+  '312113312311332111314111221411431111111224111422121124121421141122141221112214112412122114122411142112142211241211' +
+  '221114413111241112134111111242121142121241114212124112124211411212421112421211212141214121412121111143111341131141' +
+  '114113114311411113411311113141114131311141411131211412211214211232').match(/.{6}/g);
+function code128(t) {
+  if (!/^[\x20-\x7e]+$/.test(t)) return null;
+  const v = [104, ...[...t].map(c => c.charCodeAt(0) - 32)];
+  v.push(v.reduce((s, n, i) => s + n * (i || 1), 0) % 103);
+  const anchos = v.map(n => C128[n]).join('') + '2331112';
+  return [...anchos].map((n, i) => (i % 2 ? '0' : '1').repeat(+n)).join('');
+}
+function dibujo(t) {
+  const s = (/^\d{13}$/.test(t) && ean13(t)) || (/^\d{12}$/.test(t) && ean13('0' + t)) || code128(t);
+  if (!s) return '';
+  let d = '';
+  s.replace(/1+/g, (m, i) => { d += 'M' + i + ' 0h' + m.length + 'v1h-' + m.length + 'z'; });
+  return '<svg viewBox="0 0 ' + s.length + ' 1" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '"/></svg>';
+}
+
+// ---------------------------------------------------------------- ficha
+let actual = '';
+async function mostrar(codigo) {
+  actual = codigo;
+  $('otroTx').textContent = hayCamara ? 'Escanear otro' : 'Buscar otro';
+  $('art').className = 'art ok';
+  $('cuerpo').innerHTML =
+    '<div class="foto espera"><img alt=""></div>' +
+    '<div class="datos"><div class="interno"><small>Código interno</small><output>' + esc(codigo) + '</output></div>' +
+    '<h1 class="nombre espera" tabindex="-1" aria-label="Cargando"></h1><div id="lasBarras"></div></div>';
+  $('ficha').scrollTop = 0;
+  const marco = document.querySelector('.foto'), img = marco.querySelector('img');
+  img.onload = () => { marco.classList.remove('espera'); img.classList.add('on'); };
+  img.onerror = () => { marco.className = 'foto'; marco.innerHTML = '<div class="sinfoto">Este artículo no tiene foto</div>'; };
+  img.src = FOTOS + encodeURIComponent(codigo) + '.jpg';
+  ver('ficha');
+
+  let a;
+  try { a = await pedir(codigo); }
+  catch (_) {
+    if (actual === codigo) falla('No pudimos cargar el artículo ' + codigo, 'Revisá la conexión a internet y probá de nuevo.', true);
+    return;
+  }
+  if (actual !== codigo) return; // mientras tanto se escaneó otro
+  if (!a) { falla('No encontramos el artículo ' + codigo, 'Puede que ya no esté en el catálogo o que el código esté mal escrito.', false); return; }
+
+  const h = document.querySelector('.nombre');
+  h.classList.remove('espera'); h.removeAttribute('aria-label');
+  h.textContent = a.nombre; img.alt = a.nombre;
+  document.title = a.nombre + ' · HomePoint';
+  $('lasBarras').innerHTML = '<section class="barras"><h2>' + (a.barras.length > 1 ? 'Códigos de barras' : 'Código de barras') + '</h2>' +
+    (a.barras.length ? '<ul>' + a.barras.map(b => '<li><button type="button" data-copiar="' + esc(b) + '" aria-label="Copiar ' + esc(b) + '">' + dibujo(b) + '<span>' + esc(b) + '</span></button></li>').join('') + '</ul>'
+      : '<p>No tiene. Se identifica con el código interno.</p>') + '</section>';
+  h.focus({ preventScroll: true });
+}
+function falla(titulo, texto, reintentar) {
+  $('art').className = 'art';
+  $('cuerpo').innerHTML = '<div class="falla"><h1 tabindex="-1">' + esc(titulo) + '</h1><p>' + esc(texto) + '</p>' +
+    (reintentar ? '<button type="button" id="reintentar">Reintentar</button>' : '') + '</div>';
+  document.title = 'Lector de etiquetas · HomePoint';
+  $('cuerpo').querySelector('h1').focus({ preventScroll: true });
+}
+$('cuerpo').addEventListener('click', async e => {
+  if (e.target.id === 'reintentar') { mostrar(actual); return; }
+  const b = e.target.closest('[data-copiar]'); if (!b) return;
+  const t = b.querySelector('span');
+  try { await navigator.clipboard.writeText(b.dataset.copiar); t.textContent = 'Copiado'; } catch (_) { return; }
+  setTimeout(() => { t.textContent = b.dataset.copiar; }, 1200);
+});
+
+// ---------------------------------------------------------------- navegación
+// La dirección dice qué se ve (#código): funcionan "atrás" y compartir el enlace.
+function codigoDeUrl() {
+  let h = location.hash.slice(1);
+  try { h = decodeURIComponent(h); } catch (_) {}
+  return CODIGO.test(h) ? h : '';
+}
+function irA(codigo) {
+  if (codigo !== codigoDeUrl()) history.pushState(null, '', '#' + encodeURIComponent(codigo));
+  mostrar(codigo);
+}
+function inicio() {
+  actual = '';
+  document.title = 'Lector de etiquetas · HomePoint';
+  if (location.hash) history.pushState(null, '', location.pathname + location.search);
+}
+window.addEventListener('popstate', () => {
+  const c = codigoDeUrl();
+  if (c) { pausar(); mostrar(c); return; }
+  inicio();
+  if (stream) abrirCamara(); else ver('inicio');
+});
+$('otro').addEventListener('click', () => {
+  // Suele quedar apuntando a la misma etiqueta: se la ignora un momento.
+  omitir = { codigo: actual, hasta: Date.now() + 2000 };
+  inicio();
+  if (hayCamara) abrirCamara(); else ver('inicio');
+});
+$('mano').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = $('codigo').value.trim();
+  if (!t) { $('codigo').focus(); return; }
+  if (!CODIGO.test(t)) { avisar('Ese código no es válido', 'Escribí el código interno, el número que está debajo del nombre en la etiqueta.'); return; }
+  $('codigo').value = ''; $('codigo').blur(); $('aviso').hidden = true;
+  irA(t);
+});
+function avisar(titulo, texto) {
+  $('aviso').innerHTML = '<b>' + esc(titulo) + '</b>' + esc(texto);
+  $('aviso').hidden = false;
+}
+
+// Pistola lectora conectada a la PC: escribe rápido y termina con Enter.
+let tecleado = '', ultimaTecla = 0;
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'codigo' || e.ctrlKey || e.altKey || e.metaKey) return;
+  const t = Date.now();
+  if (t - ultimaTecla > 120) tecleado = '';
+  ultimaTecla = t;
+  if (e.key === 'Enter') {
+    if (tecleado.length >= 3 && CODIGO.test(tecleado)) { e.preventDefault(); pausar(); irA(tecleado); }
+    tecleado = '';
+  } else if (e.key.length === 1) tecleado += e.key;
+});
+
+// ---------------------------------------------------------------- cámara
+const video = $('video');
+let hayCamara = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+let omitir = { codigo: '', hasta: 0 };
+let stream = null, buscando = false, vuelta = 0, apagar = null, txTimer = null;
+
+// Con el lector propio del navegador si lo tiene (Android); si no, jsQR.
+let nativo = null, cargaJs = null;
+function cargarJsQR() {
+  if (!cargaJs) cargaJs = new Promise((ok, mal) => {
+    const s = document.createElement('script');
+    s.src = 'jsqr.min.js'; s.onload = ok; s.onerror = () => { cargaJs = null; mal(new Error('jsQR')); };
+    document.head.appendChild(s);
+  });
+  return cargaJs;
+}
+(async () => { // se prepara antes de abrir la cámara
+  try {
+    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) nativo = new BarcodeDetector({ formats: ['qr_code'] });
+  } catch (_) {}
+  if (!nativo && hayCamara) await cargarJsQR();
+})().catch(() => {});
+
+const lienzo = document.createElement('canvas'), pincel = lienzo.getContext('2d', { willReadFrequently: true });
+// Devuelve { texto, puntos } con los puntos en píxeles del video.
+async function leerCuadro() {
+  if (nativo) {
+    try {
+      const r = (await nativo.detect(video))[0];
+      return r ? { texto: r.rawValue, puntos: r.cornerPoints } : null;
+    } catch (_) { nativo = null; }
+  }
+  if (!window.jsQR) await cargarJsQR();
+  const lado = Math.min(video.videoWidth, video.videoHeight), x0 = (video.videoWidth - lado) / 2, y0 = (video.videoHeight - lado) / 2;
+  const n = Math.min(640, lado), k = lado / n;
+  lienzo.width = lienzo.height = n;
+  pincel.drawImage(video, x0, y0, lado, lado, 0, 0, n, n);
+  const r = window.jsQR(pincel.getImageData(0, 0, n, n).data, n, n, { inversionAttempts: 'dontInvert' });
+  if (!r) return null;
+  const l = r.location;
+  return { texto: r.data, puntos: [l.topLeftCorner, l.topRightCorner, l.bottomRightCorner, l.bottomLeftCorner].map(p => ({ x: x0 + p.x * k, y: y0 + p.y * k })) };
+}
+
+async function abrirCamara() {
+  const yo = ++vuelta;
+  clearTimeout(apagar);
+  $('aviso').hidden = true;
+  $('camara').classList.remove('leyo');
+  decir('');
+  if (!hayCamara) {
+    ver('inicio');
+    avisar('Este navegador no permite usar la cámara', 'Abrí este enlace en Chrome o Safari, o escribí el código acá abajo.');
+    return;
+  }
+  ver('camara');
+  try {
+    if (!stream || !stream.active) {
+      decir('Abriendo la cámara…');
+      const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (yo !== vuelta) { s.getTracks().forEach(t => t.stop()); return; }
+      stream = s; video.srcObject = s;
+      const pista = s.getVideoTracks()[0], puede = pista.getCapabilities ? pista.getCapabilities() : {};
+      if (puede.focusMode && puede.focusMode.includes('continuous')) pista.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+      $('luz').hidden = !puede.torch; $('luz').setAttribute('aria-pressed', 'false');
+    }
+    await video.play();
+  } catch (err) {
+    if (yo !== vuelta) return;
+    cerrarCamara();
+    if (err.name === 'NotAllowedError') avisar('La cámara está bloqueada', 'Permití el uso de la cámara en los ajustes del navegador y volvé a probar, o escribí el código acá abajo.');
+    else if (err.name === 'NotFoundError') { hayCamara = false; avisar('Este equipo no tiene cámara', 'Escribí el código acá abajo.'); }
+    else avisar('No se pudo abrir la cámara', 'Cerrá otras aplicaciones que la estén usando y volvé a probar, o escribí el código acá abajo.');
+    ver('inicio');
+    return;
+  }
+  if (yo !== vuelta) return;
+  video.classList.add('on');
+  decir(TX_APUNTAR);
+  buscando = true;
+  buscar(yo);
+}
+async function buscar(yo) {
+  let r = null;
+  try { if (video.readyState >= 2) r = await leerCuadro(); } catch (err) { console.error(err); }
+  if (!buscando || yo !== vuelta) return;
+  const texto = r && r.texto.trim();
+  const repetido = texto === omitir.codigo && Date.now() < omitir.hasta;
+  if (texto && CODIGO.test(texto) && !repetido) { encontrado(texto, r.puntos, yo); return; }
+  if (texto && !repetido) decir('Ese QR no es de una etiqueta HomePoint', 2200);
+  setTimeout(() => buscar(yo), nativo ? 50 : 70);
+}
+function encontrado(codigo, puntos, yo) {
+  buscando = false;
+  pedir(codigo).catch(() => {}); // los datos y la foto se piden ya, mientras se marca el QR
+  new Image().src = FOTOS + encodeURIComponent(codigo) + '.jpg';
+  try { navigator.vibrate && navigator.vibrate(30); } catch (_) {}
+  video.pause();
+  // Del cuadro del video a la pantalla (el video se muestra en modo "cover").
+  const W = video.clientWidth, H = video.clientHeight, k = Math.max(W / video.videoWidth, H / video.videoHeight);
+  const dx = (W - video.videoWidth * k) / 2, dy = (H - video.videoHeight * k) / 2;
+  $('marca').firstElementChild.setAttribute('points', puntos.map(p => (p.x * k + dx).toFixed(1) + ',' + (p.y * k + dy).toFixed(1)).join(' '));
+  $('camara').classList.add('leyo');
+  decir('');
+  setTimeout(() => { if (yo === vuelta) { pausar(); irA(codigo); } }, 260);
+}
+function decir(t, ms) {
+  clearTimeout(txTimer);
+  if ($('camTx').textContent !== t) $('camTx').textContent = t;
+  if (ms) txTimer = setTimeout(() => decir(TX_APUNTAR), ms);
+}
+// En la ficha la cámara queda lista 20 segundos para que el próximo escaneo sea inmediato.
+function pausar() {
+  vuelta++; buscando = false;
+  if (!stream) return;
+  video.pause();
+  clearTimeout(apagar); apagar = setTimeout(cerrarCamara, 20000);
+}
+function cerrarCamara() {
+  vuelta++; buscando = false; clearTimeout(apagar);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null; video.classList.remove('on');
+}
+$('abrir').addEventListener('click', abrirCamara);
+$('cerrar').addEventListener('click', () => { cerrarCamara(); ver('inicio'); });
+$('luz').addEventListener('click', async () => {
+  const on = $('luz').getAttribute('aria-pressed') !== 'true';
+  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); $('luz').setAttribute('aria-pressed', String(on)); } catch (_) {}
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cerrarCamara(); return; }
+  if (document.body.dataset.v === 'camara') abrirCamara();
+});
+
+// ---------------------------------------------------------------- arranque
+(async () => {
+  const c = codigoDeUrl();
+  if (c) { mostrar(c); return; }
+  ver('inicio');
+  // Si ya dio permiso antes, se abre directo en la cámara (en celulares y tablets).
+  try {
+    const p = conTactil && hayCamara && await navigator.permissions.query({ name: 'camera' });
+    if (p && p.state === 'granted' && document.body.dataset.v === 'inicio') abrirCamara();
+  } catch (_) {}
+})();
+</script>
+</body>
+</html>
