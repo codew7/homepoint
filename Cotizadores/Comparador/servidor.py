@@ -17,7 +17,8 @@ Reutiliza los cotizadores hermanos sin copiarlos (../Correo, ../ViaCargo y
     POST /api/correo/abrir              -> continuar el envio en MiCorreo con el formulario cargado (+ destinatario):
                                            modo "navegador" (Brave del usuario + extension-micorreo) o
                                            "ventana" (navegador aparte de Playwright, cotizador.py --abrir)
-    GET  /api/micorreo/pendiente        -> (extension) envio esperando a ser cargado en MiCorreo
+    GET  /api/micorreo/pendiente?id=    -> (extension) envio esperando a ser cargado en MiCorreo: el de esa
+                                           pestana o, sin id, el ultimo
     POST /api/micorreo/tomar | resultado -> (extension) lo toma / informa como quedo
     GET  /api/micorreo/encargo?id=      -> (interfaz) en que quedo un envio pedido en modo navegador
     POST /api/micorreo/cancelar         -> (interfaz) descarta un envio que nadie tomo
@@ -25,7 +26,10 @@ Reutiliza los cotizadores hermanos sin copiarlos (../Correo, ../ViaCargo y
     GET  /api/pedido?id=                -> un pedido (datos frescos del cliente)
     POST /api/pedidos/login             -> {"email", "password"} de pedidosv2
     POST /api/pedidos/salir             -> borra la sesion de pedidosv2
-    POST /api/correo/credenciales       -> {"email", "password"} de MiCorreo (se guardan en .env)
+    POST /api/correo/login              -> inicia sesion en MiCorreo: {"email", "password"} (se guardan en
+                                           .env si el sitio los acepta) o {} para usar la cuenta guardada;
+                                           409 "otra_sesion" si esta abierta en otro lado ("forzar" la cierra)
+    POST /api/correo/salir              -> cierra la sesion de MiCorreo (no vuelve a entrar sola)
     POST /api/latido | /api/adios       -> la ventana sigue abierta / se cerro (la app instalada
                                            se apaga sola cuando no quedan ventanas)
 
@@ -183,7 +187,7 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(HTTPStatus.OK, limites_valor_declarado())
             return
         if ruta == "/api/micorreo/pendiente":
-            self._micorreo_pendiente((query.get("version") or [""])[0])
+            self._micorreo_pendiente((query.get("version") or [""])[0], (query.get("id") or [""])[0])
             return
         if ruta == "/api/micorreo/encargo":
             with _lock_encargos:
@@ -248,6 +252,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "email": os.environ.get("MICORREO_EMAIL") or "",
                 "sesion_guardada": sesion.exists(),
                 "sesion_fresca": correo_auth._session_is_fresh(),
+                "sesion_cerrada": correo_auth.CERRADA_FILE.exists(),
                 "sesion_minutos": round(edad / 60) if edad is not None else None,
                 "sucursales": sucursales.get("total"),
                 "sucursales_actualizado": sucursales.get("actualizado"),
@@ -264,6 +269,7 @@ class Handler(SimpleHTTPRequestHandler):
             "pedidos": pedidos.estado(),
             "extension": extension_contacto and {**extension_contacto, "hace_segundos": round(time.time() - extension_contacto["cuando"])},
             "extension_carpeta": str(EXTENSION_DIR),
+            "extension_version": _version_extension(),
         }
 
     # ---------- POST ----------
@@ -298,8 +304,12 @@ class Handler(SimpleHTTPRequestHandler):
         elif ruta == "/api/pedidos/salir":
             pedidos.cerrar_sesion()
             self._json(HTTPStatus.OK, pedidos.estado())
-        elif ruta == "/api/correo/credenciales":
-            self._correo_credenciales(datos)
+        elif ruta == "/api/correo/login":
+            self._correo_login(datos)
+        elif ruta == "/api/correo/salir":
+            with _lock_correo:
+                confirmada = correo_auth.cerrar_sesion()
+            self._json(HTTPStatus.OK, {"ok": True, "confirmada": confirmada})
         elif ruta in ("/api/micorreo/tomar", "/api/micorreo/resultado", "/api/micorreo/cancelar"):
             self._micorreo_encargo(ruta.rsplit("/", 1)[1], datos)
         else:
@@ -417,6 +427,9 @@ class Handler(SimpleHTTPRequestHandler):
         if datos.get("modo") != "ventana":
             self._correo_abrir_navegador(datos)
             return
+        if correo_auth.CERRADA_FILE.exists():  # el proceso aparte no tiene como avisarlo
+            self._json(HTTPStatus.CONFLICT, {"error": str(correo_auth.SesionCerrada())})
+            return
         # Modo ventana, igual que el cotizador del Correo: proceso aparte para que la ventana
         # visible no bloquee al servidor (queda abierta hasta que el usuario la cierra).
         try:
@@ -479,31 +492,35 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(HTTPStatus.BAD_REQUEST, {"error": f"Parametros invalidos: {e}"})
             return
         lugar = encargo["sucursal_destino"] or f"CP {encargo['cp']}"
+        if encargo["destinatario"].get("nombre"):
+            lugar = f"{encargo['destinatario']['nombre']} · {lugar}"
         resumen = f"{lugar} · {encargo['largo']}×{encargo['ancho']}×{encargo['alto']} cm · {encargo['peso']} kg"
         id_ = uuid.uuid4().hex[:12]
         with _lock_encargos:
             ahora = time.time()
-            # Un envio nuevo reemplaza a los que nadie tomo (si no, la extension podria cargar uno viejo).
+            # Puede haber varios esperando: cada pestana toma el suyo por el id de la URL. Solo se reemplaza
+            # uno identico (doble clic o reintento), para no cargar dos veces el mismo envio.
             for e in _encargos.values():
-                if e["estado"] == "esperando":
+                if e["estado"] == "esperando" and e["datos"] == {"id": e["id"], **encargo}:
                     e["estado"] = "reemplazado"
             for k in [k for k, e in _encargos.items() if ahora - e["creado"] > ENCARGO_VIGENCIA]:
                 del _encargos[k]
             _encargos[id_] = {"id": id_, "datos": {"id": id_, **encargo}, "resumen": resumen, "creado": ahora,
                               "estado": "esperando", "visto": False, "mensaje": "", "avisos": []}
         try:
-            _abrir_navegador_usuario(ENVIO_CLA_URL)
+            _abrir_navegador_usuario(f"{ENVIO_CLA_URL}#cotizador={id_}")
         except OSError as e:
             self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"No se pudo abrir el navegador: {e}"})
             return
         self._json(HTTPStatus.OK, {"ok": True, "id": id_})
 
-    def _micorreo_pendiente(self, version):
+    def _micorreo_pendiente(self, version, id_):
         global extension_contacto
         extension_contacto = {"version": version, "cuando": time.time()}
         with _lock_encargos:
             ahora = time.time()
-            vivos = [e for e in _encargos.values() if e["estado"] == "esperando" and ahora - e["creado"] < ENCARGO_VIGENCIA]
+            vivos = [e for e in _encargos.values() if e["estado"] == "esperando" and ahora - e["creado"] < ENCARGO_VIGENCIA
+                     and (not id_ or e["id"] == id_)]
             ultimo = max(vivos, key=lambda e: e["creado"], default=None)
             if ultimo:
                 ultimo["visto"] = True
@@ -530,11 +547,15 @@ class Handler(SimpleHTTPRequestHandler):
                     e["estado"] = "cancelado"
                 self._json(HTTPStatus.OK, {"ok": True})
 
-    def _correo_credenciales(self, datos):
-        # Se guardan en el .env de la carpeta de trabajo (el mismo que lee auth.py) y se
-        # aplican al proceso. Con otra cuenta, la sesion guardada ya no sirve.
-        email = str(datos.get("email") or "").strip()
+    def _correo_login(self, datos):
+        # Puede tardar: si el recaptcha rechaza el login automatico, queda una ventana abierta para
+        # entrar a mano (auth.ESPERA_MANUAL_SEGUNDOS). La cuenta se guarda en el .env de la carpeta de
+        # trabajo (el mismo que lee auth.py) recien cuando entro: con datos mal escritos, sigue la anterior.
+        guardado = os.environ.get("MICORREO_EMAIL") or ""
+        email = str(datos.get("email") or "").strip() or guardado
         password = str(datos.get("password") or "")
+        if not password and email == guardado:
+            password = os.environ.get("MICORREO_PASSWORD") or ""
         if not email or not password:
             self._json(HTTPStatus.BAD_REQUEST, {"error": "Falta el email o la contraseña."})
             return
@@ -542,11 +563,21 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(HTTPStatus.BAD_REQUEST, {"error": "El email o la contraseña tienen caracteres no admitidos."})
             return
         with _lock_correo:
-            cambio_cuenta = os.environ.get("MICORREO_EMAIL") != email
-            Path(".env").write_text(f'MICORREO_EMAIL="{email}"\nMICORREO_PASSWORD="{password}"\n', encoding="utf-8")
-            os.environ["MICORREO_EMAIL"], os.environ["MICORREO_PASSWORD"] = email, password
-            if cambio_cuenta:
-                correo_auth.STATE_FILE.unlink(missing_ok=True)
+            try:
+                correo_auth.login_and_save_state(email=email, password=password, forzar=bool(datos.get("forzar")))
+            except correo_auth.OtraSesionActiva as e:
+                self._json(HTTPStatus.CONFLICT, {"error": str(e), "otra_sesion": True})
+                return
+            except RuntimeError as e:
+                self._json(HTTPStatus.BAD_GATEWAY, {"error": str(e)})
+                return
+            except Exception as e:  # Playwright: sin internet o ventana cerrada antes de entrar
+                print(f"login de MiCorreo: {type(e).__name__}: {e}")
+                self._json(HTTPStatus.BAD_GATEWAY, {"error": "No se llegó a iniciar sesión: se cerró la ventana o MiCorreo no respondió."})
+                return
+            if (email, password) != (guardado, os.environ.get("MICORREO_PASSWORD")):
+                Path(".env").write_text(f'MICORREO_EMAIL="{email}"\nMICORREO_PASSWORD="{password}"\n', encoding="utf-8")
+                os.environ["MICORREO_EMAIL"], os.environ["MICORREO_PASSWORD"] = email, password
         self._json(HTTPStatus.OK, {"ok": True, "email": email})
 
     def _actualizar(self, datos):
@@ -605,6 +636,14 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(cuerpo)))
         self.end_headers()
         self.wfile.write(cuerpo)
+
+
+def _version_extension() -> str:
+    # La que trae este cotizador: si la que respondio desde Brave es otra, falta reiniciar Brave.
+    try:
+        return json.loads((EXTENSION_DIR / "manifest.json").read_text(encoding="utf-8"))["version"]
+    except (OSError, ValueError, KeyError):
+        return ""
 
 
 def _abrir_navegador_usuario(url):

@@ -52,7 +52,10 @@
   .pill.ok i { background: var(--ok); box-shadow: 0 0 0 3px rgba(31,122,77,.15); }
   .pill.warn i { background: var(--oro); box-shadow: 0 0 0 3px rgba(183,121,31,.18); }
   .pill.err i { background: var(--err); box-shadow: 0 0 0 3px rgba(180,35,35,.15); }
-  .topbar .acc { margin-left: auto; display: flex; gap: 8px; }
+  .pill button { margin: -2px -6px -2px 2px; padding: 2px 9px; border-radius: 999px; font-size: 12px; line-height: 1.35; white-space: nowrap; }
+  .pill button.entrar { background: var(--correo); }
+  .pill .spin { margin: 0; }
+  .topbar .acc { margin-left: auto; display: flex; gap: 8px; white-space: nowrap; }
 
   /* ---------- Botones ---------- */
   button { font: inherit; cursor: pointer; border-radius: var(--r-s); border: 1px solid transparent; padding: 9px 14px; background: var(--ink); color: #fff; font-weight: 600; transition: transform .08s ease, filter .15s ease, background .15s ease; }
@@ -532,7 +535,11 @@
       <div><label for="cfg_mc_email">Email</label><input id="cfg_mc_email" type="email" autocomplete="off"></div>
       <div><label for="cfg_mc_password">Contraseña</label><input id="cfg_mc_password" type="password" autocomplete="new-password"></div>
     </div>
-    <div class="acciones" style="justify-content:flex-start; margin-top:8px"><button type="button" class="sec chico" id="guardarMicorreo">Guardar cuenta</button></div>
+    <div class="acciones" style="justify-content:flex-start; margin-top:8px">
+      <button type="button" class="correo chico" id="entrarMicorreo">Iniciar sesión</button>
+      <button type="button" class="sec chico" id="salirMicorreo">Cerrar sesión</button>
+    </div>
+    <div class="estado" id="cfgMicorreoEstado"></div>
 
     <h3>Continuar en MiCorreo</h3>
     <label for="cfg_micorreo_modo">Abrir el envío en</label>
@@ -975,6 +982,7 @@
       if (d.provincia) {
         if (!SUCURSALES_PROV[d.provincia]) {
           try { SUCURSALES_PROV[d.provincia] = (await api(`/api/sucursales?provincia=${encodeURIComponent(d.provincia)}`)).sucursales; } catch (e) { SUCURSALES_PROV[d.provincia] = []; }
+          if (d !== destinoElegido) return;  // mientras tanto se eligió otro destino
         }
         lista = SUCURSALES_PROV[d.provincia].map((s) => ({ ...s, nombre: `${s.nombre} (CP ${s.cp})` }));
       }
@@ -1002,6 +1010,9 @@
   //  Pedido asignado (pedidosv2, solo lectura vía /api/pedidos)
   // =====================================================================
   let PEDIDO = null, PEDIDOS = null;
+  let cargaForm = 0;            // sube con cada limpieza: descarta las lecturas que llegan tarde
+  let cotizacionParaPedido = null;  // cotización ya hecha a la que se le va a asignar el pedido que se elija
+  const CAMPOS_DEST = ["dest_nombre", "dest_email", "dest_cod_area", "dest_celular"];
   // Códigos de área de 3 dígitos (sin 0); el 11 es el único de 2 y el resto son de 4.
   const AREAS_3 = new Set("220 221 223 230 236 237 249 260 261 263 264 266 280 291 294 297 299 336 341 342 343 345 348 351 353 358 362 364 370 376 379 380 381 383 385 387 388".split(" "));
   // Separa un teléfono argentino en código de área (sin 0) y número (sin 15), como lo pide MiCorreo.
@@ -1031,7 +1042,7 @@
     if (!p) return;
     const c = p.cliente;
     $("pedNombre").textContent = c.nombre || "Sin nombre";
-    $("pedMeta").innerHTML = `<span class="num">${escapar(p.codigo)}</span> · ${escapar(ESTADO_PED[p.status] || p.status.toLowerCase())}${c.localidad || c.provincia ? " · " + escapar([c.localidad, c.provincia].filter(Boolean).join(", ")) : ""}${p.tipo_entrega ? " · " + escapar(p.tipo_entrega) : ""}${p.paquete ? ` · <span class="num">${Math.ceil(p.paquete.profundo)}×${Math.ceil(p.paquete.ancho)}×${Math.ceil(p.paquete.alto)} cm · ${p.paquete.peso.toLocaleString("es-AR", { maximumFractionDigits: 2 })} kg</span>` : ""}`;
+    $("pedMeta").innerHTML = `<span class="num">${escapar(p.codigo)}</span>${p.status ? " · " + escapar(ESTADO_PED[p.status] || p.status.toLowerCase()) : ""}${c.localidad || c.provincia ? " · " + escapar([c.localidad, c.provincia].filter(Boolean).join(", ")) : ""}${p.tipo_entrega ? " · " + escapar(p.tipo_entrega) : ""}${p.paquete ? ` · <span class="num">${Math.ceil(p.paquete.profundo)}×${Math.ceil(p.paquete.ancho)}×${Math.ceil(p.paquete.alto)} cm · ${p.paquete.peso.toLocaleString("es-AR", { maximumFractionDigits: 2 })} kg</span>` : ""}`;
     validarDestinatario();
   }
   function validarDestinatario() {
@@ -1045,22 +1056,58 @@
     $("pedAyuda").textContent = faltan.length ? `Revisá: ${faltan.join(", ")}. MiCorreo los pide para avisarle al destinatario.${tel ? ` Teléfono en el pedido: ${tel}.` : ""}`
       : (PEDIDO.tel_supuesto ? `✓ Listo para MiCorreo (se tomó el código de área 11 para «${tel}»).` : "✓ Listo para MiCorreo. Podés corregir los datos acá; el pedido no se modifica.");
   }
-  for (const id of ["dest_nombre", "dest_email", "dest_cod_area", "dest_celular"]) $(id).addEventListener("input", validarDestinatario);
-  for (const id of ["dest_nombre", "dest_email", "dest_cod_area", "dest_celular"]) $(id).addEventListener("change", () => { if (ACTUAL) renderPaneles(); });
+  // Corregir el destinatario acá corrige también la cotización a la vista, si es de este mismo pedido.
+  for (const id of CAMPOS_DEST) $(id).addEventListener("input", () => {
+    validarDestinatario();
+    if (!ACTUAL || !PEDIDO || ACTUAL.datos.destinatario?.pedido.id !== PEDIDO.id) return;
+    ACTUAL.datos.destinatario = destinatarioActual(); guardarEnHistorial(ACTUAL); renderPaneles();
+  });
 
-  // Lee el pedido fresco de la base (si falla, usa el del listado) y completa el destinatario.
-  async function asignarPedido(p, { sugerir = true } = {}) {
-    let fresco = p;
-    try { fresco = await api(`/api/pedido?id=${encodeURIComponent(p.id)}`); }
-    catch (e) { if (!p.cliente) { toast("No se pudo leer el pedido: " + e.message); return; } }
-    const c = fresco.cliente, tel = partirTelefono(c.telefono);
-    PEDIDO = { ...fresco, tel_supuesto: !!tel.supuesto };
+  // Deja el formulario como al abrir: lo que no traiga el pedido (o la cotización del historial) que
+  // se carga después no puede quedar del envío anterior. El seguro de Flecha es fijo y se conserva.
+  function limpiarFormulario() {
+    cargaForm++; PEDIDO = null;
+    for (const id of [...CAMPOS_DEST, "largo", "ancho", "alto", "volumen", "peso", "destino"]) $(id).value = "";
+    $("volumen_unidad").value = "cm3"; $("valor").value = VALOR_INICIAL; $("bultos").value = 1;
+    $("origen_cp").value = ORIGEN_INICIAL; $("sucursal_origen").value = CFG.sucursal_origen || "";
+    $("provincia").selectedIndex = -1; $("ayudaProv").textContent = ""; $("sucursal_destino").dataset.ambito = "";
+    elegirDestino(null); $("cbxLista").classList.add("hidden");
+    if (!COTIZANDO) { estado.className = "estado"; estado.textContent = ""; }
+    refrescarFormulario();
+  }
+  function refrescarFormulario() { renderPedido(); renderAnalisis(); renderAyudaValor(); resolverOrigen(); renderHintsCache(); }
+  // La comparativa a la vista es de otro envío: queda en el historial.
+  function cerrarResultado() { ACTUAL = null; $("resultado").classList.add("hidden"); $("paneles").classList.add("hidden"); }
+
+  // Lee el pedido fresco de la base (si falla, usa el del listado).
+  async function leerPedido(p) {
+    try { return await api(`/api/pedido?id=${encodeURIComponent(p.id)}`); }
+    catch (e) { if (p.cliente) return p; throw e; }
+  }
+  function fijarPedido(p) {
+    const c = p.cliente, tel = partirTelefono(c.telefono);
+    PEDIDO = { ...p, tel_supuesto: !!tel.supuesto };
     $("dest_nombre").value = c.nombre; $("dest_email").value = c.email;
     $("dest_cod_area").value = tel.cod_area; $("dest_celular").value = tel.celular;
-    if (sugerir && fresco.paquete) cargarPaquetePedido(fresco.paquete);
-    renderPedido(); cerrarLaterales();
-    if (sugerir) sugerirDestino(c, fresco.tipo_entrega);
-    if (ACTUAL) renderPaneles();
+  }
+  // Importa un pedido: se limpia todo y se carga solo lo que trae (destinatario, paquete y destino).
+  async function asignarPedido(p) {
+    limpiarFormulario(); cerrarResultado(); cerrarLaterales();
+    const carga = cargaForm, fresco = await leerPedido(p);
+    if (carga !== cargaForm) return;
+    fijarPedido(fresco);
+    if (fresco.paquete) cargarPaquetePedido(fresco.paquete);
+    renderPedido();
+    sugerirDestino(fresco.cliente, fresco.tipo_entrega);
+  }
+  // Suma el destinatario de un pedido a una cotización ya hecha, sin cambiarle el paquete ni el destino.
+  async function asignarPedidoACotizacion(p, c) {
+    cargarCotizacion(c); cerrarLaterales();
+    const carga = cargaForm, fresco = await leerPedido(p);
+    if (carga !== cargaForm) return;
+    fijarPedido(fresco); renderPedido();
+    c.datos.destinatario = destinatarioActual(); guardarEnHistorial(c);
+    if (c === ACTUAL) renderPaneles();
   }
   // Peso y tamaño cargados en pedidosv2 ({alto, ancho, profundo} en cm, peso en kg): el profundo va a Largo.
   // Los cm se redondean hacia arriba porque el formulario usa medidas enteras.
@@ -1070,17 +1117,18 @@
     $("peso").value = String(Math.round(pq.peso * 100) / 100).replace(".", ",");
     renderAnalisis();
   }
-  function quitarPedido() { PEDIDO = null; renderPedido(); if (ACTUAL) renderPaneles(); }
+  function quitarPedido() { PEDIDO = null; for (const id of CAMPOS_DEST) $(id).value = ""; renderPedido(); }
   // Propone el destino según la localidad del cliente: si hay una única coincidencia exacta, la elige.
   // Los nombres de sucursal del Correo traen sufijo («VALLE MARIA - MUNICIPALIDAD»): se compara lo previo a « - ».
   const sinSufijo = (s) => s.split(" - ")[0].trim();
   function sugerirDestino(c, tipoEntrega) {
-    const n = normalizar(c.localidad); if (!n || !DESTINOS) return;
+    const n = normalizar(c.localidad);
+    if (!n) { toast("El pedido no tiene localidad: buscá el destino a mano."); return; }
+    if (!DESTINOS) { $("destino").value = titulo(c.localidad); return; }
     const prov = provinciaPedido(c.provincia), igual = (s) => s === n || sinSufijo(s) === n;
     const coincide = (d) => igual(d.nombre) || d.alias.some(igual);
     const sucursalDe = (d) => (d.correo.sucursales.find((s) => igual(normalizar(s.nombre)))
       || d.correo.sucursales.find((s) => normalizar(s.nombre).startsWith(n + " ")) || {}).codigo;
-    if (destinoElegido && coincide(destinoElegido)) return;
     const candidatos = buscarDestinos(c.localidad, 200).filter((d) => !prov || !d.provincia || d.provincia === prov);
     let exactos = candidatos.filter(coincide);
     // Sin coincidencia exacta: sucursales cuyo nombre arranca con la localidad («LANUS OESTE BURBUJAS»).
@@ -1092,9 +1140,6 @@
     if (exactos.length > 1 && tipoEntrega === "Correo Argentino") filtrar((d) => d.correo.sucursales.length);
     if (exactos.length > 1 && tipoEntrega === "Via Cargo") filtrar((d) => d.viacargo);
     if (exactos.length === 1) { elegirDestino(exactos[0], sucursalDe(exactos[0])); toast(`Destino según el pedido: ${exactos[0].nombre_bonito} (${exactos[0].cp}).`); return; }
-    // Sin coincidencias se respeta el destino ya elegido; con varias, hay que elegir el CP.
-    if (destinoElegido && !exactos.length) return;
-    elegirDestino(null);
     $("destino").value = titulo(c.localidad); renderCbx($("destino").value); $("destino").focus();
     toast(exactos.length ? `«${titulo(c.localidad)}» tiene varios códigos postales: elegí el correcto.` : `No encontré «${titulo(c.localidad)}» en el catálogo: buscá el destino a mano.`);
   }
@@ -1137,14 +1182,14 @@
       </div>`;
     }).join("") + (lista.length > 80 ? `<div class="detalle">… y ${lista.length - 80} más: afiná la búsqueda.</div>` : "");
   }
-  const elegirDeLista = (el) => { const p = (PEDIDOS || []).find((x) => x.id === el.dataset.ped); if (p) asignarPedido(p); };
+  const elegirDeLista = (el) => { const p = (PEDIDOS || []).find((x) => x.id === el.dataset.ped); if (!p) return; if (cotizacionParaPedido) asignarPedidoACotizacion(p, cotizacionParaPedido); else asignarPedido(p); };
   $("listaPedidos").addEventListener("click", (ev) => { const el = ev.target.closest("[data-ped]"); if (el) elegirDeLista(el); });
   $("listaPedidos").addEventListener("keydown", (ev) => { const el = ev.target.closest("[data-ped]"); if (el && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); elegirDeLista(el); } });
   $("filtroPedidos").addEventListener("input", renderPedidos);
   $("filtroPedidos").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { const el = $("listaPedidos").querySelector("[data-ped]"); if (el) { ev.preventDefault(); elegirDeLista(el); } } });
-  const abrirPedidos = () => { abrirLateral("drawerPedidos"); cargarPedidos(); };
-  $("btnPedido").addEventListener("click", abrirPedidos);
-  $("pedCambiar").addEventListener("click", abrirPedidos);
+  const abrirPedidos = (cotizacion = null) => { cotizacionParaPedido = cotizacion; abrirLateral("drawerPedidos"); cargarPedidos(); };
+  $("btnPedido").addEventListener("click", () => abrirPedidos());
+  $("pedCambiar").addEventListener("click", () => abrirPedidos());
   $("pedQuitar").addEventListener("click", quitarPedido);
   $("pedActualizar").addEventListener("click", () => cargarPedidos(true));
   $("pedSalir").addEventListener("click", async () => {
@@ -1214,7 +1259,8 @@
   // =====================================================================
   //  Cotizar (en paralelo, resultados progresivos)
   // =====================================================================
-  let ACTUAL = null;  // cotización en curso / última
+  let ACTUAL = null;  // cotización a la vista
+  let COTIZANDO = null;  // la que tiene consultas en curso (puede no ser la que está a la vista)
   // Solo envíos de sucursal a sucursal: Paq.ar Clásico y Vía Cargo Estándar (agencia → agencia).
   const DEF_SERV = {
     correo_sucursal: { empresa: "correo", entrega: "sucursal", titulo: "Correo Argentino · Paq.ar" },
@@ -1287,7 +1333,7 @@
       return t;
     });
     ACTUAL = { id: Date.now(), fecha: Date.now(), datos, destino: { cp: d.cp, nombre: d.nombre_bonito, provincia: d.provincia }, trabajos, an: analisisDe(datos), agencias: null };
-    const cot = ACTUAL;
+    const cot = COTIZANDO = ACTUAL;
 
     btn.disabled = true; estado.className = "estado"; estado.innerHTML = '<span class="spin"></span>Consultando…';
     renderResultado();
@@ -1321,16 +1367,20 @@
         if (!t.filas.length) throw new Error("El sitio no devolvió precios para estos parámetros.");
         t.estado = "ok"; guardarCache(t.clave, t.r);
       } catch (e) { t.estado = "error"; t.error = e.message; }
-      if (cot === ACTUAL) { renderResultado(); guardarEnHistorial(cot); }
+      guardarEnHistorial(cot);
+      if (cot === ACTUAL) renderResultado();
     };
     // Todas las consultas en paralelo (el servidor serializa las del Correo).
     const correo = trabajos.filter((t) => t.def.empresa === "correo"), otros = trabajos.filter((t) => t.def.empresa !== "correo");
     await Promise.all([...otros.map(correr), (async () => { for (const t of correo) await correr(t); })(), pAgencias]);
-    if (cot === ACTUAL) {
-      guardarEnHistorial(cot); renderResultado(); renderHintsCache();
+    guardarEnHistorial(cot); renderHintsCache();
+    if (cot === ACTUAL) renderResultado();
+    if (cot === COTIZANDO) {
+      COTIZANDO = null;
       const errores = trabajos.filter((t) => t.estado === "error").length;
       estado.className = "estado" + (errores ? " err" : ""); estado.textContent = errores ? `${errores} consulta${errores > 1 ? "s" : ""} con error (ver comparativa).` : "";
       btn.disabled = false;
+      if (correo.some((t) => t.fuente === "live")) cargarEstado();  // la consulta pudo iniciar o renovar la sesión
     }
   });
 
@@ -1405,7 +1455,7 @@
     let html = `<div class="cab"><div class="t"><img src="/logo-correo.png" alt=""> Correo Argentino · Paq.ar</div><div class="acciones">${tc.filter((t) => t.estado === "ok").map((t) => `<button type="button" class="sec chico" data-abrir="${t.def.entrega}" title="Abrir MiCorreo con esta cotización cargada para completar el destinatario y pagar">Continuar en MiCorreo</button>`).join("")}</div></div>`;
     if (tc.some((t) => t.estado === "ok")) {
       const dst = destinatarioPara(c);
-      html += `<div class="in detalle">${dst ? `<b>Destinatario para MiCorreo:</b> ${escapar(dst.nombre || "sin nombre")}${dst.cod_area || dst.celular ? ` · cel. (${escapar(dst.cod_area)}) ${escapar(dst.celular)}` : ""}${dst.email ? ` · ${escapar(dst.email)}` : ""} · pedido <span class="num">${escapar(dst.pedido.codigo)}</span>`
+      html += `<div class="in detalle">${dst ? `<b>Destinatario para MiCorreo:</b> ${escapar(dst.nombre || "sin nombre")}${dst.cod_area || dst.celular ? ` · cel. (${escapar(dst.cod_area)}) ${escapar(dst.celular)}` : ""}${dst.email ? ` · ${escapar(dst.email)}` : ""} · pedido <span class="num">${escapar(dst.pedido.codigo)}</span> · <a href="#" data-asignar>cambiar</a>`
         : `Sin pedido asignado: el destinatario se completa a mano en MiCorreo. <a href="#" data-asignar>Asignar pedido</a>`}</div>`;
     }
     if (!tc.length) html += `<div class="in vacio">No se consultó al Correo.</div>`;
@@ -1426,7 +1476,7 @@
     }
     $("panelCorreo").innerHTML = html;
     $("panelCorreo").querySelectorAll("[data-abrir]").forEach((b) => b.addEventListener("click", () => abrirMiCorreo(b.dataset.abrir, c, b)));
-    $("panelCorreo").querySelector("[data-asignar]")?.addEventListener("click", (ev) => { ev.preventDefault(); abrirPedidos(); });
+    $("panelCorreo").querySelector("[data-asignar]")?.addEventListener("click", (ev) => { ev.preventDefault(); abrirPedidos(c); });
 
     // ---- Vía Cargo ----
     const tv = c.trabajos.filter((t) => t.def.empresa === "viacargo");
@@ -1493,8 +1543,8 @@
       <div class="detalle" style="margin-top:6px">Seguro = 5 % del valor declarado · pago en destino = +15 % del flete · IVA 21 % · total redondeado a miles.</div>`;
   }
 
-  // El pedido asignado ahora en el formulario manda; si no hay, el que se guardó con la cotización.
-  const destinatarioPara = (c) => destinatarioActual() || c.datos.destinatario || null;
+  // Siempre el que se guardó con la cotización: el formulario puede tener cargado otro envío.
+  const destinatarioPara = (c) => c.datos.destinatario || null;
   async function abrirMiCorreo(entrega, c, boton) {
     const datos = c.datos, dst = destinatarioPara(c);
     const cuerpo = { provincia: datos.provincia, entrega, cp: datos.destino_cp, sucursal_destino: datos.sucursal_destino, sucursal_origen: datos.sucursal_origen, peso: datos.peso, largo: datos.largo, ancho: datos.ancho, alto: datos.alto, valor: datos.valor,
@@ -1517,19 +1567,19 @@
   // Modo navegador: sigue el envío hasta que la extensión de Brave informa cómo quedó. Si en 25 s
   // ninguna página de MiCorreo lo vio, probablemente falta la extensión: se ofrece la ventana aparte.
   async function seguirEnvio(id, cuerpo) {
-    const inicio = Date.now();
+    const inicio = Date.now(), cual = cuerpo.destinatario?.nombre ? `el envío de ${cuerpo.destinatario.nombre}` : `el envío a ${cuerpo.sucursal_destino || "CP " + cuerpo.cp}`;
     let esperandoSesion = 0;
     while (Date.now() - inicio < 15 * 60 * 1000) {
       await new Promise((r) => setTimeout(r, 1500));
       let e;
       try { e = await api(`/api/micorreo/encargo?id=${id}`); } catch (err) { if (/desconocido/.test(err.message)) return; continue; }
-      if (e.estado === "listo") { toast(e.avisos.length ? "MiCorreo quedó cargado en Brave. Ojo: " + e.avisos.join(" ") : "MiCorreo quedó cargado en Brave: elegí el servicio y seguí con el pago."); return; }
-      if (e.estado === "error") { alert("La extensión no pudo completar todo el formulario de MiCorreo: " + e.mensaje + "\n\nLo que falte se puede cargar a mano en Brave."); return; }
+      if (e.estado === "listo") { toast(`Cargado en Brave ${cual}${e.avisos.length ? ". Ojo: " + e.avisos.join(" ") : ": elegí el servicio y seguí con el pago."}`); return; }
+      if (e.estado === "error") { alert(`La extensión no pudo completar ${cual} en MiCorreo: ` + e.mensaje + "\n\nLo que falte se puede cargar a mano en Brave."); return; }
       if (e.estado !== "esperando" && e.estado !== "tomado") return;  // reemplazado por otro envío o cancelado
       if (e.estado === "esperando" && e.visto && ++esperandoSesion === 3) toast("Iniciá sesión en MiCorreo en Brave: después el formulario se completa solo.");
       if (e.estado === "esperando" && !e.visto && Date.now() - inicio > 25000) {
         await api("/api/micorreo/cancelar", { id }).catch(() => {});
-        if (confirm("Brave no avisó que haya recibido el envío. Puede faltar la extensión del cotizador (Configuración → Continuar en MiCorreo).\n\n¿Abrirlo ahora en una ventana aparte?"))
+        if (confirm(`Brave no avisó que haya recibido ${cual}.` + " Puede faltar la extensión del cotizador (Configuración → Continuar en MiCorreo).\n\n¿Abrirlo ahora en una ventana aparte?"))
           abrirEnVentana(cuerpo).catch((err) => alert("No se pudo abrir MiCorreo: " + err.message));
         return;
       }
@@ -1611,20 +1661,37 @@
     if (b.dataset.del) { store("comparador:historial", hist.filter((x) => x.id !== h.id)); renderHistorial(); return; }
     if (b.dataset.ficha) { abrirFicha(rehidratar(h)); return; }
     if (b.dataset.ver) { ACTUAL = rehidratar(h); renderResultado(); cerrarLaterales(); $("resultado").scrollIntoView({ behavior: "smooth" }); return; }
-    // Repetir: cargar el formulario con los datos de esa cotización.
-    const d = h.datos;
-    form.elements.modo.value = d.modo || "medidas"; actualizarModo(false);
-    $("largo").value = d.largo; $("ancho").value = d.ancho; $("alto").value = d.alto;
-    if (d.modo === "volumen" && d.volumen_cm3) { $("volumen").value = String(d.volumen_cm3); $("volumen_unidad").value = "cm3"; }
-    $("peso").value = String(d.peso).replace(".", ","); $("valor").value = d.valor;
-    $("origen_cp").value = d.origen_cp || ORIGEN_INICIAL; $("sucursal_origen").value = d.sucursal_origen || "";
-    if (d.seguro_fc != null) { $("seguro_fc").value = d.seguro_fc ? String(d.seguro_fc) : ""; store("comparador:seguro_fc", $("seguro_fc").value); }
-    if (porCp.get(d.destino_cp)) elegirDestino(porCp.get(d.destino_cp), d.sucursal_destino);
-    if (d.provincia) $("provincia").value = d.provincia;
-    if (d.destinatario && d.destinatario.pedido) asignarPedido({ id: d.destinatario.pedido.id }, { sugerir: false });
-    renderAnalisis(); renderAyudaValor(); resolverOrigen(); cerrarLaterales();
+    // Repetir: el formulario y la comparativa quedan los dos con esa cotización.
+    ACTUAL = rehidratar(h); cargarCotizacion(ACTUAL); renderResultado(); cerrarLaterales();
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
+  // Carga el formulario con los datos de una cotización, incluido el destinatario tal como se guardó.
+  function cargarCotizacion(c) {
+    const d = c.datos, destino = porCp.get(d.destino_cp);
+    limpiarFormulario();
+    form.elements.modo.value = d.modo || "medidas"; actualizarModo(false);
+    $("largo").value = d.largo; $("ancho").value = d.ancho; $("alto").value = d.alto;
+    if (d.modo === "volumen" && d.volumen_cm3) $("volumen").value = String(d.volumen_cm3);
+    $("peso").value = String(d.peso).replace(".", ","); $("valor").value = d.valor; $("bultos").value = d.bultos || 1;
+    $("origen_cp").value = d.origen_cp || ORIGEN_INICIAL; $("sucursal_origen").value = d.sucursal_origen || "";
+    if (d.seguro_fc != null) { $("seguro_fc").value = d.seguro_fc ? String(d.seguro_fc) : ""; store("comparador:seguro_fc", $("seguro_fc").value); }
+    if (destino) {
+      // La sucursal pudo elegirse de toda la provincia: en la lista del CP no estaría.
+      if (d.sucursal_destino && !destino.correo.sucursales.some((s) => s.codigo === d.sucursal_destino)) $("sucursal_destino").dataset.ambito = "provincia:" + destino.cp;
+      elegirDestino(destino, d.sucursal_destino);
+    } else $("destino").value = d.destino_nombre || d.destino_cp || "";
+    if (d.provincia) $("provincia").value = d.provincia;
+    const dst = d.destinatario;
+    if (dst && dst.pedido) {
+      PEDIDO = { id: dst.pedido.id, codigo: dst.pedido.codigo, status: "", cliente: { nombre: dst.pedido.nombre || "" } };
+      $("dest_nombre").value = dst.nombre || ""; $("dest_email").value = dst.email || "";
+      $("dest_cod_area").value = dst.cod_area || ""; $("dest_celular").value = dst.celular || "";
+      // Los datos que faltan del pedido (estado, localidad) son solo informativos: si no se pueden leer, sigue igual.
+      const carga = cargaForm;
+      leerPedido(dst.pedido).then((p) => { if (carga === cargaForm && PEDIDO && PEDIDO.id === p.id) { PEDIDO = p; renderPedido(); } }).catch(() => {});
+    }
+    refrescarFormulario();
+  }
   $("filtroHist").addEventListener("input", renderHistorial);
   $("borrarHistorial").addEventListener("click", () => { if (confirm("¿Vaciar todo el historial?")) { store("comparador:historial", []); renderHistorial(); } });
   function descargar(nombre, contenido, tipo) {
@@ -1651,13 +1718,15 @@
   document.querySelectorAll("[data-cerrar]").forEach((b) => b.addEventListener("click", cerrarLaterales));
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") cerrarLaterales(); if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") { form.requestSubmit(); } });
   $("btnHistorial").addEventListener("click", () => { renderHistorial(); abrirLateral("drawerHist"); });
-  $("btnConfig").addEventListener("click", () => { cargarCfgEnForm(); abrirLateral("drawerCfg"); });
+  $("btnConfig").addEventListener("click", () => { if (!mcOcupado) $("cfgMicorreoEstado").textContent = ""; cargarCfgEnForm(); abrirLateral("drawerCfg"); });
   const CFG_CAMPOS = ["negocio", "contacto", "firma", "recargo_pct", "recargo_fijo", "redondeo", "sucursal_origen", "validez", "plazo_clasico", "micorreo_modo", "flecha_vol", "flecha_factor"];
   function cargarCfgEnForm() { for (const k of CFG_CAMPOS) $("cfg_" + k).value = CFG[k] ?? ""; renderCfgCatalogos(); renderCfgMicorreo(); renderCfgExtension(); cargarEstado().then(renderCfgExtension); }
   function renderCfgExtension() {
-    const x = ESTADO && ESTADO.extension;
-    $("cfgExtension").className = "ayuda" + (x ? " ok" : "");
-    $("cfgExtension").textContent = x
+    const x = ESTADO && ESTADO.extension, vieja = x && ESTADO.extension_version && x.version !== ESTADO.extension_version;
+    $("cfgExtension").className = "ayuda" + (vieja ? " err" : x ? " ok" : "");
+    $("cfgExtension").textContent = vieja
+      ? `La extensión de Brave quedó en la versión ${x.version} y ya está la ${ESTADO.extension_version}: cerrá todas las ventanas de Brave y volvé a abrirlo para que se actualice.`
+      : x
       ? `✓ Extensión conectada (versión ${x.version}): respondió hace ${x.hace_segundos < 90 ? "un momento" : Math.round(x.hace_segundos / 60) + " min"}.`
       : "La extensión completa MiCorreo en tu Brave, donde tenés abiertas tus cuentas (Mercado Pago, etc.). Todavía no se conectó desde que abriste el cotizador: se conecta cuando abrís MiCorreo en Brave.";
   }
@@ -1666,20 +1735,72 @@
   }
   $("copiarDirExt").addEventListener("click", () => copiar("brave://extensions", "Dirección copiada: pegala en la barra de Brave."));
   $("copiarRutaExt").addEventListener("click", () => ESTADO && copiar(ESTADO.extension_carpeta, "Ruta copiada: pegala en la ventana de «Cargar descomprimida»."));
-  function renderCfgMicorreo() {
-    const c = ESTADO && ESTADO.correo; if (!c) return;
-    $("cfg_mc_email").value = c.email || ""; $("cfg_mc_password").value = "";
-    $("cfg_mc_password").placeholder = c.credenciales ? "(guardada)" : "";
-    $("cfgMicorreo").className = "ayuda" + (c.credenciales ? " ok" : " err");
-    $("cfgMicorreo").textContent = c.credenciales ? "✓ Cuenta guardada en esta PC. Para cambiarla, escribí el email y la contraseña nuevos."
-      : "Falta la cuenta: sin ella el Correo no se puede cotizar (Vía Cargo funciona igual).";
+  // ---------- Sesión de MiCorreo (píldora de la barra y Configuración) ----------
+  let mcOcupado = "";  // "entrando" | "saliendo" mientras dura la operación
+  function sesionCorreo() {
+    const c = ESTADO.correo;
+    if (mcOcupado) return { cls: "warn", texto: mcOcupado === "entrando" ? "iniciando sesión…" : "cerrando sesión…", ayuda: "" };
+    if (!c.credenciales) return { cls: "err", texto: "sin cuenta", accion: "entrar", ayuda: "Falta la cuenta de MiCorreo: sin ella el Correo no se puede cotizar (Vía Cargo y Flecha Carga funcionan igual)." };
+    if (c.sesion_cerrada) return { cls: "err", texto: "sesión cerrada", accion: "entrar", ayuda: "Sesión cerrada: el Correo no se cotiza hasta que la inicies." };
+    if (!c.sesion_fresca) return { cls: "warn", texto: c.sesion_guardada ? "sesión vencida" : "sin sesión", accion: "entrar", ayuda: "Iniciala ahora o dejá que se inicie sola en la próxima cotización (puede abrirse un navegador)." };
+    return { cls: "ok", texto: "sesión iniciada", accion: "salir", ayuda: `Sesión iniciada con ${c.email}.` };
   }
-  $("guardarMicorreo").addEventListener("click", async () => {
-    const b = $("guardarMicorreo"); b.disabled = true;
-    try { await api("/api/correo/credenciales", { email: $("cfg_mc_email").value, password: $("cfg_mc_password").value }); await cargarEstado(); renderCfgMicorreo(); toast("Cuenta de MiCorreo guardada."); }
-    catch (e) { alert("No se pudo guardar la cuenta: " + e.message); }
-    finally { b.disabled = false; }
+  function pildoraCorreo() {
+    const x = sesionCorreo();
+    return `<span class="pill ${x.cls}" title="${escapar(x.ayuda)}">${mcOcupado ? '<span class="spin"></span>' : "<i></i>"} Correo Argentino: ${x.texto}${x.accion ? ` <button type="button" class="${x.accion === "entrar" ? "entrar" : "sec"}" data-mc="${x.accion}">${x.accion === "entrar" ? "Iniciar sesión" : "Cerrar sesión"}</button>` : ""}</span>`;
+  }
+  function renderCfgMicorreo(conCampos = true) {
+    if (!ESTADO || !ESTADO.correo) return;
+    const c = ESTADO.correo, x = sesionCorreo();
+    if (conCampos) { $("cfg_mc_email").value = c.email || ""; $("cfg_mc_password").value = ""; }
+    $("cfg_mc_password").placeholder = c.credenciales ? "(guardada)" : "";
+    if (!mcOcupado) {
+      $("cfgMicorreo").className = "ayuda" + (x.cls === "warn" ? "" : " " + x.cls);
+      $("cfgMicorreo").textContent = x.ayuda + (c.credenciales ? " Para usar otra cuenta, escribí el email y la contraseña y tocá «Iniciar sesión»." : "");
+    }
+    $("entrarMicorreo").disabled = $("salirMicorreo").disabled = !!mcOcupado;
+    $("salirMicorreo").classList.toggle("hidden", !c.credenciales || c.sesion_cerrada);
+  }
+  function renderSesionCorreo() { const p = $("pills").firstElementChild; if (p && ESTADO) p.outerHTML = pildoraCorreo(); renderCfgMicorreo(false); }
+  async function operarMicorreo(cual, ruta, cuerpo, listo) {
+    if (mcOcupado) return;
+    const aviso = $("cfgMicorreoEstado");
+    mcOcupado = cual; renderSesionCorreo();
+    aviso.className = "estado";
+    aviso.innerHTML = `<span class="spin"></span>${cual === "entrando" ? "Iniciando sesión… Se abre una ventana del navegador y se completa sola. Si queda esperando, terminá el ingreso a mano ahí." : "Cerrando sesión en MiCorreo…"}`;
+    let error = "", r = {}, desistio = false;
+    try {
+      try { r = await api(ruta, cuerpo); }
+      catch (e) {
+        // MiCorreo admite una sola sesión por cuenta.
+        if (!(e.datos && e.datos.otra_sesion)) throw e;
+        if (!confirm("La cuenta de MiCorreo ya está abierta en otro lugar (tu navegador, otra PC u otro cotizador).\n\n¿Cerrar esa sesión y entrar acá?")) desistio = true;
+        else r = await api(ruta, { ...cuerpo, forzar: true });
+      }
+    } catch (e) { error = e.message; }
+    if (r.confirmada === false) error = "La sesión se cerró en esta PC, pero MiCorreo no confirmó el cierre. Si al entrar en otro lado dice que hay una sesión activa, volvé a tocar «Ingresar» ahí.";
+    mcOcupado = ""; await cargarEstado(); renderCfgMicorreo(!error);
+    aviso.className = "estado" + (error ? " err" : ""); aviso.textContent = error;
+    if (!error) { toast(desistio ? "No se inició sesión: la cuenta sigue abierta en otro lugar." : listo); return; }
+    // Desde la barra no se ve el aviso de Configuración: se abre ahí, con los campos a mano.
+    if (!$("drawerCfg").classList.contains("on")) irACuentaCorreo();
+  }
+  function irACuentaCorreo() {
+    if (!$("drawerCfg").classList.contains("on")) { cargarCfgEnForm(); abrirLateral("drawerCfg"); }
+    $("cfgMicorreo").previousElementSibling.scrollIntoView({ block: "start" });
+    setTimeout(() => $($("cfg_mc_email").value ? "cfg_mc_password" : "cfg_mc_email").focus({ preventScroll: true }), 260);
+  }
+  const entrarMicorreo = (cuerpo) => operarMicorreo("entrando", "/api/correo/login", cuerpo, "Sesión de Correo Argentino iniciada.");
+  const salirMicorreo = () => operarMicorreo("saliendo", "/api/correo/salir", {}, "Sesión de Correo Argentino cerrada.");
+  $("pills").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-mc]"); if (!b) return;
+    if (b.dataset.mc === "salir") salirMicorreo();
+    else if (ESTADO.correo.credenciales) { toast("Iniciando sesión: se abre una ventana del navegador y se completa sola."); entrarMicorreo({}); }
+    else irACuentaCorreo();
   });
+  $("entrarMicorreo").addEventListener("click", () => entrarMicorreo({ email: $("cfg_mc_email").value, password: $("cfg_mc_password").value }));
+  $("salirMicorreo").addEventListener("click", salirMicorreo);
+  $("cfg_mc_password").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); $("entrarMicorreo").click(); } });
   // Respaldo: todas las claves comparador:* de localStorage en un JSON.
   $("exportRespaldo").addEventListener("click", () => {
     const claves = {};
@@ -1727,10 +1848,10 @@
   async function cargarEstado() {
     try {
       ESTADO = await api("/api/estado");
-      const c = ESTADO.correo, v = ESTADO.viacargo;
+      const v = ESTADO.viacargo;
       LIMITES_VC = v.limites || LIMITES_VC; renderAyudaValor();
       $("pills").innerHTML = `
-        <span class="pill ${!c.credenciales ? "err" : c.sesion_fresca ? "ok" : "warn"}" title="${c.credenciales ? (c.sesion_fresca ? `Sesión de MiCorreo vigente (${c.sesion_minutos} min)` : "La sesión de MiCorreo venció: la primera consulta vuelve a iniciar sesión (puede abrir un navegador)") : "Falta la cuenta de MiCorreo: cargala en Configuración"}"><i></i> MiCorreo ${!c.credenciales ? "sin credenciales" : c.sesion_fresca ? "sesión activa" : "sesión vencida"}</span>
+        ${pildoraCorreo()}
         <span class="pill ${v.localidades ? "ok" : "err"}" title="Localidades: ${v.localidades} · Agencias: ${v.agencias}"><i></i> Vía Cargo API</span>
         <span class="pill ${ESTADO.flecha && ESTADO.flecha.destinos ? "ok" : "err"}" title="${ESTADO.flecha && ESTADO.flecha.destinos ? `Tarifario «${escapar(ESTADO.flecha.tarifario)}» del ${fmtFecha(ESTADO.flecha.tarifario_actualizado)} · ${ESTADO.flecha.puntos} Puntos Flecha` : "Falta el tarifario de Flecha Carga: cargalo en Configuración → Catálogos"}"><i></i> Flecha tarifario</span>`;
       if (!$("provincia").options.length) for (const p of ESTADO.provincias) { const o = document.createElement("option"); o.value = p; o.textContent = titulo(p); $("provincia").appendChild(o); }

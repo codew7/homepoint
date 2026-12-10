@@ -13,13 +13,16 @@ async function pedir(puerto, ruta, cuerpo) {
   return json;
 }
 
-async function manejar(msg) {
+async function manejar(msg, pestana) {
+  const clave = `pestana:${pestana}`;  // envio con el que se abrio la pestana (ver marca.js)
+  if (msg.tipo === "marcar") { await chrome.storage.session.set({ [clave]: msg.id }); return {}; }
   if (msg.tipo === "pendiente") {
-    // El primer cotizador abierto que tenga un envio esperando.
+    const id = msg.id || (await chrome.storage.session.get(clave))[clave] || "";
+    // Con id, solo ese envio; sin id (MiCorreo abierto a mano), el ultimo que este esperando.
     for (const puerto of PUERTOS) {
       try {
-        const r = await pedir(puerto, `/api/micorreo/pendiente?version=${encodeURIComponent(VERSION)}`);
-        if (r.encargo) return { puerto, encargo: r.encargo };
+        const r = await pedir(puerto, `/api/micorreo/pendiente?version=${encodeURIComponent(VERSION)}&id=${encodeURIComponent(id)}`);
+        if (r.encargo && (!id || r.encargo.id === id)) return { puerto, encargo: r.encargo };
       } catch (e) { /* ese cotizador no esta abierto */ }
     }
     return { encargo: null };
@@ -30,6 +33,6 @@ async function manejar(msg) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, responder) => {
-  manejar(msg).then(responder, (e) => responder({ error: String(e && e.message || e) }));
+  manejar(msg, sender.tab && sender.tab.id).then(responder, (e) => responder({ error: String(e && e.message || e) }));
   return true;  // respuesta asincronica
 });

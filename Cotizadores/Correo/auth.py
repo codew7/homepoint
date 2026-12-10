@@ -18,10 +18,20 @@ flujo sigue solo.
 Uso:
     from auth import ensure_logged_in
     ensure_logged_in()  # crea/renueva auth_state.json si hace falta
+
+MiCorreo admite una sola sesion por cuenta: con otra abierta, el login responde 409
+AnotherSessionActive, y si se insiste el portal entra igual (force) y desplaza a la
+otra. Por eso cerrar_sesion() la cierra tambien en el sitio, para dejar la cuenta libre.
+
+cerrar_sesion() deja ademas la marca CERRADA_FILE: mientras exista, ensure_logged_in()
+no vuelve a entrar sola (lanza SesionCerrada). La marca se va con el proximo
+login_and_save_state() que termine bien.
 """
 
+import json
 import os
 import random
+import re
 import time
 from pathlib import Path
 
@@ -31,12 +41,28 @@ from playwright.sync_api import sync_playwright
 load_dotenv()
 
 LANDING_URL = "https://micorreo.correoargentino.com.ar/landing"
+CLASICO_URL = "https://www.correoargentino.com.ar/MiCorreo/public/envioCla"
 API_BASE = "https://api.correoargentino.com.ar/ed/v2"
 STATE_FILE = Path("auth_state.json")
 PROFILE_DIR = Path("browser_profile")
+CERRADA_FILE = Path("sesion_cerrada")  # el usuario cerro la sesion a proposito
 SESSION_MAX_AGE_SECONDS = 2 * 60 * 60 - 5 * 60  # ~2 horas observadas, con margen
 MAX_INTENTOS_LOGIN = 4
 ESPERA_MANUAL_SEGUNDOS = 180
+
+
+class SesionCerrada(RuntimeError):
+    def __init__(self):
+        super().__init__("La sesión de MiCorreo está cerrada: tocá «Iniciar sesión» para volver a cotizar con el Correo.")
+
+
+class CredencialesRechazadas(RuntimeError):
+    """El sitio rechazo el email o la contrasena (no fue el recaptcha)."""
+
+
+class OtraSesionActiva(RuntimeError):
+    def __init__(self):
+        super().__init__("La cuenta de MiCorreo ya tiene una sesión abierta en otro lugar.")
 
 
 def _session_is_fresh() -> bool:
@@ -83,8 +109,50 @@ def _tiene_token(page) -> bool:
     return bool(page.evaluate("() => !!localStorage.getItem('auth_access_token')"))
 
 
-def _intentar_login(page, email: str, password: str, timeout_ms: int) -> None:
+def _cerrar_en_portal(page) -> bool:
+    """Cierra en MiCorreo la sesion que tenga el perfil y la borra de ahi. True si no quedo abierta."""
+    estado = page.evaluate(
+        """async (apiBase) => {
+            const token = localStorage.getItem('auth_access_token');
+            if (!token) return 0;
+            try {
+                const resp = await fetch(apiBase + '/auth/logout', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                    body: '{}',
+                });
+                return resp.status;
+            } catch (e) { return -1; }
+        }""",
+        API_BASE,
+    )
+    # No se toca lo de Google: mejora el score del recaptcha.
+    page.context.clear_cookies(domain=re.compile(r"(^|\.)correoargentino\.com\.ar$"))
+    page.evaluate(
+        """() => {
+            for (const k of Object.keys(localStorage)) if (!k.startsWith('_grecaptcha')) localStorage.removeItem(k);
+            sessionStorage.clear();
+        }"""
+    )
+    # 0: no habia sesion; 401: ya habia vencido.
+    return estado in (0, 401) or 200 <= estado < 300
+
+
+def _cerrar_en_clasico(page) -> None:
+    """Cierra la sesion del sitio clasico (la de las cookies de STATE_FILE) con su propio formulario."""
+    page.context.add_cookies(json.loads(STATE_FILE.read_text(encoding="utf-8"))["cookies"])
+    page.goto(CLASICO_URL, wait_until="domcontentloaded", timeout=15000)
+    if page.locator("#logout-form").count():
+        with page.expect_navigation(wait_until="domcontentloaded", timeout=15000):
+            page.evaluate("() => document.getElementById('logout-form').submit()")
+
+
+def _intentar_login(page, email: str, password: str, timeout_ms: int, forzar: bool = False) -> None:
     page.goto(LANDING_URL, wait_until="networkidle")
+    if _tiene_token(page):
+        # Quedo la sesion anterior (vencida, o abierta si se cambia de cuenta): se entra de cero.
+        _cerrar_en_portal(page)
+        page.goto(LANDING_URL, wait_until="networkidle")
     _pausa(1500, 3000, page)
 
     page.mouse.move(random.randint(200, 600), random.randint(200, 500))
@@ -117,8 +185,15 @@ def _intentar_login(page, email: str, password: str, timeout_ms: int) -> None:
             except Exception:
                 ultimo_error = f"status {response.status}"
 
-        es_recaptcha = "Recaptcha" in ultimo_error
+        es_recaptcha = "captcha" in ultimo_error.lower()
         print(f"[auth] intento {intento}/{MAX_INTENTOS_LOGIN} fallo: {ultimo_error[:120]}")
+        if response.status == 409 and "AnotherSessionActive" in ultimo_error:
+            if not forzar or intento == MAX_INTENTOS_LOGIN:
+                raise OtraSesionActiva()
+            _pausa(1000, 2000, page)
+            continue  # el portal manda force=true al reintentar con el mismo email
+        if not es_recaptcha and response.status in (400, 401, 404, 422):
+            raise CredencialesRechazadas("MiCorreo rechazó el email o la contraseña. Revisalos y volvé a intentar.")
         if not es_recaptcha or intento == MAX_INTENTOS_LOGIN:
             break
         _pausa(2500, 5000, page)
@@ -170,9 +245,15 @@ def _puente_a_envio_cla(page, timeout_ms: int) -> None:
         raise RuntimeError(f"El puente de sesion no llego a envioCla (termino en {page.url}).")
 
 
-def login_and_save_state(headless: bool = False, timeout_ms: int = 30000, manual_fallback: bool = True) -> None:
-    email = os.environ.get("MICORREO_EMAIL")
-    password = os.environ.get("MICORREO_PASSWORD")
+def login_and_save_state(headless: bool = False, timeout_ms: int = 30000, manual_fallback: bool = True,
+                         email: str | None = None, password: str | None = None, forzar: bool | None = None) -> None:
+    """Inicia sesion con la cuenta indicada o, si no se pasa ninguna, con la del .env.
+
+    forzar, si la cuenta tiene otra sesion abierta: True la desplaza, False lanza
+    OtraSesionActiva y None (login automatico) deja la ventana para decidirlo a mano.
+    """
+    email = email or os.environ.get("MICORREO_EMAIL")
+    password = password or os.environ.get("MICORREO_PASSWORD")
     if not email or not password:
         raise RuntimeError(
             "Falta MICORREO_EMAIL / MICORREO_PASSWORD. Copia .env.example a .env "
@@ -184,8 +265,12 @@ def login_and_save_state(headless: bool = False, timeout_ms: int = 30000, manual
         page = context.pages[0] if context.pages else context.new_page()
         try:
             try:
-                _intentar_login(page, email, password, timeout_ms)
+                _intentar_login(page, email, password, timeout_ms, bool(forzar))
+            except CredencialesRechazadas:
+                raise  # esperar un login a mano no ayuda: hay que corregir los datos
             except Exception as e:
+                if isinstance(e, OtraSesionActiva) and forzar is not None:
+                    raise
                 if manual_fallback and not headless:
                     print(f"[auth] {e}")
                     _esperar_login_manual(page, ESPERA_MANUAL_SEGUNDOS)
@@ -194,16 +279,52 @@ def login_and_save_state(headless: bool = False, timeout_ms: int = 30000, manual
 
             _puente_a_envio_cla(page, timeout_ms)
             context.storage_state(path=str(STATE_FILE))
+            CERRADA_FILE.unlink(missing_ok=True)
         finally:
             context.close()
 
 
+def cerrar_sesion() -> bool:
+    """Cierra la sesion, aca y en MiCorreo, y evita que se vuelva a iniciar sola.
+
+    No borra las credenciales del .env. Devuelve False si el sitio no confirmo el cierre (sin
+    internet, por ejemplo): en esta PC queda cerrada igual.
+    """
+    CERRADA_FILE.touch()
+    cerrada = True
+    try:
+        if PROFILE_DIR.exists():
+            with sync_playwright() as p:
+                context = _launch_context(p, headless=True)
+                try:
+                    page = context.pages[0] if context.pages else context.new_page()
+                    if STATE_FILE.exists():
+                        try:
+                            _cerrar_en_clasico(page)
+                        except Exception as e:
+                            print(f"[auth] no se pudo cerrar la sesion del sitio clasico: {e}")
+                    # Sin el codigo del portal: alcanza con el token guardado, y asi no lo renueva en el medio.
+                    page.route("**/*.js", lambda ruta: ruta.abort())
+                    page.goto(LANDING_URL, wait_until="domcontentloaded", timeout=15000)
+                    cerrada = _cerrar_en_portal(page)
+                finally:
+                    context.close()
+    except Exception as e:
+        print(f"[auth] no se pudo cerrar la sesion en MiCorreo: {e}")
+        cerrada = False
+    finally:
+        STATE_FILE.unlink(missing_ok=True)
+    return cerrada
+
+
 def ensure_logged_in(headless: bool = False, force: bool = False) -> None:
+    if CERRADA_FILE.exists():
+        raise SesionCerrada()
     if not force and _session_is_fresh():
         return
     login_and_save_state(headless=headless)
 
 
 if __name__ == "__main__":
-    ensure_logged_in(force=True)
+    login_and_save_state()
     print(f"Sesion guardada en {STATE_FILE.resolve()}")

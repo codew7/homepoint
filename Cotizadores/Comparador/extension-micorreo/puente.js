@@ -66,7 +66,7 @@
   }
 
   async function iniciar() {
-    const p = await enviar({ tipo: "pendiente" });
+    const p = await enviar({ tipo: "pendiente", id: globalThis.cotizadorId });
     if (!p || !p.encargo) return;
     const formulario = enEnvioCla && document.querySelector("#largo");
     if (!formulario) {
