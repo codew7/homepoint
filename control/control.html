@@ -1595,13 +1595,17 @@ async function articuloBuscarEnPedidos(codigo) {
       const items = p.items ? (Array.isArray(p.items) ? p.items : Object.values(p.items)) : [];
       const it = items.find(x => x && x.codigo === codigo);
       if (!it) return;
+      const sep = sepEstado(p, codigo);
       res.push({
         id: ch.key, nombre: (p.cliente && p.cliente.nombre) || 'Sin nombre', status: p.status,
-        cantidad: it.cantidad || 1, yaListo: it.listo === 'y', nota: String(p.nota || '').trim(),
+        cantidad: sep.pide, yaListo: sep.listo,
+        sepTexto: (!sep.listo && sep.separado > 0)
+          ? sep.separado + (sep.separado === 1 ? ' separada' : ' separadas') + ' · ' + (sep.falta === 1 ? 'falta ' : 'faltan ') + sep.falta : '',
+        nota: String(p.nota || '').trim(),
         prioridad: prioridadNota(p.nota), timestamp: p.timestamp || 0, celdas: celdasDe(p),
         // Pre-tildado solo lo prioritario (check verde); cruz roja o sin nota
         // arrancan destildados.
-        sel: it.listo !== 'y' && prioridadNota(p.nota) === 'si'
+        sel: !sep.listo && prioridadNota(p.nota) === 'si'
       });
     });
     recolectar(sA); recolectar(sC);
@@ -1635,7 +1639,7 @@ function articuloRenderPedidos() {
         ? r.celdas.map(c => '<span class="celda-chip" title="Casilla ' + escapeHtml(c) + '">' + escapeHtml(c) + '</span>').join('')
         : '<span class="celda-chip celda-chip--vacia" title="Sin casilla asignada">–</span>') + '</div>' +
       '<div class="fila-tx"><div class="fila-nom">' + escapeHtml(r.nombre) + iconoPrioridad(r.prioridad) + '</div>' +
-      '<div class="fila-sub">' + (r.yaListo ? '<b style="color:var(--ok)">Ya listo</b>' : (r.status === 'CERRADO' ? 'Cerrado' : 'Abierto')) +
+      '<div class="fila-sub">' + (r.yaListo ? '<b style="color:var(--ok)">Ya listo</b>' : r.sepTexto ? '<b style="color:var(--aviso)">' + r.sepTexto + '</b>' : (r.status === 'CERRADO' ? 'Cerrado' : 'Abierto')) +
         (r.nota ? ' · ' + escapeHtml(r.nota) : '') + ' · ' + fechaCorta(r.timestamp) + '</div></div>' +
       '<span class="cant"><small>×</small>' + r.cantidad + '</span>' +
     '</div>').join('');
@@ -1689,11 +1693,15 @@ async function articuloMarcarListo() {
     const snap = await conTimeout(() => db.ref('pedidos/' + r.id).once('value'));
     const p = snap.val();
     if (!p || (p.status !== 'ABIERTO' && p.status !== 'CERRADO')) throw new Error('Pedido ' + r.id + ' ya no está pendiente');
-    let key = null, ya = false;
-    snap.child('items').forEach(ch => { const it = ch.val(); if (it && it.codigo === codigo) { key = ch.key; ya = it.listo === 'y'; return true; } });
-    if (key === null) throw new Error('El artículo ya no está en el pedido ' + r.id);
+    const keys = [];
+    snap.child('items').forEach(ch => { const it = ch.val(); if (it && it.codigo === codigo) keys.push(ch.key); });
+    if (!keys.length) throw new Error('El artículo ya no está en el pedido ' + r.id);
     const up = {};
-    if (!ya) up['pedidos/' + r.id + '/items/' + key + '/listo'] = 'y';
+    const sep = sepEstado(p, codigo);
+    if (!sep.listo) {
+      keys.forEach(k => { up['pedidos/' + r.id + '/items/' + k + '/listo'] = 'y'; });
+      up['pedidos/' + r.id + '/separados/' + controlClave(codigo)] = sep.pide;
+    }
     up['pedidos/' + r.id + '/lastUpdated'] = Date.now();
     if (p.status === 'ABIERTO' && p.enPreparacion !== 'si') up['pedidos/' + r.id + '/enPreparacion'] = 'si';
     await db.ref().update(up);
@@ -1861,6 +1869,25 @@ const ctlHero = $('ctlHero');
 function controlClave(v) {
   const s = String(v == null ? '' : v).trim();
   return s ? s.replace(/[.#$\[\]\/%]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase()) : '_';
+}
+// Unidades ya separadas de cada articulo: pedidos/<id>/separados/<clave>: n.
+// Misma regla que sepMapa de pedidosv2/pedidosv2.html (ahi esta explicada):
+// cambiarlas juntas. Listo = separado >= pedido; items[].listo solo vale si no
+// hay registro.
+function sepEstado(p, codigo) {
+  const e = { pide: 0, separado: 0 };
+  const items = (p && p.items) ? (Array.isArray(p.items) ? p.items : Object.values(p.items)) : [];
+  items.forEach(it => {
+    if (!it || it.codigo !== codigo) return;
+    const cant = parseInt(it.cantidad, 10) || 1;
+    e.pide += cant;
+    if (it.listo === 'y') e.separado += cant;
+  });
+  const n = ((p && p.separados) || {})[controlClave(codigo)];
+  if (typeof n === 'number') e.separado = Math.max(0, n);
+  e.listo = e.pide > 0 && e.separado >= e.pide;
+  e.falta = Math.max(0, e.pide - e.separado);
+  return e;
 }
 function controlItems(p) {
   if (!p || !p.items) return [];

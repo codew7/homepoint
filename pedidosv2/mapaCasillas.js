@@ -560,7 +560,9 @@
     if (!celdas.length) return null;
     const items = p.items ? (Array.isArray(p.items) ? p.items : Object.values(p.items)) : [];
     const validos = items.filter(Boolean);
-    const listos = validos.filter(it => it.listo === 'y').length;
+    // "Listo" lo decide sepMapa (pedidosv2.html): unidades separadas contra pedidas.
+    const separados = sepMapa(p);
+    const listos = validos.filter(it => separados.get(it.codigo || '').listo).length;
     const total = validos.length;
     const pct = total ? Math.round(listos / total * 100) : 0;
     let controlado = false;
@@ -581,7 +583,7 @@
       // Lineas por articulo, para cruzarlas con los traspasos.
       lineas: validos.map(it => {
         const codigo = it.codigo || 'SIN_CODIGO';
-        return { k: claveSegura(codigo), nombre: it.nombre || codigo, cantidad: parseInt(it.cantidad, 10) || 0, listo: it.listo === 'y' };
+        return { k: claveSegura(codigo), nombre: it.nombre || codigo, cantidad: parseInt(it.cantidad, 10) || 0, listo: separados.get(it.codigo || '').listo };
       }),
       tr: [],
       trEstado: '',

@@ -1061,6 +1061,26 @@
     .item-code { flex-wrap: wrap; row-gap: 5px; }
     .item-code-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .item-stocks { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+    /* Lo separado no coincide con lo pedido (cambio la cantidad despues de
+       tildarlo): "faltan" solo informa, "sobran" es un boton. */
+    .item-sep {
+      display: inline-flex;
+      align-self: flex-start;
+      align-items: center;
+      margin-top: 5px;
+      padding: 4px 9px;
+      border: 0;
+      border-radius: 99px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1.2;
+      text-align: left;
+    }
+    button.item-sep { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+    .articulo-pedido-sep { font-size: 12px; font-weight: 700; color: var(--warn); }
     .item-stock, .item-stock-cas {
       display: inline-flex;
       align-items: center;
@@ -8456,7 +8476,9 @@
           celdaPintarCtx();
         }
 
-        const itemsChanged = JSON.stringify(nuevoPedido.items) !== JSON.stringify(pedidoActual.items);
+        // Lo separado decide que esta listo: si cambia, se redibuja igual que los items.
+        const itemsChanged = JSON.stringify(nuevoPedido.items) !== JSON.stringify(pedidoActual.items) ||
+          controlHuella({ conteo: nuevoPedido.separados || {} }) !== controlHuella({ conteo: pedidoActual.separados || {} });
         const statusChanged = nuevoPedido.status !== pedidoActual.status;
         const notaChanged = nuevoPedido.nota !== pedidoActual.nota || nuevoPedido.notaFecha !== pedidoActual.notaFecha;
         const clienteChanged =
@@ -8843,8 +8865,10 @@
       // ---------- COLUMNA IZQUIERDA: ARTICULOS ----------
       const pendientes = [];
       const listos = [];
+      sepMoverIdx = -1;   // se redibuja entero: no queda ninguna tarjeta por mover
+      const separados = sepMapa(pedidoActual);
       items.forEach((it, idx) => {
-        if (it.listo === 'y') listos.push({ item: it, idx });
+        if (separados.get(it.codigo || '').listo) listos.push({ item: it, idx });
         else pendientes.push({ item: it, idx });
       });
 
@@ -8896,6 +8920,7 @@
             ? '<span class="item-stock-cas" title="Stock Caseros: ' + stockCas + '" aria-label="Stock Caseros: ' + stockCas + '"><b>C</b>' + stockCas + '</span>' : '');
           const stockDisplay = stockPills ? '<span class="item-stocks">' + stockPills + '</span>' : '';
           groupHtml += '<div class="item-code"><span class="item-code-txt">' + escapeHtml(it.codigo || '') + '</span>' + stockDisplay + '</div>';
+          groupHtml += sepAvisoHtml(idx);
           groupHtml += '</div>';
 
           // Precio unitario y subtotal, en columna propia alineada a la derecha.
@@ -9235,7 +9260,7 @@
     // la lista scrolleo hace muy poco.
     const TOQUE_SLOP = 12;          // px tolerados entre pointerdown y click
     const TOQUE_POST_SCROLL = 300;  // ms de gracia tras el ultimo scroll
-    const GUARDA_SELECTOR = '.item-check, .qty-btn, .item-delete';
+    const GUARDA_SELECTOR = '.item-check, .qty-btn, .item-delete, .item-sep';
     let toqueX = 0, toqueY = 0, ultimoScrollTs = 0;
 
     // El contenedor sobrevive a los re-render (solo se reemplaza su innerHTML),
@@ -9343,6 +9368,9 @@
     // --- Stepper de cantidad bajo demanda --------------------------------
     // Colapsado por defecto; un tap sobre el numero lo despliega para esa card.
     let qtyActivoIdx = -1, qtyActivoTimer = null;
+    // Tarjeta que al cambiar la cantidad paso de lista a pendiente (o al reves):
+    // se muda de grupo recien al cerrarse el stepper, no debajo del dedo.
+    let sepMoverIdx = -1;
     const QTY_AUTO_COLAPSO = 5000;
 
     function colapsarQty() {
@@ -9350,6 +9378,11 @@
       qtyActivoTimer = null;
       qtyActivoIdx = -1;
       document.querySelectorAll('.qty-control.qty-activo').forEach(el => el.classList.remove('qty-activo'));
+      const idx = sepMoverIdx;
+      sepMoverIdx = -1;
+      const item = idx >= 0 && pedidoActual && pedidoActual.items && pedidoActual.items[idx];
+      const card = item && document.querySelector('.item-card[data-idx="' + idx + '"]');
+      if (card) moverTarjetaDeGrupo(card, isItemChecked(item.codigo));
     }
 
     function reiniciarTimerQty() {
@@ -9431,6 +9464,10 @@
         const unitPesos = Math.round(pedidoActual.items[idx].valorU || 0);
         totalEl.textContent = '$ ' + Math.round(qty * unitPesos).toLocaleString('es-AR');
       }
+      // Lo separado no cambia: el tilde y el aviso se recalculan contra la cantidad nueva.
+      sepPintarTarjetas(pedidoActual.items[idx].codigo);
+      sepMoverIdx = idx;
+      actualizarProgreso();
       actualizarContador();
       actualizarCalculosPV();
       confPintar();
@@ -9441,14 +9478,19 @@
     // Toggle checkbox empaquetado
     function toggleCheck(idx, checked) {
       if (!pedidoActual || !pedidoActual.items[idx]) return;
+      sepMoverIdx = -1;
       colapsarQty();  // la card migra de grupo: no dejar el stepper abierto
       const card = document.querySelector('.item-card[data-idx="' + idx + '"]');
 
-      // Actualizar estado local
-      pedidoActual.items[idx].listo = checked ? 'y' : 'n';
+      // Actualizar estado local. El tilde vale por articulo: si el codigo esta
+      // en varios renglones van todos juntos.
+      const codigo = pedidoActual.items[idx].codigo;
+      const renglones = pedidoActual.items.filter(it => it && it.codigo === codigo);
+      renglones.forEach(it => { it.listo = checked ? 'y' : 'n'; });
 
       // Preparar update para Firebase
-      const updates = { items: pedidoActual.items, lastUpdated: Date.now() };
+      const updates = Object.assign({ items: pedidoActual.items, lastUpdated: Date.now() },
+        sepAnotar(codigo, checked ? sepEstado(pedidoActual, codigo).pide : null));
 
       // Si estaba "listo", cualquier cambio de check lo vuelve a "si"
       if (pedidoActual.enPreparacion === 'listo') {
@@ -9470,18 +9512,33 @@
       confPintar();
 
       // Manipulación directa del DOM en lugar de re-render completo
-      if (!card) {
+      if (!card || renglones.length > 1) {
         renderUnificado();
+        actualizarBtnTerminar();
         return;
       }
 
-      // Actualizar clase checked en la card
-      card.classList.toggle('checked', checked);
+      sepPintarTarjetas(codigo);   // clase checked y aviso de la card
+      moverTarjetaDeGrupo(card, checked);
+
+      actualizarProgreso();
+      actualizarContador();
+      actualizarBtnTerminar();
+    }
+
+    // Pasa la tarjeta a Listos o a Pendientes con su animacion.
+    function moverTarjetaDeGrupo(card, checked) {
+      const grupo = card.closest('.item-group');
+      if (grupo && grupo.id === 'group-' + (checked ? 'listos' : 'pendientes')) {
+        actualizarContadoresGrupo();
+        return;
+      }
 
       // Animar salida
       card.classList.add('moving-out');
 
       setTimeout(() => {
+        if (!card.isConnected) return;   // la lista se redibujo mientras tanto
         const targetGroupId = checked ? 'listos' : 'pendientes';
         const sourceGroupId = checked ? 'pendientes' : 'listos';
         let targetGroup = document.getElementById('group-' + targetGroupId);
@@ -9536,16 +9593,13 @@
         // Actualizar contadores de grupo
         actualizarContadoresGrupo();
       }, 250);
-
-      actualizarProgreso();
-      actualizarContador();
-      actualizarBtnTerminar();
     }
 
     function actualizarContadoresGrupo() {
       const items = pedidoActual ? pedidoActual.items || [] : [];
-      const pendientesCount = items.filter(it => it.listo !== 'y').length;
-      const listosCount = items.filter(it => it.listo === 'y').length;
+      const separados = sepMapa(pedidoActual);
+      const listosCount = items.filter(it => separados.get(it.codigo || '').listo).length;
+      const pendientesCount = items.length - listosCount;
 
       const pendientesHeader = document.getElementById('group-pendientes-header');
       const listosHeader = document.getElementById('group-listos-header');
@@ -9589,6 +9643,8 @@
       const itemEliminado = pedidoActual.items[deleteIdx];
       pedidoActual.items.splice(deleteIdx, 1);
       deleteIdx = -1;
+      const sepBorrado = pedidoActual.items.some(it => it && it.codigo === itemEliminado.codigo)
+        ? {} : sepAnotar(itemEliminado.codigo, null);
 
       // Eliminar de Firebase inmediatamente
       try {
@@ -9596,7 +9652,7 @@
         await db.ref('pedidos/' + pedidoId).update(Object.assign({
           items: pedidoActual.items,
           lastUpdated: Date.now()
-        }, confQuitadoUpdates(itemEliminado, parseInt(itemEliminado.cantBase || itemEliminado.cantidad, 10) || 1)));
+        }, sepBorrado, confQuitadoUpdates(itemEliminado, parseInt(itemEliminado.cantBase || itemEliminado.cantidad, 10) || 1)));
         // Registrar en log de faltantes (Firebase), despues de guardar items
         // para que el listener no traiga de vuelta la lista vieja.
         guardarFaltante(itemEliminado);
@@ -9904,17 +9960,22 @@
       // confQuitados para contarse en el despacho.
       const yaContado = !!pedidoActual.confContado;
       const extraConf = yaContado ? {} : confQuitadoUpdates(it, qty);
+      // Lo que falta tampoco esta en la caja: lo separado no puede superar lo que queda.
+      const sep = sepEstado(pedidoActual, it.codigo);
+      const quedan = sep.pide - qty;
+      const sepNuevo = sep.separado > quedan ? { ['separados/' + controlClave(it.codigo)]: quedan > 0 ? quedan : null } : {};
       try {
         await db.ref('pedidos/' + pedidoId).update(Object.assign({
           items: nuevosItems,
           faltantesAbonados: lista,
           lastUpdated: Date.now()
-        }, extraConf));
+        }, sepNuevo, extraConf));
         if (yaContado) {
           const k = confClave(it.codigo);
           if (k) confRegistrar({ [k]: { codigo: it.codigo, nombre: it.nombre || '', pidio: it.cantidad || qty, salio: (it.cantidad || qty) - qty, falla: true } }, true);
         }
         pedidoActual.items = nuevosItems;
+        if (sep.separado > quedan) sepAnotar(it.codigo, quedan > 0 ? quedan : null);
         pedidoActual.faltantesAbonados = lista;
         guardarFaltante({ nombre: it.nombre, codigo: it.codigo, cantidad: qty });
         renderUnificado();
@@ -9950,14 +10011,18 @@
         items.push(Object.assign({}, f.item || { codigo: f.codigo, nombre: f.nombre, valorU: f.valorU }, { cantidad: f.cantidad }));
       }
       lista.splice(i, 1);
+      // Si el articulo figuraba listo, vuelve listo con las unidades devueltas.
+      const sep = sepEstado(pedidoActual, f.codigo);
+      const sepNuevo = (sep.pide > 0 && sep.listo) ? sep.pide + f.cantidad : null;
 
       try {
-        await db.ref('pedidos/' + pedidoId).update({
+        await db.ref('pedidos/' + pedidoId).update(Object.assign({
           items: items,
           faltantesAbonados: lista.length ? lista : null,
           lastUpdated: Date.now()
-        });
+        }, sepNuevo ? { ['separados/' + controlClave(f.codigo)]: sepNuevo } : {}));
         pedidoActual.items = items;
+        if (sepNuevo) sepAnotar(f.codigo, sepNuevo);
         pedidoActual.faltantesAbonados = lista.length ? lista : null;
         renderUnificado();
         cargarLocalStorage();
@@ -10035,7 +10100,8 @@
       const divisor = pesoTotal > 0 ? pesoTotal : filas.length;
       const p = divisor ? filas.reduce((s, f) => s + f.p * pesoDe(f), 0) / divisor : 1;
       const dudosos = filas.filter(f => f.p < CONF_DUDOSO).sort((a, b) => a.p - b.p);
-      const vistos = items.filter(it => it.visto === 'y' && it.listo !== 'y');
+      const separados = sepMapa(pedidoActual);
+      const vistos = items.filter(it => it.visto === 'y' && !separados.get(it.codigo || '').listo);
       return { pct: Math.round(p * 100), dudosos, vistos };
     }
 
@@ -10043,7 +10109,7 @@
     function confAplica() {
       if (!pedidoActual || isBlocked) return false;
       const items = pedidoActual.items || [];
-      if (!items.length || items.every(it => it.listo === 'y')) return false;
+      if (!items.length || sepTodoListo(pedidoActual)) return false;
       return estadoPago(pedidoActual.nota) !== 'pagado';
     }
 
@@ -10554,8 +10620,7 @@
 
     function isItemChecked(codigo) {
       if (!pedidoId || !pedidoActual || !pedidoActual.items) return false;
-      const item = pedidoActual.items.find(it => it.codigo === codigo);
-      return item && item.listo === 'y';
+      return sepEstado(pedidoActual, codigo).listo;
     }
 
     function cargarLocalStorage() {
@@ -10916,8 +10981,9 @@
 
     function ppFilaDesdePedido(id, p) {
       const items = p.items ? (Array.isArray(p.items) ? p.items : Object.values(p.items)) : [];
-      const todosListos = items.length > 0 && items.every(it => it && it.listo === 'y');
-      const algunoListo = items.some(it => it && it.listo === 'y');
+      const separados = [...sepMapa(p).values()];
+      const todosListos = separados.length > 0 && separados.every(e => e.listo);
+      const algunoListo = separados.some(e => e.listo);
       const fila = {
         id: id,
         nombre: (p.cliente && p.cliente.nombre) || 'Sin nombre',
@@ -13174,12 +13240,14 @@
             const items = p.items ? (Array.isArray(p.items) ? p.items : Object.values(p.items)) : [];
             const item = items.find(it => it && it.codigo === codigo);
             if (!item) return;
+            const sep = sepEstado(p, codigo);
             resultados.push({
               id: child.key,
               nombre: (p.cliente && p.cliente.nombre) || 'Sin nombre',
               status: p.status,
-              cantidad: item.cantidad || 1,
-              yaListo: item.listo === 'y',
+              cantidad: sep.pide,
+              yaListo: sep.listo,
+              sepTexto: (!sep.listo && sep.separado > 0) ? sepTextoFalta(sep) : '',
               pagado: estadoPago(p.nota) === 'pagado',
               nota: p.nota || '',
               timestamp: p.timestamp || 0,
@@ -13243,6 +13311,7 @@
           (r.pagado ? '<span class="articulo-pedido-pago" title="Pagado" aria-label="Pagado">' + IC_MENU_PAGO + '</span>' : '') +
         '</div>' +
         '<div class="articulo-pedido-nota' + (articuloNotaVerde(r.nota) ? ' ok' : '') + '">' + escapeHtml(r.nota || 'Sin nota') + '</div>' +
+        (r.sepTexto ? '<div class="articulo-pedido-sep">' + r.sepTexto + '</div>' : '') +
         '</div>' +
         '<span class="articulo-pedido-cant">x' + r.cantidad + '</span>' +
         (r.yaListo
@@ -13310,22 +13379,21 @@
         if (!p || (p.status !== 'ABIERTO' && p.status !== 'CERRADO')) {
           throw new Error('Pedido ' + r.id + ' ya no esta pendiente');
         }
-        let itemKey = null;
-        let yaListo = false;
+        const itemKeys = [];
         snap.child('items').forEach(ch => {
           const it = ch.val();
-          if (it && it.codigo === codigo) {
-            itemKey = ch.key;
-            yaListo = it.listo === 'y';
-            return true; // corta la iteracion
-          }
+          if (it && it.codigo === codigo) itemKeys.push(ch.key);
         });
-        if (itemKey === null) {
+        if (!itemKeys.length) {
           throw new Error('El articulo ya no esta en el pedido ' + r.id);
         }
         // Update multi-path granular: no pisa otros items ni campos del pedido
         const updates = {};
-        if (!yaListo) updates['pedidos/' + r.id + '/items/' + itemKey + '/listo'] = 'y';
+        const sep = sepEstado(p, codigo);
+        if (!sep.listo) {
+          itemKeys.forEach(k => { updates['pedidos/' + r.id + '/items/' + k + '/listo'] = 'y'; });
+          updates['pedidos/' + r.id + '/separados/' + controlClave(codigo)] = sep.pide;
+        }
         updates['pedidos/' + r.id + '/lastUpdated'] = Date.now();
         if (p.status === 'ABIERTO' && p.enPreparacion !== 'si') {
           updates['pedidos/' + r.id + '/enPreparacion'] = 'si';
@@ -14037,6 +14105,112 @@
     function controlItems(p) {
       if (!p || !p.items) return [];
       return (Array.isArray(p.items) ? p.items : Object.values(p.items)).filter(it => it && it.codigo);
+    }
+
+    // --- Unidades separadas ----------------------------------------------
+    // pedidos/<id>/separados/<controlClave(codigo)>: n = cuantas unidades hay
+    // ya en la caja del pedido. Va fuera de items porque el catalogo reescribe
+    // items (y borra `listo`) cada vez que el cliente cambia una cantidad.
+    //
+    // UNICA regla de "listo": separado >= pedido. Nadie debe decidir mirando
+    // items[].listo, que se sigue escribiendo solo por compatibilidad y vale
+    // para los pedidos sin registro en `separados`.
+    // control/control.html lleva una copia de esta regla: cambiarlas juntas.
+    //
+    // Devuelve Map codigo -> { nombre, pide, separado, registrado, listo, falta, sobra }.
+    // Un codigo repetido en varios renglones se suma.
+    function sepMapa(p) {
+      const mapa = new Map();
+      const items = (p && p.items) ? (Array.isArray(p.items) ? p.items : Object.values(p.items)) : [];
+      items.forEach(it => {
+        if (!it) return;
+        const codigo = it.codigo || '';
+        const cant = parseInt(it.cantidad, 10) || 1;
+        let e = mapa.get(codigo);
+        if (!e) mapa.set(codigo, e = { nombre: it.nombre || codigo, pide: 0, separado: 0 });
+        e.pide += cant;
+        if (it.listo === 'y') e.separado += cant;
+      });
+      const reg = (p && p.separados) || {};
+      mapa.forEach((e, codigo) => {
+        const n = reg[controlClave(codigo)];
+        e.registrado = typeof n === 'number';
+        if (e.registrado) e.separado = Math.max(0, n);
+        e.listo = e.separado >= e.pide;
+        e.falta = Math.max(0, e.pide - e.separado);
+        e.sobra = Math.max(0, e.separado - e.pide);
+      });
+      return mapa;
+    }
+
+    function sepEstado(p, codigo) {
+      return sepMapa(p).get(codigo || '') ||
+        { nombre: '', pide: 0, separado: 0, registrado: false, listo: false, falta: 0, sobra: 0 };
+    }
+
+    function sepTodoListo(p) {
+      const estados = [...sepMapa(p).values()];
+      return estados.length > 0 && estados.every(e => e.listo);
+    }
+
+    // Anota en memoria lo separado (null lo borra) y devuelve el campo para
+    // sumar al update de pedidos/<id>.
+    function sepAnotar(codigo, n) {
+      const clave = controlClave(codigo);
+      if (!pedidoActual.separados) pedidoActual.separados = {};
+      if (n === null) delete pedidoActual.separados[clave];
+      else pedidoActual.separados[clave] = n;
+      return { ['separados/' + clave]: n };
+    }
+
+    function sepTextoFalta(e) {
+      return e.separado + (e.separado === 1 ? ' separada' : ' separadas') + ' · ' +
+        (e.falta === 1 ? 'falta ' : 'faltan ') + e.falta;
+    }
+
+    // Aviso de la tarjeta cuando lo separado no coincide con lo pedido.
+    function sepAvisoHtml(idx) {
+      if (isBlocked) return '';
+      const e = sepEstado(pedidoActual, pedidoActual.items[idx].codigo);
+      if (e.falta > 0 && e.separado > 0) return '<span class="item-sep">' + sepTextoFalta(e) + '</span>';
+      if (e.sobra > 0) {
+        return '<button type="button" class="item-sep" onclick="sepSacarSobrante(' + idx + ')" title="Tocar cuando ya sacaste lo que sobra">' +
+          'Separaste ' + e.separado + ' · ' + (e.sobra === 1 ? 'sobra ' : 'sobran ') + e.sobra + '</button>';
+      }
+      return '';
+    }
+
+    // Repinta tilde y aviso de los renglones de ese codigo sin rehacer la lista.
+    function sepPintarTarjetas(codigo) {
+      const listo = isItemChecked(codigo);
+      (pedidoActual.items || []).forEach((it, idx) => {
+        if (!it || it.codigo !== codigo) return;
+        const card = document.querySelector('.item-card[data-idx="' + idx + '"]');
+        if (!card) return;
+        card.classList.toggle('checked', listo);
+        const check = card.querySelector('.item-check');
+        if (check) check.checked = listo;
+        const previo = card.querySelector('.item-sep');
+        if (previo) previo.remove();
+        const info = card.querySelector('.item-info');
+        if (info) info.insertAdjacentHTML('beforeend', sepAvisoHtml(idx));
+      });
+    }
+
+    // "Ya saque lo que sobraba": lo separado pasa a ser lo que hoy se pide.
+    function sepSacarSobrante(idx) {
+      if (!pedidoActual || isBlocked || !pedidoActual.items[idx]) return;
+      const codigo = pedidoActual.items[idx].codigo;
+      const e = sepEstado(pedidoActual, codigo);
+      if (!e.sobra) return;
+      const updates = Object.assign(sepAnotar(codigo, e.pide), { lastUpdated: Date.now() });
+      sepPintarTarjetas(codigo);
+      db.ref('pedidos/' + pedidoId).update(updates).catch(err => {
+        console.error('Error al guardar lo separado:', err);
+        sepAnotar(codigo, e.separado);
+        sepPintarTarjetas(codigo);
+        showToast('No se pudo guardar');
+      });
     }
 
     // Comparacion estable para el listener: el orden de claves que devuelve
@@ -17753,7 +17927,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // Se cobra antes de separar: si algo no aparece, se devuelve (Faltantes abonados).
       // Con todo ya separado la aclaracion sobra. Se apaga desde el menu de WhatsApp.
       const itemsCot = (pedidoActual && pedidoActual.items) || [];
-      if (pvAvisoFaltantes && itemsCot.some(it => it.listo !== 'y')) {
+      if (pvAvisoFaltantes && itemsCot.length && !sepTodoListo(pedidoActual)) {
         texto += '\n\n_Si al preparar tu pedido algún artículo no estuviera disponible, te devolvemos ese importe o te ofrecemos un reemplazo._';
       }
       if (pvDespacho.activo) {
@@ -20038,7 +20212,9 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           return;
         }
 
-        const itemsChanged = JSON.stringify(nuevoPedido.items) !== JSON.stringify(pedidoActual.items);
+        // Lo separado decide que esta listo: si cambia, se redibuja igual que los items.
+        const itemsChanged = JSON.stringify(nuevoPedido.items) !== JSON.stringify(pedidoActual.items) ||
+          controlHuella({ conteo: nuevoPedido.separados || {} }) !== controlHuella({ conteo: pedidoActual.separados || {} });
         const statusChanged = nuevoPedido.status !== pedidoActual.status;
         const notaChanged = nuevoPedido.nota !== pedidoActual.nota || nuevoPedido.notaFecha !== pedidoActual.notaFecha;
         const clienteChanged = JSON.stringify(nuevoPedido.cliente) !== JSON.stringify(pedidoActual.cliente) || nuevoPedido.tipoPago !== pedidoActual.tipoPago || nuevoPedido.tipoEntrega !== pedidoActual.tipoEntrega;
@@ -20100,7 +20276,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     // ==========================================
     // ARMADO: ARTICULOS NECESARIOS
     // ==========================================
-    // Consolida los items sin empacar (listo != 'y') de todos los pedidos web
+    // Consolida los items sin empacar (ver sepMapa) de todos los pedidos web
     // ABIERTOS y CERRADOS en una lista por articulo: cuanto hace falta juntar
     // de cada uno, en que pedidos se pide y cuanto stock hay. Es la misma
     // logica que tenia necesarios.html, ahora montada sobre el catalogo, el
@@ -20175,7 +20351,9 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // El OK guarda POR PEDIDO cuantas unidades se juntaron para cada uno:
       //   armadoVerificados/<codigo>: { <pedidoId>: 6, <pedidoId>: 4 }
       // Lo que falta juntar es, por cada pedido del calculo, lo que pide menos
-      // lo que ya se junto para el (nunca menos de 0). Asi:
+      // lo que ya se junto para el (nunca menos de 0). Lo juntado es el mayor
+      // entre el OK y lo que ya esta separado en la caja (pedidos/<id>/separados):
+      // son las mismas unidades, no se suman. Asi:
       //  - si a un pedido le suman unidades, falta solo la diferencia;
       //  - un pedido nuevo no tiene nada juntado: falta todo lo suyo;
       //  - al armar un pedido sale de la lista junto con lo suyo y no deja un
@@ -20205,23 +20383,26 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       //   falta      unidades que quedan por juntar
       //   cubierto   unidades juntadas para los pedidos de hoy
       //   sinCubrir  [{ id, cliente, falta }] pedidos a los que les falta algo
-      //   sumado     tenia OK para algun pedido de hoy y ahora pide mas: va a "Se sumaron"
+      //   sumado     tenia algo juntado para un pedido de hoy y ahora pide mas: va a "Se sumaron"
       function estadoOk(codigo) {
         const total = cantNecesaria(codigo);
+        const a = articulos[codigo];
         const v = verificados.get(claveSegura(codigo));
-        if (v === undefined || v === null) return { falta: total, cubierto: 0, sinCubrir: [], sumado: false };
+        if (!a) return { falta: 0, cubierto: 0, sinCubrir: [], sumado: false };
         if (v === true) return { falta: 0, cubierto: total, sinCubrir: [], sumado: false };
         if (typeof v === 'number') {
-          const falta = Math.max(0, total - v);
-          return { falta, cubierto: Math.min(v, total), sinCubrir: [], sumado: falta > 0 && v > 0 };
+          const junto = Math.max(v, a.pedidos.reduce((s, p) => s + p.separado, 0));
+          const falta = Math.max(0, total - junto);
+          return { falta, cubierto: Math.min(junto, total), sinCubrir: [], sumado: falta > 0 && junto > 0 };
         }
-        if (!esCobertura(v)) return { falta: total, cubierto: 0, sinCubrir: [], sumado: false };
+        const ok = esCobertura(v) ? v : {};
         const nec = necesidadPorPedido(codigo);
-        const a = articulos[codigo];
+        const separado = {};
+        a.pedidos.forEach(p => { separado[p.id] = p.separado; });
         let falta = 0, cubierto = 0, algunoCubierto = false;
         const sinCubrir = [];
         Object.keys(nec).forEach(id => {
-          const juntado = Math.max(0, Number(v[id]) || 0);
+          const juntado = Math.max(0, Number(ok[id]) || 0, separado[id]);
           if (juntado > 0) algunoCubierto = true;
           const f = Math.max(0, nec[id] - juntado);
           cubierto += nec[id] - f;
@@ -20458,13 +20639,13 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         const recolectar = (child) => {
           const p = child.val();
           if (!p || p.createdby !== 'web') return;
-          const itemsRaw = p.items ? (Array.isArray(p.items) ? p.items : Object.values(p.items)) : [];
-          const items = itemsRaw
-            .filter(it => it && it.listo !== 'y')
-            .map(it => {
-              const codigo = it.codigo || 'SIN_CODIGO';
-              return { codigo, nombre: it.nombre || codigo, cantidad: parseInt(it.cantidad, 10) || 0 };
-            });
+          // cantidad = todo lo que pide; separado = lo que ya esta en su caja.
+          const items = [];
+          sepMapa(p).forEach((e, cod) => {
+            if (e.listo) return;
+            const codigo = cod || 'SIN_CODIGO';
+            items.push({ codigo, nombre: e.nombre || codigo, cantidad: e.pide, separado: e.separado });
+          });
           if (!items.length) return;
           res.push({
             id: child.key,
@@ -20480,6 +20661,22 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         return res;
       }
 
+      // Los articulos tildados antes de que existiera `separados` no tienen
+      // registro: si el cliente les cambia la cantidad se perderia lo separado.
+      // Se completa al cargar, en una sola escritura; despues no queda nada.
+      function completarSeparados(snaps) {
+        const updates = {};
+        snaps.forEach(snap => snap.forEach(child => {
+          const p = child.val();
+          if (!p || p.createdby !== 'web') return;
+          sepMapa(p).forEach((e, codigo) => {
+            if (!e.registrado && e.separado > 0) updates['pedidos/' + child.key + '/separados/' + controlClave(codigo)] = e.separado;
+          });
+        }));
+        if (!Object.keys(updates).length) return;
+        db.ref().update(updates).catch(err => console.error('Error completando lo separado:', err));
+      }
+
       // Anota todos los pendientes (para conservar sus OK) y deja solo los aptos.
       function soloAptos(todos) {
         idsPendientes = new Set(todos.map(p => p.id));
@@ -20490,7 +20687,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       // un cambio entre notas aptas no redibuje todo; si un pedido deja de ser
       // apto (o pasa a serlo) cambian los ids y si se redibuja.
       const firmaPedidos = (arr) => arr.map(p =>
-        p.id + '|' + p.cliente + '|' + p.items.map(it => it.codigo + '*' + it.cantidad + '*' + it.nombre).join(',')
+        p.id + '|' + p.cliente + '|' + p.items.map(it => it.codigo + '*' + it.cantidad + '*' + it.separado + '*' + it.nombre).join(',')
       ).join('\n');
 
       // Cualquier cambio en un pedido abierto o cerrado vuelve a avisar, asi
@@ -20578,6 +20775,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           render();
           if (sub.classList.contains('active')) renderSub();
           escucharPedidos();
+          completarSeparados([snapAbierto, snapCerrado]);
         } catch (err) {
           console.error('Error cargando articulos necesarios:', err);
           if (!cargado) {
@@ -20602,7 +20800,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
               articulos[it.codigo] = { codigo: it.codigo, nombre: it.nombre, cantidad: 0, pedidos: [] };
             }
             articulos[it.codigo].cantidad += it.cantidad;
-            articulos[it.codigo].pedidos.push({ id: p.id, cliente: p.cliente, cantidad: it.cantidad, timestamp: p.timestamp });
+            articulos[it.codigo].pedidos.push({ id: p.id, cliente: p.cliente, cantidad: it.cantidad, separado: it.separado, timestamp: p.timestamp });
           });
         });
       }
@@ -20737,7 +20935,9 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         };
         const stock = si.stock;
         const hayStock = stock !== null && stock !== undefined && Number.isFinite(stock);
-        const falta = hayStock && stock < a.cantidad;
+        // En "Se sumaron" el numero es lo que falta juntar, no el total.
+        const aJuntar = parcial ? parcial.falta : a.cantidad;
+        const falta = hayStock && stock < aJuntar;
 
         const barras = (si.codigoBarras && si.codigoBarras.length) ? si.codigoBarras[0] : '';
         const nPed = a.pedidos.length;
@@ -20772,7 +20972,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
                 ' · ya juntaste ' + parcial.cubierto + '</div>' : '') +
             '</div>' +
             stockCelda(stock) + stockCelda(si.stockCaseros) +
-            '<span class="nec-nec' + (falta ? ' is-falta' : '') + '" title="' + (falta ? 'Faltan ' + (a.cantidad - stock) + ' para cubrir los pedidos' : '') + '">' + a.cantidad + '</span>' +
+            '<span class="nec-nec' + (falta ? ' is-falta' : '') + '" title="' + (falta ? 'Faltan ' + (aJuntar - stock) + ' para cubrir los pedidos' : '') + '">' + aJuntar + '</span>' +
             '<button type="button" class="nec-check" aria-label="Verificado" aria-pressed="' + (verif ? 'true' : 'false') + '"><i>' + IC_CHECK + '</i></button>' +
           '</div>' + det + '</div>';
       }
@@ -21191,13 +21391,13 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         return cambio;
       }
 
-      // Unidades que el OK da por juntadas para los pedidos de hoy. Un OK viejo
+      // Unidades ya juntadas (OK o separadas) para los pedidos de hoy. Un OK viejo
       // (`true`) cubre todo.
       function unidadesOk(codigo) {
         const v = verificados.get(claveSegura(codigo));
         if (v === true) return Infinity;
         if (typeof v === 'number') return v;
-        return esCobertura(v) ? estadoOk(codigo).cubierto : 0;
+        return estadoOk(codigo).cubierto;
       }
 
       // Lo que cada pedido de hoy necesita, sin lo que ya atienden los traspasos:
@@ -21719,13 +21919,14 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           const stock = fmt(si.stock);
           const stockCas = fmt(si.stockCaseros);
           const verif = getVerificado(a.codigo);
+          const parcial = verif ? null : getParcial(a.codigo);
           filas += '<tr' + (verif ? ' class="ok"' : '') + '>' +
             '<td class="n">' + (i + 1) + '</td>' +
             '<td class="nombre">' + escapeHtml(a.nombre) + '</td>' +
             '<td class="cod">' + escapeHtml(a.codigo) + '</td>' +
             '<td class="c">' + stock + '</td>' +
             '<td class="c">' + stockCas + '</td>' +
-            '<td class="c b">' + a.cantidad + '</td>' +
+            '<td class="c b">' + (parcial ? parcial.falta : a.cantidad) + '</td>' +
             '<td class="c chk">' + (verif ? '&#10003;' : '') + '</td></tr>';
         });
 
