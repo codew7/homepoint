@@ -14,8 +14,8 @@
 //
 // Lo usan: index.html (panel), ingresoPedidoV2.html, historialRecientes.html,
 // buscarPedidos.html, pedidosWhatsapp.html, resumenFacturacion.html, inventario.html,
-// consolidarMovimientos.html, controlTransferencias.html y login.html cuando vuelve a una
-// de ellas. El resto del panel sigue con config.js.
+// consolidarMovimientos.html, controlTransferencias.html, clientes.html y login.html cuando
+// vuelve a una de ellas. El resto del panel sigue con config.js.
 //
 // Cambiarlo es poco común y pide su propia contraseña: se ofrece desde el
 // selector de usuario (usuarioActivo.js) y, como salida de emergencia, desde

@@ -85,6 +85,7 @@ const IGNORAR = {
   'inventario.html': 'pantalla de la web; login.html sólo la nombra para elegir el config',
   'consolidarMovimientos.html': 'pantalla de la web; login.html sólo la nombra para elegir el config',
   'controlTransferencias.html': 'pantalla de la web; login.html sólo la nombra para elegir el config',
+  'clientes.html': 'pantalla de la web; login.html sólo la nombra para elegir el config',
   'no-disponible.png': 'ingresoPedidoV2.js sólo compara el nombre, no carga la imagen'
 };
 
