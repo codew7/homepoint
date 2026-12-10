@@ -909,6 +909,36 @@ window.__volverControl = volver;
 $('irBuscar').addEventListener('click', () => abrirBuscar());
 $('irPedidos').addEventListener('click', () => ir('pedidos'));
 
+// ---------------------------------------------------------------- inactividad
+// Tras 3 minutos sin tocar ni escanear nada se vuelve al inicio. Se compara la
+// hora (no un setTimeout de 3 min) porque con el equipo dormido los timers se
+// frenan: al despertar, el tiempo dormido tambien cuenta.
+const INACTIVIDAD_MS = 3 * 60 * 1000;
+let ultimaActividad = Date.now();
+function marcarActividad() { ultimaActividad = Date.now(); }
+['pointerdown', 'touchmove', 'wheel', 'keydown', 'input'].forEach(ev =>
+  document.addEventListener(ev, marcarActividad, { capture: true, passive: true }));
+function revisarInactividad() {
+  if (Date.now() - ultimaActividad < INACTIVIDAD_MS) return;
+  if (pantalla === '' || pantalla === 'login') return;
+  marcarActividad();
+  volverAlInicio();
+}
+// Cierra todo lo que este abierto sin confirmar nada. El avance de un control
+// ya esta guardado: cada lectura se escribe en el momento.
+function volverAlInicio() {
+  dlgCerrar(false);
+  celdaCancelar();
+  camCerrar();
+  ctlOrigen = 'inicio';   // si un pedido estaba abriendose y falla, no salta a la lista
+  salirControl(true);
+  if (articuloActual) articuloVolverAPaso1();
+  if (document.activeElement) document.activeElement.blur();
+  ir('inicio');
+}
+setInterval(revisarInactividad, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarInactividad(); });
+
 // ---------------------------------------------------------------- sesion
 function handleLogin() {
   const email = $('loginEmail').value.trim();
@@ -1168,6 +1198,7 @@ function camOnScan(decodedText, decodedResult) {
 const LECTURA_ECO_MS = 500;
 let lecturaUltima = { texto: '', origen: '', ts: 0 };
 async function lectura(texto, textoUS, origen) {
+  marcarActividad();
   const ahora = Date.now();
   const eco = origen !== lecturaUltima.origen && ahora - lecturaUltima.ts < LECTURA_ECO_MS &&
     String(texto).toUpperCase() === lecturaUltima.texto.toUpperCase();
@@ -1695,6 +1726,7 @@ const DOBLE_GATILLO_MS = 450;
 let gatilloUltimo = 0;
 // La app Android avisa cada vez que se aprieta una tecla del lector.
 window.__teclaLector = function () {
+  marcarActividad();
   const ahora = Date.now();
   const doble = ahora - gatilloUltimo < DOBLE_GATILLO_MS;
   gatilloUltimo = doble ? 0 : ahora;
