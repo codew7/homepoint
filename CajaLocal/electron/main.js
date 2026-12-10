@@ -7,7 +7,8 @@
 //    - si se vuelve a abrir el programa, abre otra ventana de caja (no otro
 //      servidor), igual que antes;
 //    - se actualiza sola desde GitHub (ver actualizador.js);
-//    - permite vender sin internet con el usuario Offline (ver offline.js).
+//    - permite vender sin internet con el usuario Offline (ver offline.js);
+//    - factura pedidos con el programa Facturador, en beta (ver facturacion.js).
 //
 //  Registro técnico: %APPDATA%\Caja HomePoint\logs\main.log
 //  Registro diario de lo que se hace en la caja: %APPDATA%\Caja HomePoint\registro\
@@ -25,6 +26,7 @@ const log = require('electron-log/main');
 const { iniciarServidor, PAGINA_INICIAL, RUTA_VIVO } = require('./servidor');
 const { iniciarActualizador } = require('./actualizador');
 const { iniciarOffline } = require('./offline');
+const { iniciarFacturacion } = require('./facturacion');
 const { iniciarRegistro, anotarSistema, ventanaDe, carpetaRegistro } = require('./registro');
 const { iniciarRegistroNube, subirAlCerrar } = require('./registroNube');
 const LIBRERIAS = require('./librerias');
@@ -494,6 +496,7 @@ async function arrancar() {
   ipcMain.on('caja:version', (evento) => { evento.returnValue = app.getVersion(); });
   iniciarActualizador(log, anotarSistema, prepararSalida);
   iniciarOffline({ log, hayInternet, anotar: anotarSistema });
+  iniciarFacturacion({ log, anotar: anotarSistema });
   usarLibreriasLocales();
 
   // La caja se abre sola al prender la PC (reemplaza INICIO AUTOMATICO.bat).

@@ -60,10 +60,17 @@
        el botón "Cobrado" de cada venta en efectivo por cobrar. Va después de
        iniciar Firebase y de usuarioActivo.js. -->
   <script src="cajaTurno.js"></script>
+  <!-- Factura B/C, beta: sólo en la caja de escritorio (en la web no hace nada). -->
+  <script src="facturaCaja.js"></script>
   <!-- QZ Tray: puente local para impresión ESC-POS (fuente nativa de la 3nStar RPT008) -->
   <script src="https://cdn.jsdelivr.net/npm/qz-tray@2.2.4/qz-tray.js"></script>
   <script>
     let pedidosCache = {};
+    // Factura (facturaCaja.js): el ícono de cada fila.
+    if (window.FacturaCaja) {
+      FacturaCaja.usarPedidos(id => pedidosCache[id]);
+      document.addEventListener('facturacion-cambio', () => renderPedidos());
+    }
     // === ALIAS: Registro/lectura desde el nodo "alias" de Firebase RTDB (+ cache en localStorage) ===
     let aliasHistorial = [];      // cache offline en localStorage
     let aliasDesdeFirebase = [];  // alias registrados en el nodo "alias" de RTDB
@@ -696,6 +703,7 @@
         // Caja (cajaTurno.js): la parte en efectivo de la venta.
         const chipCaja = chipCajaHtml(id, p);
         const botonCobrado = botonCobradoHtml(id, p);
+        const botonFactura = window.FacturaCaja ? FacturaCaja.botonHistorial(id, p) : '';
         // La calculadora de vuelto sólo tiene sentido si hay algo en efectivo
         // (Efectivo, o la parte en efectivo de un Parcial).
         const calcHabilitado = medioPagoNorm === 'efectivo' || efectivoDelPedido(p) > 0;
@@ -716,6 +724,7 @@
               <button class="icon-btn icon-btn--calc" onclick="abrirCalcCobro('${id}')" title="${calcHabilitado ? 'Calculadora de cobro' : 'Solo disponible si se paga algo en efectivo'}" aria-label="Calculadora de cobro"${calcHabilitado ? '' : ' disabled'}><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6"/><path d="M9 11h.01M12 11h.01M15 11h.01M9 15h.01M12 15h.01M15 15h.01M9 19h.01M12 19h.01M15 19h.01"/></svg></button>
               <button class="icon-btn icon-btn--ver" onclick="verPedido('${id}')" title="Ver pedido" aria-label="Ver pedido"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/></svg></button>
               <button class="icon-btn icon-btn--print" onclick="imprimirPedido('${id}')" title="Imprimir ticket" aria-label="Imprimir"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2.5 8a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1z"/><path d="M5 1a2 2 0 0 0-2 2v2H2a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h1v1a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-1h1a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1V3a2 2 0 0 0-2-2H5zM4 3a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2H4V3zm1 10a1 1 0 0 1-1-1V9h8v3a1 1 0 0 1-1 1H5z"/></svg></button>
+              ${botonFactura}
               <button class="icon-btn icon-btn--danger" onclick="cancelarPedido('${id}')" title="${isCancelado ? 'El pedido ya está cancelado' : 'Cancelar pedido'}" aria-label="Cancelar pedido"${isCancelado ? ' disabled' : ''}><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/><path d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0zM1 8a7 7 0 1 0 14 0A7 7 0 0 0 1 8z"/></svg></button>
               </div>
             </td>
@@ -1313,20 +1322,40 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       }
     }
 
+    // Código QR centrado, con los comandos propios de la impresora. Lo usa el
+    // ticket de la factura (facturaCaja.js).
+    function escQR(texto) {
+      const hex2 = n => n.toString(16).padStart(2, '0').toUpperCase();
+      const bytes = Array.from(new TextEncoder().encode(texto));
+      const largo = bytes.length + 3;
+      return [
+        escCmd('1B6101'),
+        escCmd('1D286B040031413200'),       // modelo 2
+        escCmd('1D286B0300314305'),         // tamaño del punto: 5
+        escCmd('1D286B0300314531'),         // corrección de errores M
+        escCmd('1D286B' + hex2(largo % 256) + hex2(largo >> 8) + '315030' + bytes.map(hex2).join('')),
+        escCmd('1D286B0300315130'),         // imprimir
+        escTxt('\n')
+      ];
+    }
+
     // Ticket de texto simple en la térmica: el comprobante del cierre de turno
     // (cajaTurno.js), con el mismo camino ESC-POS que el ticket del pedido.
-    // lineas: [{ texto | fila: [izq, der] | sep, negrita?, centrado? }]
+    // lineas: [{ texto | fila: [izq, der] | sep | qr, negrita?, centrado?, grande? }]
     window.imprimirTicketPOS = async function(lineas) {
       await conectarQZ();
       const impresora = await seleccionarImpresoraPOS();
       if (!impresora) throw new Error('No se encontró ninguna impresora');
       const data = [escCmd('1B40'), escCmd('1B7400'), escCmd('1B5200')];
       lineas.forEach(l => {
+        if (l.qr) { data.push(...escQR(l.qr)); return; }
         data.push(escCmd(l.centrado ? '1B6101' : '1B6100'));
         if (l.negrita) data.push(escCmd('1B4501'));
+        if (l.grande) data.push(escCmd('1D2111'));   // doble ancho y alto
         if (l.sep) data.push(escTxt(posSep()));
         else if (l.fila) data.push(escTxt(posFila(l.fila[0], l.fila[1])));
         else data.push(escTxt(posWrap(l.texto || '')));
+        if (l.grande) data.push(escCmd('1D2100'));
         if (l.negrita) data.push(escCmd('1B4500'));
       });
       data.push(escCmd('1B6100'));
@@ -1619,6 +1648,12 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       const clave = await pedirClaveCancelacion();
       if (clave === null) return;
       if (clave !== '2574') { regHistorial(`Quiso cancelar el pedido ${idCortoPedido(id)}: contraseña incorrecta`); alert('Contraseña incorrecta'); return; }
+      // Factura (facturaCaja.js): cancelar el pedido no la anula.
+      const factura = (pedidosCache[id] || {}).factura;
+      if (factura && !factura.prueba && ['facturada', 'incierta', 'emitiendo'].includes(factura.estado) &&
+          !confirm(factura.estado === 'facturada'
+            ? `Este pedido tiene la Factura ${factura.letra} ${factura.nro}.\n\nCancelar el pedido NO anula la factura: después hay que hacer la nota de crédito en el Facturador de ${factura.pc || 'la PC que la emitió'}.\n\n¿Continuar?`
+            : 'La factura de este pedido todavía no está confirmada por ARCA: conviene esperar.\n\n¿Cancelar el pedido igual?')) return;
       if (!confirm('¿Seguro que desea cancelar este pedido? Esta acción es IRREVERSIBLE y el pedido no podrá ser modificado ni reactivado.')) return;
 
       try {
@@ -2461,6 +2496,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
   <link rel="stylesheet" href="usuarioActivo.css">
   <link rel="stylesheet" href="chat.css">
   <link rel="stylesheet" href="cajaTurno.css">
+  <link rel="stylesheet" href="facturaCaja.css">
 </head>
 <body>
   <!-- #mainContainer: el selector de usuario lo deja inerte mientras está

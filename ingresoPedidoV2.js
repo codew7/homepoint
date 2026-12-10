@@ -1352,6 +1352,7 @@ function getTipoCliente() {
 
   // Pinta el monto del 2º medio y el estado. Se llama al final de cada calcularTotalFinal().
   function actualizarParcial() {
+    if (window.FacturaCaja) FacturaCaja.actualizar();
     if (!parcialBox) return;
     parcialBox.hidden = !esParcial();
     if (!esParcial()) return;
@@ -1424,6 +1425,21 @@ function getTipoCliente() {
       recargoAutoParcial = false;
       setTimeout(actualizarParcial, 0);
     });
+  }
+
+  // Interruptor "Emitir Factura" (facturaCaja.js), debajo del pago.
+  if (window.FacturaCaja) {
+    FacturaCaja.montarInterruptor(parcialBox, form, () => ({
+      pagos: {
+        medioPago: form.medioPago.value,
+        totalFinal: parseImporte(totalFinalInput.value),
+        alias: form.alias ? form.alias.value : '',
+        ...desglosePagos()
+      },
+      items,
+      admin: (document.querySelector('input[name="tipoCliente"]:checked') || {}).value === 'admin',
+      editando: !!new URLSearchParams(window.location.search).get('id')
+    }));
   }
 
   // Leyenda bajo Descuento cuando el pedido tiene artículos en oferta: avisa que
@@ -3038,6 +3054,10 @@ function getTipoCliente() {
             if (pedidoAnterior && pedidoAnterior.cobro) {
               pedidoObj.cobro = pedidoAnterior.cobro;
             }
+            // CONSERVAR la factura emitida (facturaCaja.js).
+            if (pedidoAnterior && pedidoAnterior.factura) {
+              pedidoObj.factura = pedidoAnterior.factura;
+            }
             // Si cambió el efectivo, la caja lo ve en "Por cobrar".
             const escriturasCaja = window.CajaTurno ? CajaTurno.ajusteDeEdicion(pedidoId, pedidoAnterior, pedidoObj) : {};
 
@@ -3100,6 +3120,9 @@ function getTipoCliente() {
           }
           // Sin efectivo: queda marcado por si después se edita y se paga en efectivo.
           if (window.CajaTurno) CajaTurno.marcarNuevo(pedidoObj);
+          // Factura (facturaCaja.js): la reserva se guarda con el pedido y se
+          // emite después, sin demorar la caja.
+          const conFactura = !!window.FacturaCaja && FacturaCaja.reservar(pedidoObj);
 
           // BLOQUEAR INTERFAZ durante proceso crítico
           bloquearInterfaz('Registrando pedido y actualizando inventario...');
@@ -3107,6 +3130,7 @@ function getTipoCliente() {
           // Guardado atómico: pedido + movimientos (+ caja) en una sola operación (todo o nada)
           guardarPedidoConMovimientos(pedidoRef.key, pedidoObj, items, escriturasCaja)
             .then(async () => {
+              if (conFactura) FacturaCaja.emitir(pedidoRef.key, pedidoObj);
               // Guardar alias en localStorage si se usó uno
               if (pedidoObj.pagos && pedidoObj.pagos.alias && pedidoObj.pagos.alias.trim() !== '') {
                 guardarAliasEnLocalStorage(pedidoObj.pagos.alias.trim().toUpperCase());
@@ -3442,6 +3466,7 @@ function getTipoCliente() {
       // trae: el bloque queda vacío y hay que completarlo para Modificar.
       cargarDesgloseParcial(pedido.pagos);
       actualizarVisibilidadComprobanteTransferencia();
+      if (window.FacturaCaja) FacturaCaja.avisarEdicion(pedidoId, pedido.factura);
 
       // --- SOLO LECTURA SI STATUS ES CANCELADO ---
       if (pedido.status === 'CANCELADO') {
@@ -3638,6 +3663,10 @@ function getTipoCliente() {
             // CONSERVAR en qué caja y turno se cobró (cajaTurno.js).
             if (pedido && pedido.cobro) {
               pedidoObj.cobro = pedido.cobro;
+            }
+            // CONSERVAR la factura emitida (facturaCaja.js).
+            if (pedido && pedido.factura) {
+              pedidoObj.factura = pedido.factura;
             }
             // Si cambió el efectivo, la caja lo ve en "Por cobrar".
             const escriturasCaja = window.CajaTurno ? CajaTurno.ajusteDeEdicion(pedidoId, pedido, pedidoObj) : {};
@@ -4720,20 +4749,40 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     }
   }
 
+  // Código QR centrado, con los comandos propios de la impresora. Lo usa el
+  // ticket de la factura (facturaCaja.js).
+  function escQR(texto) {
+    const hex2 = n => n.toString(16).padStart(2, '0').toUpperCase();
+    const bytes = Array.from(new TextEncoder().encode(texto));
+    const largo = bytes.length + 3;
+    return [
+      escCmd('1B6101'),
+      escCmd('1D286B040031413200'),       // modelo 2
+      escCmd('1D286B0300314305'),         // tamaño del punto: 5
+      escCmd('1D286B0300314531'),         // corrección de errores M
+      escCmd('1D286B' + hex2(largo % 256) + hex2(largo >> 8) + '315030' + bytes.map(hex2).join('')),
+      escCmd('1D286B0300315130'),         // imprimir
+      escTxt('\n')
+    ];
+  }
+
   // Ticket de texto simple en la térmica, para otras partes de la caja (el
   // comprobante del cierre de turno, cajaTurno.js). Mismo camino ESC-POS que
-  // el recibo. lineas: [{ texto | fila: [izq, der] | sep, negrita?, centrado? }]
+  // el recibo. lineas: [{ texto | fila: [izq, der] | sep | qr, negrita?, centrado?, grande? }]
   window.imprimirTicketPOS = async function(lineas) {
     await conectarQZ();
     const impresora = await seleccionarImpresoraPOS();
     if (!impresora) throw new Error('No se encontró ninguna impresora');
     const data = [escCmd('1B40'), escCmd('1B7400'), escCmd('1B5200')];
     lineas.forEach(l => {
+      if (l.qr) { data.push(...escQR(l.qr)); return; }
       data.push(escCmd(l.centrado ? '1B6101' : '1B6100'));
       if (l.negrita) data.push(escCmd('1B4501'));
+      if (l.grande) data.push(escCmd('1D2111'));   // doble ancho y alto
       if (l.sep) data.push(escTxt(posSep()));
       else if (l.fila) data.push(escTxt(posFila(l.fila[0], l.fila[1])));
       else data.push(escTxt(posWrap(l.texto || '')));
+      if (l.grande) data.push(escCmd('1D2100'));
       if (l.negrita) data.push(escCmd('1B4500'));
     });
     data.push(escCmd('1B6100'));
@@ -5105,6 +5154,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     vendedorPedidoEditado = '';
     if (form.alias) form.alias.value = '';
     
+    if (window.FacturaCaja) FacturaCaja.reiniciar();
     // Restablecer tipo de cliente a "mayorista" por defecto
     const radioConsumidorFinal = document.querySelector('input[name="tipoCliente"][value="mayorista"]');
     if (radioConsumidorFinal) {

@@ -50,6 +50,9 @@ const ARCHIVOS = [
   // Turnos y cierre de efectivo del puesto de cobro.
   'cajaTurno.js',
   'cajaTurno.css',
+  // Factura B/C al ingresar un pedido, en beta (en la web no hace nada).
+  'facturaCaja.js',
+  'facturaCaja.css',
   // Registro diario de lo que se hace en la caja (en la web no hace nada).
   'registroCaja.js',
   // Lectura y análisis del registro: lo usa el visor local

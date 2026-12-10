@@ -57,6 +57,24 @@ contextBridge.exposeInMainWorld('cajaApp', {
       guardar: (clave, datos) => ipcRenderer.invoke('offline:copia-guardar', clave, datos),
       leer: (clave) => ipcRenderer.invoke('offline:copia-leer', clave)
     }
+  },
+  // Factura B/C al ingresar un pedido, en beta (facturacion.js en el programa,
+  // facturaCaja.js en la página).
+  facturacion: {
+    inicial: (() => { try { return ipcRenderer.sendSync('facturacion:inicial'); } catch (_) { return null; } })(),
+    alCambiar: (fn) => { ipcRenderer.on('facturacion:estado', (_evento, estado) => fn(estado)); },
+    alRegistro: (fn) => { ipcRenderer.on('facturacion:registro', (_evento, registro) => fn(registro)); },
+    clave: (pin) => ipcRenderer.invoke('facturacion:clave', pin),
+    diagnostico: () => ipcRenderer.invoke('facturacion:diagnostico'),
+    activar: () => ipcRenderer.invoke('facturacion:activar'),
+    desactivar: () => ipcRenderer.invoke('facturacion:desactivar'),
+    emitir: (datos) => ipcRenderer.invoke('facturacion:emitir', datos),
+    registros: () => ipcRenderer.invoke('facturacion:registros'),
+    sincronizada: (ref, actualizado) => ipcRenderer.invoke('facturacion:sincronizada', ref, actualizado),
+    tomarImpresion: (ref) => ipcRenderer.invoke('facturacion:tomar-impresion', ref),
+    impresa: (ref, ok) => ipcRenderer.invoke('facturacion:impresa', ref, ok),
+    ticket: (ref) => ipcRenderer.invoke('facturacion:ticket', ref),
+    externas: (facturas) => ipcRenderer.invoke('facturacion:externas', facturas)
   }
 });
 

@@ -391,6 +391,11 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/></svg>
           <span class="usr-icono-pie-texto">Cambiar ícono</span>
         </button>
+        <button type="button" class="usr-clave-pie usr-factura-pie" aria-pressed="false" hidden
+                title="Emitir la factura al ingresar un pedido (en prueba)">
+          <span class="usr-factura-icono" aria-hidden="true"></span>
+          <span>Facturación · Beta</span>
+        </button>
         <div class="usr-pv" hidden>
           <span class="usr-pv-nombre"></span>
           <span aria-hidden="true">·</span>
@@ -456,6 +461,19 @@
     clavePieBtn.addEventListener('click', () => modoClave(!enModoClave));
     iconoPieBtn = overlay.querySelector('.usr-icono-pie');
     iconoPieBtn.addEventListener('click', () => modoIcono(!enModoIcono));
+    // Beta de facturación (facturaCaja.js): sólo en la caja de escritorio.
+    if (window.FacturaCaja && FacturaCaja.disponible()) {
+      const facturaBtn = overlay.querySelector('.usr-factura-pie');
+      const pintarFactura = () => facturaBtn.setAttribute('aria-pressed', FacturaCaja.activa() ? 'true' : 'false');
+      facturaBtn.querySelector('.usr-factura-icono').innerHTML = FacturaCaja.icono;
+      facturaBtn.hidden = false;
+      facturaBtn.addEventListener('click', () => FacturaCaja.configurar(pedirPin).catch(err => {
+        console.warn('Facturación:', err);
+        avisar('No se pudo completar. Probá de nuevo.');
+      }));
+      document.addEventListener('facturacion-cambio', pintarFactura);
+      pintarFactura();
+    }
     tituloEl = overlay.querySelector('#usrTitulo');
     subEl = overlay.querySelector('#usrSub');
     grilla.addEventListener('click', e => {
