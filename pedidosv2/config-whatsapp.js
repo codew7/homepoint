@@ -1,6 +1,7 @@
 // Proyecto Firebase APARTE donde el sincronizador de la PC del local guarda
 // las conversaciones de WhatsApp (carpeta WhatsAppSync). pedidosv2 lee todo y
-// escribe solo asigManual (correcciones a mano) y despachos (avisos de envio).
+// escribe solo asigManual (correcciones a mano), despachos (avisos de envio) y
+// control (manejo a distancia, solo el administrador; ver controlWhatsapp.js).
 // Se copia de Firebase > Configuracion del proyecto > Tus apps > App web.
 // Mientras apiKey este vacio, el boton "Ver conversacion" no aparece.
 //

@@ -221,6 +221,30 @@ De ahí en adelante, todo es automático.
 - Lo que pasó queda en la **Actividad** de cada línea y en `actualizaciones.log` (carpeta de datos).
 - La entrega en GitHub es un *pre-release*: así la app Android de pedidos, que busca el último release, no la confunde con la suya.
 
+### Manejo a distancia desde pedidosv2
+
+El administrador puede resolver la conexión sin ir a la PC del local. En
+pedidosv2: **Pedidos pendientes → filtros → Conexión de WhatsApp** (o el botón
+**Resolver** del aviso, cuando hay un problema).
+
+- **Reiniciar conexión**: reinicia el programa. No borra nada ni pide QR. Es lo
+  primero que hay que probar.
+- **QR**: si falta vincular, aparece solo y se renueva. Se escanea con el celular
+  de la línea.
+- **Usar un código**: para vincular cuando pedidosv2 está abierto en ese mismo
+  celular (no se puede escanear la propia pantalla).
+- **Desvincular y empezar de nuevo**: último recurso. Hay que volver a vincular.
+
+La PC tiene que estar prendida, con internet y con WhatsAppSync abierto.
+
+**Para habilitarlo (una sola vez):** doble clic en `habilitar-control.bat`. Le da
+permiso al administrador y publica las reglas de `database.rules.json` (guarda las
+anteriores en `reglas-anteriores.json`). Para quitárselo a alguien:
+`node habilitar-control.js --quitar email`.
+
+El QR está en la base solo mientras esa ventana está abierta, y solo lo pueden leer
+los administradores.
+
 ### Armar un instalador a mano (sin publicarlo)
 En esta carpeta: `npm install` (una vez) y después `npm run instalador`. Sale en `dist`.
 Para probar sin instalar: `npm start`. El `whatsAppSync.bat` queda como modo alternativo
@@ -233,7 +257,7 @@ sin bandeja: no usarlo al mismo tiempo que la app.
 | Problema | Qué hacer |
 |---|---|
 | Figura conectado pero no entran mensajes | Desde la versión 1.6.7 se arregla solo: si en 30 minutos (en horario de trabajo) no llega nada, se reconecta; si sigue igual, se reinicia. No hace falta desvincular. En la **Actividad** queda anotado con "ATENCIÓN". |
-| Vuelve a pedir el QR | Se desvinculó desde el celular o pasó mucho tiempo sin conexión. Escaneá de nuevo. |
+| Vuelve a pedir el QR | Se desvinculó desde el celular o pasó mucho tiempo sin conexión. Escaneá de nuevo, en la PC o desde pedidosv2 (ver «Manejo a distancia»). |
 | "se vinculó el número X y se esperaba..." | Escaneaste con otro celular. Usá el de esa línea (el que dice el QR). |
 | "La clave o la base de Firebase no sirven" | La clave no es del proyecto de WhatsApp. Elegí la clave correcta (una sola para toda la PC). |
 | "Esta línea la usa otro número" | Esa línea ya está en Firebase con otro número (otra PC, o se equivocó de línea). Corregí **Editar datos** o, si es a propósito, **Usar este número**. |

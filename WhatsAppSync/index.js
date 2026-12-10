@@ -27,7 +27,9 @@
 //
 // Lo unico que envia es el aviso de despacho de Flecha Carga (lineas/<nodo>/despachos/, ver
 // "Avisos de despacho" mas abajo), con un texto fijo. Nunca marca como
-// leido ni manda otra cosa. Grupos, estados y
+// leido ni manda otra cosa. El administrador puede reiniciar la conexion o
+// vincular de nuevo desde pedidosv2 (lineas/<nodo>/control/, ver "Manejo a
+// distancia" mas abajo). Grupos, estados y
 // canales se ignoran. Los demas textos, audios, stickers, etc. no se guardan.
 // =====================================================================
 
@@ -454,7 +456,9 @@ async function textoDePdf(buffer) {
       setTimeout(() => process.exit(4), 300);
       return;
     }
-    await db.ref('info').set({
+    // update y no set: info/estado se lee mas abajo para no perder el ultimo
+    // mensaje ni la ultima recuperacion
+    await db.ref('info').update({
       numero: CFG.NUMERO_ESPERADO, nombre: CFG.NOMBRE_LINEA || CFG.NODO, modo: CFG.MODO,
       pc: require('os').hostname(), t: Date.now()
     });
@@ -472,6 +476,7 @@ async function textoDePdf(buffer) {
 
   let sock = null;
   let conectado = false;
+  let deteniendo = false;
 
   // -------------------------------------------------------------------
   // Sesion de WhatsApp en disco (carpeta "sesion"), a prueba de cortes.
@@ -612,7 +617,8 @@ async function textoDePdf(buffer) {
   let estadoWa = { con: false, qr: false, desde: Date.now() };
   // v: version instalada. pend: avisos que WhatsApp tenia guardados en la
   // ultima conexion. rec: ultima recuperacion automatica { t, motivo, accion }.
-  // Sirven para saber a distancia como viene la PC del local.
+  // ctl: esta version acepta el manejo a distancia. Sirven para saber desde
+  // afuera como viene la PC del local.
   let ultMensaje = 0;
   let pendientesWa = null;
   let recuperacion = null;
@@ -625,8 +631,8 @@ async function textoDePdf(buffer) {
       if (nuevo.con !== estadoWa.con) nuevo.desde = Date.now();
       estadoWa = nuevo;
     }
-    db.ref('info/estado').set(Object.assign({}, estadoWa, {
-      t: Date.now(), ult: ultMensaje || null, v: versionApp || null, pend: pendientesWa, rec: recuperacion
+    return db.ref('info/estado').set(Object.assign({}, estadoWa, {
+      t: Date.now(), ult: ultMensaje || null, v: versionApp || null, pend: pendientesWa, rec: recuperacion, ctl: true
     }))
       .catch(e => log('No se pudo anotar el estado de la conexión:', e && e.message ? e.message : e));
   }
@@ -707,21 +713,141 @@ async function textoDePdf(buffer) {
   }
   setInterval(vigilar, VIG.cadaMs);
 
-  // Cierra la conexion, termina de guardar la sesion y sale
-  async function cerrarConCalma(codigo) {
+  // Cierra la conexion, termina de guardar la sesion y sale. Con
+  // borrarSesion, ademas olvida la vinculacion: al volver pide el QR.
+  async function cerrarConCalma(codigo, borrarSesion) {
     deteniendo = true;
     try { if (sock) sock.ev.removeAllListeners('connection.update'); } catch (_) { /* nada */ }
     try { if (sock) Promise.resolve(sock.end(undefined)).catch(() => {}); } catch (_) { /* nada */ }
     await esperarEscrituras(3000);
+    if (borrarSesion) { try { fs.rmSync(DIR_SESION, { recursive: true, force: true, maxRetries: 5 }); } catch (e) { log('No se pudo borrar la sesión:', e.message); } }
     process.exit(codigo);
   }
+
+  // -------------------------------------------------------------------
+  // Manejo a distancia desde pedidosv2 (solo el administrador: las reglas de
+  // la base exigen que su usuario figure en admins/<uid>).
+  //   control/pedido  { tipo, id, t, por }  lo escribe pedidosv2
+  //       'reiniciar'    reinicia el programa; la vinculacion se conserva
+  //       'desvincular'  olvida la vinculacion y muestra un QR nuevo
+  //       'codigo'       pide el codigo de 8 letras, para vincular sin
+  //                      camara (cuando pedidosv2 se usa en ese mismo celular)
+  //   control/mirando t      la ventana esta abierta (se renueva cada 30 s)
+  //   control/qr      { img, t }      lo escribe este programa, solo mientras
+  //   control/codigo  { codigo, t }   hacen falta; despues se borran
+  //   control/res     { id, tipo, ok, msg, t }  como salio el ultimo pedido
+  // -------------------------------------------------------------------
+  const CTL_MIRANDO_MS = 75000;
+  const CTL_PEDIDO_MS = 2 * 60000;   // un pedido mas viejo ya no se cumple
+  const ctl = { mirandoHasta: 0, qrImg: '', qrPublicado: false, ocupado: false, modoCodigo: false, codigoPedido: false, idCodigo: '', apuro: false };
+  const refCtl = (ruta) => db.ref('control/' + ruta);
+  const fallaCtl = (e) => log('Manejo a distancia:', e && e.message ? e.message : e);
+  let desfaseHora = 0;   // la hora de la PC puede estar corrida: se usa la de Firebase
+  base.ref('.info/serverTimeOffset').on('value', s => { desfaseHora = Number(s.val()) || 0; });
+  const horaServidor = () => Date.now() + desfaseHora;
+
+  function mostrarQr() {
+    if (!ctl.qrImg || ctl.modoCodigo || horaServidor() > ctl.mirandoHasta) return;
+    ctl.qrPublicado = true;
+    refCtl('qr').set({ img: ctl.qrImg, t: horaServidor() }).catch(fallaCtl);
+  }
+  function quitarQr() {
+    if (!ctl.qrPublicado) return;
+    ctl.qrPublicado = false;
+    refCtl('qr').remove().catch(fallaCtl);
+  }
+  function responder(id, tipo, ok, msg) {
+    return refCtl('res').set({ id: String(id || ''), tipo, ok, msg: msg || null, t: horaServidor() }).catch(fallaCtl);
+  }
+
+  // Cada QR nuevo. En modo codigo, con el primero ya se puede pedir el codigo.
+  async function ctlQr(img) {
+    ctl.qrImg = img;
+    if (!ctl.modoCodigo) { mostrarQr(); return; }
+    if (ctl.codigoPedido) return;
+    ctl.codigoPedido = true;
+    try {
+      const codigo = await sock.requestPairingCode(CFG.NUMERO_ESPERADO);
+      await refCtl('codigo').set({ codigo, t: horaServidor() });
+      log('Código para vincular pedido desde pedidosv2: se muestra ahí. Vence en unos 2 minutos.');
+      await responder(ctl.idCodigo, 'codigo', true);
+    } catch (e) {
+      log('WhatsApp no dio el código para vincular:', e && e.message ? e.message : e);
+      await responder(ctl.idCodigo, 'codigo', false, 'WhatsApp no dio el código. Esperá unos minutos o usá el QR.');
+      ctl.modoCodigo = false;
+      ctl.apuro = true;
+      sock.end(new Error('se vuelve al QR'));
+    }
+  }
+  // Se cerro o se abrio la conexion: ese QR y ese codigo ya no sirven
+  function ctlLimpiar() {
+    ctl.qrImg = '';
+    quitarQr();
+    if (!ctl.codigoPedido) return;
+    ctl.codigoPedido = false;
+    ctl.modoCodigo = false;
+    refCtl('codigo').remove().catch(fallaCtl);
+  }
+
+  async function cumplirPedido(p) {
+    const por = String(p.por || 'alguien').slice(0, 120);
+    if (p.tipo === 'reiniciar') {
+      log('Reinicio pedido desde pedidosv2 por', por + '.');
+      await responder(p.id, p.tipo, true);
+      await cerrarConCalma(5);
+    } else if (p.tipo === 'desvincular') {
+      log('Desvinculación pedida desde pedidosv2 por', por + '. Al volver pide el QR.');
+      await responder(p.id, p.tipo, true);
+      deteniendo = true;
+      try { if (sock) sock.ev.removeAllListeners('connection.update'); } catch (_) { /* nada */ }
+      // Que tambien desaparezca de "Dispositivos vinculados" del celular
+      if (conectado) {
+        try { await Promise.race([sock.logout(), new Promise(r => setTimeout(r, 5000))]); } catch (_) { /* igual se borra la sesion */ }
+      }
+      await cerrarConCalma(5, true);
+    } else if (p.tipo === 'codigo') {
+      if (conectado) { await responder(p.id, p.tipo, false, 'WhatsApp ya está conectado.'); return; }
+      if (!estadoWa.qr && !ctl.qrImg) { await responder(p.id, p.tipo, false, 'Todavía no está listo para vincular. Esperá a que aparezca el QR.'); return; }
+      log('Código para vincular pedido desde pedidosv2 por', por + '.');
+      await refCtl('codigo').remove();
+      ctl.idCodigo = p.id;
+      ctl.codigoPedido = false;
+      ctl.modoCodigo = true;
+      quitarQr();
+      // Conexion nueva: el codigo exige presentarse como un navegador comun
+      ctl.apuro = true;
+      sock.end(new Error('se pasa a codigo'));
+    }
+  }
+
+  for (const r of ['qr', 'codigo']) refCtl(r).remove().catch(fallaCtl);   // restos de antes
+  refCtl('mirando').on('value', s => {
+    ctl.mirandoHasta = s.val() ? Number(s.val()) + CTL_MIRANDO_MS : 0;
+    if (ctl.mirandoHasta) mostrarQr(); else quitarQr();
+  }, fallaCtl);
+  setInterval(() => { if (horaServidor() > ctl.mirandoHasta) quitarQr(); }, 30000);
+  refCtl('pedido').on('value', async (s) => {
+    const p = s.val();
+    if (!p || ctl.ocupado || deteniendo) return;
+    ctl.ocupado = true;
+    try {
+      // Primero se borra y despues se cumple: si no, al volver de un reinicio
+      // lo encontraria de nuevo y se reiniciaria sin parar.
+      await refCtl('pedido').remove();
+      if (horaServidor() - (Number(p.t) || 0) > CTL_PEDIDO_MS) {
+        await responder(p.id, p.tipo, false, 'El pedido llegó tarde y no se hizo. Probá de nuevo.');
+      } else await cumplirPedido(p);
+    } catch (e) {
+      fallaCtl(e);
+      await responder(p.id, p.tipo, false, 'No se pudo: ' + (e && e.message ? e.message : e));
+    } finally { ctl.ocupado = false; }
+  }, fallaCtl);
 
   // Pedidos de la app de bandeja:
   //   'detener': cerrar con calma (termina de guardar la sesion y sale).
   //   'desvincular': desvincular este WhatsApp (boton "Desvincular" o
   //   "Quitar linea"). Se cierra la sesion tambien del lado del celular,
   //   asi no queda un dispositivo vinculado muerto.
-  let deteniendo = false;
   if (padre) {
     padre.on('message', async (e) => {
       const m = e && e.data;
@@ -931,6 +1057,13 @@ async function textoDePdf(buffer) {
 
   async function conectar() {
     const { state, saveCreds } = await sesionSegura(DIR_SESION);
+    // Se pidio un codigo para vincular y nadie lo uso: se olvida, para no
+    // intentar entrar con una cuenta que nunca se vinculo.
+    if (state.creds.pairingCode && state.creds.me && !state.creds.account) {
+      state.creds.me = undefined;
+      state.creds.pairingCode = undefined;
+      await saveCreds();
+    }
     // Version de WhatsApp Web: la que recomienda Baileys; si WhatsApp la
     // rechaza por vieja (codigo 405), la que esta publicada en este momento.
     let version;
@@ -945,7 +1078,9 @@ async function textoDePdf(buffer) {
     sock = makeWASocket({
       ...(version ? { version } : {}),
       auth: state,
-      browser: Browsers.windows(CFG.NOMBRE_LINEA ? 'WhatsAppSync · ' + CFG.NOMBRE_LINEA : 'WhatsAppSync'),
+      // Es el nombre que se ve en "Dispositivos vinculados". Vinculando con
+      // codigo WhatsApp solo acepta un navegador conocido.
+      browser: Browsers.windows(ctl.modoCodigo ? 'Chrome' : CFG.NOMBRE_LINEA ? 'WhatsAppSync · ' + CFG.NOMBRE_LINEA : 'WhatsAppSync'),
       logger: registroBaileys,
       markOnlineOnConnect: false,   // no aparecer "en linea" ni cortar las notificaciones del celular
       syncFullHistory: false,
@@ -980,7 +1115,9 @@ async function textoDePdf(buffer) {
         vig.ultQr = Date.now();   // hay conexion, solo falta escanear
         intentos = 0;
         anotarEstado({ con: false, qr: true });
-        avisar({ tipo: 'qr', qr: await QRCode.toDataURL(qr, { width: 420, margin: 2 }) });
+        const imgQr = await QRCode.toDataURL(qr, { width: 420, margin: 2 });
+        avisar({ tipo: 'qr', qr: imgQr });
+        ctlQr(imgQr).catch(fallaCtl);
         log('Escaneá el QR desde el celular del', CFG.NUMERO_ESPERADO,
           '> WhatsApp > Dispositivos vinculados > Vincular un dispositivo');
         if (!padre) qrTerminal.generate(qr, { small: true });
@@ -1008,6 +1145,7 @@ async function textoDePdf(buffer) {
         log('Conectado como', propio + '. Guardando mensajes...');
         avisar({ tipo: 'conectado', numero: propio });
         conectado = true;
+        ctlLimpiar();
         vig.abierta = Date.now();
         intentos = 0;
         anotarEstado({ con: true, qr: false });
@@ -1016,7 +1154,11 @@ async function textoDePdf(buffer) {
 
       if (connection === 'close') {
         conectado = false;
-        anotarEstado({ con: false, qr: false });
+        ctlLimpiar();
+        const apuro = ctl.apuro;
+        ctl.apuro = false;
+        // Pasando de QR a codigo (o al reves) sigue esperando que se vincule
+        if (!apuro) anotarEstado({ con: false, qr: false });
         avisar({ tipo: 'desconectado' });
         const codigo = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output
           ? lastDisconnect.error.output.statusCode : 0;
@@ -1029,6 +1171,7 @@ async function textoDePdf(buffer) {
           process.exit(3);
         } else {
           // 515 (reinicio pedido) llega siempre justo despues de escanear el QR
+          if (apuro) { reconectar(300); return; }
           if (codigo !== DisconnectReason.restartRequired) log('Conexión cerrada (código', codigo + '). Reconectando...');
           if (codigo === 405) versionVencida = true;
           reconectar(codigo === DisconnectReason.restartRequired ? 500 : esperaReintento());
