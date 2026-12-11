@@ -91,15 +91,37 @@
     return { ok: true, motivo: '', medios, total };
   }
 
+  // En la factura no va el nombre del artículo sino "Art. <Categoría>", y los
+  // artículos de una misma categoría se unen en un solo renglón. Si todos
+  // tienen el mismo precio se suman las cantidades; si no, va 1 × el total.
+  function itemsPorCategoria(items) {
+    const grupos = new Map();
+    for (const it of Object.values(items || {})) {
+      if (!it) continue;
+      const cat = String(it.categoria || '').trim().replace(/\s+/g, ' ');
+      const nombre = cat ? cat.charAt(0).toUpperCase() + cat.slice(1).toLowerCase() : 'Varios';
+      const cantidad = num(it.cantidad), precio = num(it.valorU);
+      const g = grupos.get(nombre.toLowerCase()) || { nombre, cantidad: 0, total: 0, precios: new Set() };
+      g.cantidad += cantidad;
+      g.total += cantidad * precio;
+      g.precios.add(precio);
+      grupos.set(nombre.toLowerCase(), g);
+    }
+    return [...grupos.values()].map(g => {
+      const descripcion = ('Art. ' + g.nombre).slice(0, 200);
+      return g.precios.size === 1
+        ? { descripcion, cantidad: g.cantidad, precio: [...g.precios][0] }
+        : { descripcion, cantidad: 1, precio: Math.round(g.total * 100) / 100 };
+    });
+  }
+
   function datosParaFacturador(id, pedido) {
     const p = pedido.pagos || {};
     const ev = evaluar(p, pedido.items);
     return {
       ref: id,
       pv: PV,
-      items: Object.values(pedido.items || {}).filter(Boolean).map(it => ({
-        descripcion: String(it.nombre || 'Artículo').slice(0, 200), cantidad: num(it.cantidad), precio: num(it.valorU)
-      })),
+      items: itemsPorCategoria(pedido.items),
       recargo: num(p.recargo), descuento: num(p.descuento), envio: num(p.envio), total: ev.total,
       medios: ev.medios,
       vendedor: String(pedido.vendedor || '').slice(0, 40)
@@ -447,7 +469,7 @@
     ]);
   }
 
-  // Botón "Facturación · Beta" del selector. pedirPin: el de usuarioActivo.js.
+  // Botón "Activar facturación" del selector. pedirPin: el de usuarioActivo.js.
   async function configurar(pedirPin) {
     if (!puente) return;
     if (estado.activa) {
@@ -461,7 +483,7 @@
     }
     const r = await pedirPin({
       avatar: { tono: '#4b2e83', svg: ICONO },
-      titulo: 'Facturación · Beta',
+      titulo: 'Activar facturación',
       sub: 'Ingresá la contraseña para activarla en esta PC.',
       largo: 8,
       validar: async pin => {
