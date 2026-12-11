@@ -376,10 +376,11 @@
           <span class="usr-pie-tecla" aria-hidden="true">Enter</span>
           para elegir · Podés cambiar de usuario desde el encabezado
         </footer>
-        <button type="button" class="usr-fijo" aria-pressed="false"
-                title="Para quien trabaja siempre en este equipo. Con esto prendido, la caja no vuelve sola a esta pantalla aunque pase el tiempo.">
+        <!-- La explicación sólo aparece al pasar el cursor (o con el foco). -->
+        <button type="button" class="usr-fijo" aria-pressed="false" aria-describedby="usrFijoAyuda">
           <span class="usr-fijo-switch" aria-hidden="true"></span>
-          Puesto fijo · no volver a esta pantalla por inactividad
+          Puesto fijo
+          <span id="usrFijoAyuda" class="usr-fijo-ayuda" role="tooltip">No volver a esta pantalla por inactividad</span>
         </button>
         <button type="button" class="usr-clave-pie" aria-pressed="false"
                 title="Crear o cambiar tu clave de 4 dígitos">
@@ -392,9 +393,9 @@
           <span class="usr-icono-pie-texto">Cambiar ícono</span>
         </button>
         <button type="button" class="usr-clave-pie usr-factura-pie" aria-pressed="false" hidden
-                title="Emitir la factura al ingresar un pedido (en prueba)">
+                title="Emitir la factura al ingresar un pedido">
           <span class="usr-factura-icono" aria-hidden="true"></span>
-          <span>Facturación · Beta</span>
+          <span class="usr-factura-texto">Activar facturación</span>
         </button>
         <div class="usr-pv" hidden>
           <span class="usr-pv-nombre"></span>
@@ -464,7 +465,11 @@
     // Beta de facturación (facturaCaja.js): sólo en la caja de escritorio.
     if (window.FacturaCaja && FacturaCaja.disponible()) {
       const facturaBtn = overlay.querySelector('.usr-factura-pie');
-      const pintarFactura = () => facturaBtn.setAttribute('aria-pressed', FacturaCaja.activa() ? 'true' : 'false');
+      const pintarFactura = () => {
+        const activa = FacturaCaja.activa();
+        facturaBtn.setAttribute('aria-pressed', activa ? 'true' : 'false');
+        facturaBtn.querySelector('.usr-factura-texto').textContent = activa ? 'Facturando' : 'Activar facturación';
+      };
       facturaBtn.querySelector('.usr-factura-icono').innerHTML = FacturaCaja.icono;
       facturaBtn.hidden = false;
       facturaBtn.addEventListener('click', () => FacturaCaja.configurar(pedirPin).catch(err => {
