@@ -35,6 +35,10 @@ const ARCHIVOS = [
   'ingresoPedidoV2.css',
   'ingresoPedidoV2.js',
   'historialRecientes.html',
+  // Lógica del Historial (antes iba dentro del HTML).
+  'historialRecientes.js',
+  'historialRecientesPie.js',
+  'historialRecientes.css',
   'login.html',
   'caja-tokens.css',
   'usuarioActivo.css',
@@ -86,7 +90,9 @@ const IGNORAR = {
   'consolidarMovimientos.html': 'pantalla de la web; login.html sólo la nombra para elegir el config',
   'controlTransferencias.html': 'pantalla de la web; login.html sólo la nombra para elegir el config',
   'clientes.html': 'pantalla de la web; login.html sólo la nombra para elegir el config',
-  'no-disponible.png': 'ingresoPedidoV2.js sólo compara el nombre, no carga la imagen'
+  'no-disponible.png': 'ingresoPedidoV2.js sólo compara el nombre, no carga la imagen',
+  'ingresoTablet.html': 'versión tablet (app Android); sólo se nombra en un comentario',
+  'historialTablet.html': 'versión tablet (app Android); sólo se nombra en un comentario'
 };
 
 const soloVerificar = process.argv.includes('--verificar');

@@ -13,13 +13,21 @@ try {
   }
 } catch (e) {}
 
+// Páginas de la caja. La versión tablet (ingresoTablet.html) las cambia con
+// window.HP_PAGINAS antes de cargar este archivo; sin eso quedan las de la PC.
+function paginaCaja(clave) {
+  const p = window.HP_PAGINAS || {};
+  if (p[clave]) return p[clave];
+  return clave === 'historial' ? 'historialRecientes.html' : 'ingresoPedidoV2.html';
+}
+
 function salirTrasActualizarPedido() {
   let volver = false;
   try {
     volver = sessionStorage.getItem(VOLVER_HISTORIAL_KEY) === '1';
     sessionStorage.removeItem(VOLVER_HISTORIAL_KEY);
   } catch (e) {}
-  window.location.href = volver ? 'historialRecientes.html' : 'ingresoPedidoV2.html';
+  window.location.href = volver ? paginaCaja('historial') : paginaCaja('ingreso');
 }
 
 // === CACHÉ LOCAL DE LAS FOTOS DE ARTÍCULOS (sw-imagenes.js) ===
@@ -3367,7 +3375,7 @@ function getTipoCliente() {
       }).join('');
       return `<li>${detalle}
                 <span class="aviso-dev-ref">${e.fecha || 'sin fecha'} · pedido
-                  <a href="ingresoPedidoV2.html?id=${encodeURIComponent(e.id)}" title="${e.id}">${idCortoPedido(e.id)}</a>
+                  <a href="${paginaCaja('ingreso')}?id=${encodeURIComponent(e.id)}" title="${e.id}">${idCortoPedido(e.id)}</a>
                 </span>
               </li>`;
     }).join('');
@@ -5209,7 +5217,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       if (pedidoId) {
         reg('PEDIDO', 'Presionó Nuevo (salió de la edición del pedido ' + idCortoPedido(pedidoId) + ')');
         regDescarte('botón Nuevo');
-        window.location.href = 'ingresoPedidoV2.html';
+        window.location.href = paginaCaja('ingreso');
         return;
       }
       restablecerFormulario();

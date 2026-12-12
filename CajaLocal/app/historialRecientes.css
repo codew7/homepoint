@@ -1,0 +1,776 @@
+/* historialRecientes.css — estilos del Historial de la caja (antes dentro de
+   historialRecientes.html). Los usa también historialTablet.html. */
+
+    /* ======================================================================
+       historialRecientes.html — hoja autónoma, alineada a ingresoPedidoV2.css
+       ----------------------------------------------------------------------
+       Historial y terminal de cobro se usan en la misma sesión de caja: mismos
+       tokens (caja-tokens.css), misma tipografía, mismos gestos. El selector
+       de usuario y los Mensajes traen sus propias hojas (usuarioActivo.css,
+       chat.css), las mismas que usa la terminal de cobro.
+       ====================================================================== */
+
+    /* ------------------------------------------------------------ tokens -- */
+    /* Los tokens comunes (superficies, tinta, espaciados, radios, tiempos)
+       vienen de caja-tokens.css. Acá quedan sólo los propios del historial
+       y los que esta pantalla pinta distinto que la terminal de cobro. */
+    :root {
+      --violeta-line:  #cdc0ea;
+      --verde:         #16803d;
+      --verde-bg:      #ecfdf3;
+      --verde-line:    #bbe7cd;
+      --wa:            #128c4a;
+      --wa-bg:         #e9f9f0;
+      --wa-line:       #9fe0bd;
+      --azul:          #2a3d8f;
+      --azul-bg:       #eef1fb;
+      --azul-line:     #c3ccee;
+      --ambar:         #b45309;
+      --ambar-bg:      #fffbeb;
+      --ambar-line:    #fde4b0;
+      --rojo-line:     #f6c6c6;
+    }
+
+    /* -------------------------------------------------------------- base -- */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    button, input, select, textarea { font-family: inherit; }
+
+    /* Cifras alineadas en columna: los importes no pueden bailar al recalcular. */
+    .col-total, .col-hora .hora, .chip-hdr-valor,
+    .calc-destacado-valor, .calc-resultado-valor, .calc-input,
+    .paginacion-info { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+    ::selection { background: var(--violeta-soft); }
+
+    :focus-visible { outline: 3px solid var(--violeta-ring); outline-offset: 1px; }
+
+    .sr-only {
+      position: absolute; width: 1px; height: 1px;
+      padding: 0; margin: -1px; overflow: hidden;
+      clip: rect(0 0 0 0); clip-path: inset(50%);
+      white-space: nowrap; border: 0;
+    }
+
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ------------------------------------------------------------ header -- */
+    .pos-header {
+      position: sticky;
+      top: 0;
+      z-index: 120;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      gap: var(--s3) var(--s6);
+      min-height: var(--header-h);
+      /* La barra sigue siendo full-bleed, pero su contenido se alinea con el
+         borde de main para que cabecera y tabla compartan el mismo eje. */
+      padding: var(--s3) max(var(--s5), calc((100vw - 1332px) / 2));
+      background: rgba(244, 245, 247, .84);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      box-shadow: 0 1px 0 rgba(26, 28, 32, .07), 0 6px 16px -12px rgba(16, 24, 40, .3);
+    }
+
+    /* El desglose puede sumar 4-5 chips: la cabecera envuelve en vez de
+       desbordar en la tablet apaisada de 1024-1280px. */
+    .pos-brand { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3) var(--s5); min-width: 0; }
+    .pos-logo { height: 30px; width: auto; display: block; flex-shrink: 0; }
+
+    .pos-titulo {
+      display: flex; flex-direction: column; gap: 1px;
+      padding-left: var(--s5); border-left: 1px solid var(--line); line-height: 1.2;
+    }
+    .pos-titulo-label {
+      font-size: 10px; font-weight: 700; letter-spacing: .1em;
+      text-transform: uppercase; color: var(--ink-4);
+    }
+    .pos-titulo-valor {
+      font-size: 17px; font-weight: 600; letter-spacing: -.015em; color: var(--ink);
+    }
+
+    .pos-indicadores {
+      display: flex; align-items: center; gap: var(--s5);
+      padding-left: var(--s5); border-left: 1px solid var(--line);
+    }
+    .pos-ind { display: flex; flex-direction: column; gap: 1px; line-height: 1.2; }
+    .pos-ind[hidden] { display: none; }
+    .pos-ind-label {
+      font-size: 10px; font-weight: 600; letter-spacing: .07em;
+      text-transform: uppercase; color: var(--ink-4); white-space: nowrap;
+    }
+    .chip-hdr-valor {
+      font-size: 14px; font-weight: 600; color: var(--ink-2); white-space: nowrap;
+    }
+
+    /* Desglose por medio de pago: es un dato de apoyo, no un tablero. Usa la
+       misma anatomía que los indicadores de al lado (rótulo arriba, cifra
+       abajo) pero un escalón más apagado, sin color ni cápsulas. */
+    .hdr-desglose {
+      display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s3);
+      padding-left: var(--s3); border-left: 1px solid var(--line);
+    }
+    .hdr-desglose:empty { display: none; }
+
+    /* Cada medio es un interruptor: doble clic filtra la tabla por ese pago.
+       Se dibuja como texto plano, sin aire de botón, hasta que el puntero
+       encima o el estado activo lo delatan. */
+    .medio-item {
+      display: flex; flex-direction: column; gap: 1px;
+      line-height: 1.2; text-align: left;
+      margin: 0; padding: 3px var(--s2);
+      background: none; border: none; border-radius: var(--r1);
+      font: inherit; cursor: pointer;
+      -webkit-user-select: none; user-select: none;
+    }
+    .medio-item:hover { background: var(--line-3); }
+    .medio-item[aria-pressed="true"] { background: var(--violeta-soft); }
+    .medio-item[aria-pressed="true"] .medio-label,
+    .medio-item[aria-pressed="true"] .medio-valor { color: var(--violeta); }
+
+    /* Efectivo sin cobrar: dato informativo, no interruptor. */
+    .medio-sincobrar { cursor: default; margin-left: var(--s1); border-left: 1px solid var(--line); border-radius: 0; }
+    .medio-sincobrar:hover { background: none; }
+    .medio-sincobrar .medio-label,
+    .medio-sincobrar .medio-valor { color: var(--ambar); }
+
+    .medio-label {
+      font-size: 10px; font-weight: 600; letter-spacing: .07em;
+      text-transform: uppercase; color: var(--ink-5); white-space: nowrap;
+      transition: color var(--t-base);
+    }
+    .medio-valor {
+      font-size: 13px; font-weight: 600; color: var(--ink-3);
+      font-variant-numeric: tabular-nums; white-space: nowrap;
+      transition: color var(--t-base);
+    }
+
+    /* Navegación: tres bloques de izquierda a derecha, de lo personal a la
+       acción: quién está (usuario) · herramientas · Nuevo pedido.
+       Va a continuación de los indicadores, del lado izquierdo; si la
+       cabecera envuelve en dos renglones, también arranca a la izquierda. */
+    .pos-nav {
+      display: flex; align-items: center; gap: var(--s3);
+      flex-shrink: 0;
+    }
+    /* .secondary fija display: sin esto un botón con hidden seguiría visible. */
+    .pos-nav [hidden] { display: none !important; }
+
+    /* Herramientas como una sola barra segmentada: un contenedor de 44px
+       (la misma altura que el chip de usuario y Nuevo pedido) con los
+       botones adentro, sin borde propio. Selectores con .pos-nav delante
+       para ganarle a cajaTurno.css y chat.css, que cargan después. */
+    .nav-herramientas {
+      display: flex; align-items: center; gap: 2px;
+      height: var(--h-md); padding: 3px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r2);
+      box-shadow: var(--shadow-1);
+    }
+    .pos-nav .nav-herramientas .secondary {
+      gap: 7px;
+      min-height: 0; height: 100%;
+      padding: 0 var(--s3);
+      background: transparent;
+      border-color: transparent;
+      border-radius: calc(var(--r2) - 3px);
+      font-size: 13.5px; font-weight: 500; color: var(--ink-3);
+    }
+    .pos-nav .nav-herramientas .secondary:hover:not(:disabled) {
+      background: var(--surface-2); border-color: transparent; color: var(--ink);
+    }
+    .pos-nav .nav-herramientas .secondary svg { color: var(--ink-4); }
+    .pos-nav .nav-herramientas .secondary:hover svg { color: inherit; }
+    /* Modo Admin prendido: el segmento queda "presionado" en violeta. */
+    .pos-nav .nav-herramientas .admin-hist-activo,
+    .pos-nav .nav-herramientas .admin-hist-activo:hover:not(:disabled) {
+      background: #6c4eb6; border-color: #6c4eb6; color: #fff;
+    }
+    .pos-nav .nav-herramientas .admin-hist-activo svg { color: #fff; }
+
+    /* Nuevo pedido: la acción principal, con un poco más de aire que el resto. */
+    .pos-nav .nav-destacado { margin-left: var(--s1); padding: 0 var(--s4) 0 var(--s3); }
+
+    /* ----------------------------------------------------------- botones -- */
+    button, a.secondary {
+      transition: background var(--t-base), color var(--t-base),
+                  border-color var(--t-base), box-shadow var(--t-base),
+                  transform var(--t-fast);
+    }
+    /* Feedback en pointer-down, no en click. */
+    button:active:not(:disabled), a.secondary:active { transform: scale(.975); }
+
+    .secondary {
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: var(--s2);
+      min-height: var(--h-md);
+      padding: 0 var(--s4);
+      background: var(--surface);
+      color: var(--ink-2);
+      border: 1px solid var(--line);
+      border-radius: var(--r2);
+      font-size: 14px; font-weight: 500;
+      text-decoration: none; cursor: pointer; white-space: nowrap;
+    }
+    .secondary:hover:not(:disabled) { background: var(--surface-2); border-color: #cdd1d8; }
+    .secondary:disabled { opacity: .5; cursor: not-allowed; }
+
+    .nav-destacado {
+      background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600;
+    }
+    .nav-destacado:hover { background: #000; border-color: #000; }
+
+    .primary {
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: var(--s2);
+      min-height: var(--h-md);
+      padding: 0 var(--s5);
+      background: var(--violeta);
+      color: #fff; border: none; border-radius: var(--r2);
+      font-size: 14.5px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 6px 18px -6px rgba(108, 78, 182, .45);
+    }
+    .primary:hover:not(:disabled) { background: var(--violeta-2); }
+
+    /* ------------------------------------------------------------ layout -- */
+    main {
+      /* 1332px de caja = 1290px de tabla (15% menos que los 1518px previos) */
+      max-width: 1332px;
+      margin: 0 auto;
+      padding: var(--s4) var(--s5) var(--s7);
+      display: flex; flex-direction: column; gap: var(--s4);
+    }
+
+    /* ----------------------------------------------------------- toolbar -- */
+    .toolbar {
+      display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap;
+    }
+
+    .toolbar-search { position: relative; flex: 0 1 380px; min-width: 220px; }
+    .toolbar-search-icon {
+      position: absolute; left: var(--s3); top: 50%; transform: translateY(-50%);
+      width: 17px; height: 17px; color: var(--ink-4); pointer-events: none;
+    }
+    .toolbar-input {
+      width: 100%;
+      height: var(--h-md);
+      padding: 0 var(--s3) 0 42px;
+      border: 1px solid var(--line);
+      border-radius: var(--r2);
+      background: var(--surface);
+      font-size: 14.5px; color: var(--ink);
+      transition: border-color var(--t-base), box-shadow var(--t-base);
+    }
+    .toolbar-check {
+      display: inline-flex; align-items: center; gap: var(--s2);
+      height: var(--h-md); padding: 0 var(--s3);
+      border: 1px solid var(--line); border-radius: var(--r2);
+      background: var(--surface);
+      font-size: 14px; color: var(--ink-3);
+      cursor: pointer; user-select: none;
+      transition: border-color var(--t-base), color var(--t-base);
+    }
+    .toolbar-check:hover { border-color: var(--violeta); color: var(--ink); }
+    .toolbar-check input { width: 15px; height: 15px; accent-color: var(--violeta); cursor: pointer; }
+    .toolbar-check:has(input:checked) { border-color: var(--violeta); color: var(--ink); }
+
+    .toolbar-input::placeholder { color: var(--ink-5); }
+    .toolbar-input:focus {
+      outline: none; border-color: var(--violeta);
+      box-shadow: 0 0 0 3px var(--violeta-soft);
+    }
+
+    /* ------------------------------------------------------------- tabla -- */
+    .card-tabla {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r3);
+      box-shadow: var(--shadow-2);
+      overflow: hidden;
+    }
+    /* Contenedor de scroll real (x e y): el thead sticky se pega contra este
+       elemento, no contra el viewport. Así el encabezado no se pierde al
+       recorrer las 30 filas de la página y el paginador queda siempre visible. */
+    .card-tabla-scroll {
+      overflow: auto;
+      max-height: calc(100vh - 236px);
+      min-height: 220px;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: #cdd1d8 transparent;
+    }
+    .card-tabla-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+    .card-tabla-scroll::-webkit-scrollbar-thumb { background: #cdd1d8; border-radius: 999px; border: 3px solid var(--surface); }
+
+    .tabla {
+      width: 100%;
+      min-width: 900px;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+    }
+
+    .tabla th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      height: 42px;
+      padding: 0 var(--s4);
+      background: var(--surface-2);
+      border: none;
+      border-bottom: 1px solid var(--line-2);
+      font-size: 10px; font-weight: 700; letter-spacing: .08em;
+      text-transform: uppercase; color: var(--ink-4);
+      text-align: left; white-space: nowrap;
+    }
+
+    /* Reparto de ancho:
+       · Hora y Acciones, fijas: Acciones mide exactamente lo que ocupan sus
+         seis botones (36px + 7px de separación + el aire de la celda), así
+         nunca desbordan ni se amontonan contra el borde.
+       · Total, Pago y Vendedor crecen en proporción con la ventana: en
+         pantallas anchas el aire se reparte entre todas las columnas en vez
+         de irse entero a Cliente.
+       · Cliente se queda con el resto (sigue siendo la más ancha).
+       Total (cifra a la derecha) y Pago (chip a la izquierda) se leen como
+       un par; el aire extra de Pago los separa sin desarmar la pareja. */
+    .tabla th:nth-child(1) { width: 96px; }
+    .tabla th:nth-child(2) { width: auto; }
+    .tabla th:nth-child(3) { width: 13%; text-align: right; }
+    .tabla th:nth-child(4) { width: 16%; }
+    .tabla th:nth-child(5) { width: 14%; }
+    .tabla th:nth-child(6) { width: 290px; text-align: right; }
+    .tabla th:nth-child(4), .tabla td:nth-child(4) { padding-left: var(--s6); }
+
+    .tabla td {
+      padding: var(--s3) var(--s4);
+      border: none;
+      border-bottom: 1px solid var(--line-3);
+      vertical-align: middle;
+      font-size: 14.5px;
+      color: var(--ink-2);
+    }
+    .tabla tbody tr { background: var(--surface); transition: background var(--t-fast); }
+    .tabla tbody tr:hover { background: var(--surface-2); }
+    .tabla tbody tr:last-child td { border-bottom: none; }
+
+    .tabla-vacia {
+      padding: var(--s7) var(--s4) !important;
+      text-align: center; color: var(--ink-4); font-size: 14px;
+    }
+
+    /* Fila cancelada: se apaga, no se pinta de gris entero — el importe y el
+       nombre tienen que seguir siendo legibles para poder auditarla. */
+    tr.row-cancelado td { color: var(--ink-5); }
+    tr.row-cancelado .link-cliente { color: var(--ink-4); text-decoration-color: var(--ink-5); }
+    tr.row-cancelado .col-total { color: var(--ink-4); text-decoration: line-through; }
+
+    .col-hora { line-height: 1.2; }
+    .col-hora .hora { display: block; font-size: 14.5px; font-weight: 600; color: var(--ink); }
+    .col-hora .fecha-sub { display: block; font-size: 11px; color: var(--ink-4); white-space: nowrap; }
+
+    .link-cliente {
+      background: none; border: none; padding: 0; margin: 0;
+      font: inherit; font-weight: 600; color: var(--azul);
+      text-align: left; cursor: pointer;
+      text-decoration: underline; text-underline-offset: 2px;
+      text-decoration-color: var(--azul-line);
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .link-cliente:hover { color: var(--violeta); text-decoration-color: var(--violeta); }
+
+    .badge-cancelado {
+      display: inline-block; margin-top: 2px;
+      padding: 1px 7px;
+      background: var(--rojo-bg); border: 1px solid var(--rojo-line); border-radius: 999px;
+      font-size: 9.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+      color: var(--rojo);
+    }
+
+    .col-total { text-align: right; font-weight: 600; color: var(--ink); white-space: nowrap; }
+
+    .col-vendedor { color: var(--ink-3); font-size: 13.5px; white-space: nowrap;
+                    overflow: hidden; text-overflow: ellipsis; }
+
+    /* ---------------------------------------------------- chip medio pago -- */
+    .chip-pago {
+      display: inline-flex; align-items: center;
+      padding: 3px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--surface-2);
+      font-size: 11.5px; font-weight: 600; letter-spacing: .01em;
+      color: var(--ink-3); white-space: nowrap;
+    }
+    .chip-pago--efectivo      { background: var(--verde-bg);   border-color: var(--verde-line);   color: var(--verde); }
+    .chip-pago--transferencia { background: var(--violeta-soft); border-color: var(--violeta-line); color: var(--violeta); }
+    .chip-pago--debito,
+    .chip-pago--credito       { background: var(--azul-bg);    border-color: var(--azul-line);    color: var(--azul); }
+    .chip-pago--parcial       { background: var(--ambar-bg);   border-color: var(--ambar-line);   color: var(--ambar); }
+    /* Parcial: el chip y el total abren el detalle de los dos medios */
+    .chip-pago--btn { font-family: inherit; cursor: pointer; }
+    .chip-pago--btn:hover { border-color: var(--ambar); }
+    /* Parcial sin desglose cargado: borde punteado = falta completar */
+    .chip-pago--incompleto { border-style: dashed; }
+    .total-parcial {
+      background: none; border: none; padding: 0; margin: 0;
+      font: inherit; color: inherit; cursor: pointer;
+      text-decoration: underline dotted var(--ambar-line);
+      text-underline-offset: 4px;
+    }
+    .total-parcial:hover { color: var(--ambar); text-decoration-color: var(--ambar); }
+
+    /* ----------------------------------------------- botones de la fila -- */
+    .acciones { display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
+    /* Cancelar es la única acción destructiva: un poco más de aire la separa
+       del resto para que no se toque por error al ir a Imprimir. */
+    .acciones .icon-btn--danger { margin-left: var(--s1); }
+
+    .icon-btn {
+      width: 36px; height: 36px; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 0; margin: 0;
+      background: var(--surface);
+      color: var(--ink-3);
+      border: 1px solid var(--line);
+      border-radius: var(--r1);
+      cursor: pointer;
+    }
+    .icon-btn svg { width: 16px; height: 16px; display: block; }
+    .icon-btn:active:not(:disabled) { transform: scale(.94); }
+    /* Deshabilitado se neutraliza del todo: un color lavado se sigue leyendo
+       como acción disponible. */
+    .icon-btn:disabled {
+      background: var(--surface-2); border-color: var(--line-2);
+      color: var(--ink-5); cursor: not-allowed;
+    }
+
+    /* Cada acción tiene su color EN REPOSO: en una lista larga el ícono solo no
+       alcanza, el color es lo que se reconoce de un vistazo. El hover satura. */
+    .icon-btn--wa     { background: var(--wa-bg);        border-color: var(--wa-line);      color: var(--wa); }
+    .icon-btn--calc   { background: var(--violeta-soft); border-color: var(--violeta-line); color: var(--violeta); }
+    .icon-btn--ver    { background: var(--azul-bg);      border-color: var(--azul-line);    color: var(--azul); }
+    .icon-btn--print  { background: var(--line-3);       border-color: #e2e5ea;             color: var(--ink-2); }
+    .icon-btn--danger { background: var(--rojo-bg);      border-color: var(--rojo-line);    color: var(--rojo); }
+
+    .icon-btn--wa:hover:not(:disabled)     { background: #25D366;        border-color: #25D366;        color: #fff; }
+    .icon-btn--calc:hover:not(:disabled)   { background: var(--violeta); border-color: var(--violeta); color: #fff; }
+    .icon-btn--ver:hover:not(:disabled)    { background: var(--azul);    border-color: var(--azul);    color: #fff; }
+    .icon-btn--print:hover:not(:disabled)  { background: var(--ink-2);   border-color: var(--ink-2);   color: #fff; }
+    .icon-btn--danger:hover:not(:disabled) { background: var(--rojo);    border-color: var(--rojo);    color: #fff; }
+    /* Ícono $ de la caja (cajaTurno.js): verde lleno mientras hay efectivo
+       por cobrar; apagado en el resto. Rojo si es una devolución. */
+    .icon-btn--cobrado { background: #e8f6ee; border-color: #b6e2c6; color: #1a7f4b; }
+    .icon-btn--cobrado-pend { background: #1a9a5a; border-color: #168a50; color: #fff; box-shadow: 0 6px 14px -8px rgba(26, 154, 90, .9); }
+    .icon-btn--cobrado-pend:hover:not(:disabled) { background: #137a46; border-color: #137a46; color: #fff; }
+    .icon-btn--cobrado-dev { background: #c2413b; border-color: #a83631; box-shadow: 0 6px 14px -8px rgba(194, 65, 59, .9); }
+    .icon-btn--cobrado-dev:hover:not(:disabled) { background: #a83631; border-color: #a83631; }
+    /* Modo Admin: venta ya cobrada, se puede revertir. Verde claro con una
+       insignia de "volver" en la esquina; al pasar el mouse se pone roja. */
+    .icon-btn--cobrado-rev { position: relative; background: #e8f6ee; border-color: #1a9a5a; color: #1a7f4b; }
+    .icon-btn--cobrado-rev:hover:not(:disabled) { background: #fdeceb; border-color: #c2413b; color: #b42318; }
+    .icon-btn-insignia {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      display: grid;
+      place-items: center;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #6c4eb6;
+      color: #fff;
+      box-shadow: 0 0 0 2px #fff;
+    }
+    .icon-btn .icon-btn-insignia svg { width: 9px; height: 9px; }
+
+    /* -------------------------------------------------------- paginación -- */
+    .paginacion {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: var(--s3);
+    }
+    .paginacion:empty { display: none; }
+    .paginacion-info { font-size: 13px; color: var(--ink-4); }
+    .paginacion-nav { display: flex; align-items: center; gap: var(--s2); }
+    .paginacion-nav .secondary { min-height: var(--h-sm); padding: 0 var(--s3); }
+    .paginacion-pag { font-size: 13px; color: var(--ink-3); font-weight: 500; padding: 0 var(--s1); }
+
+    /* ------------------------------------------------------------ modales -- */
+    .modal-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(16, 18, 22, .55);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
+      z-index: 10000;
+      align-items: center; justify-content: center;
+      padding: var(--s4);
+    }
+    .modal-card {
+      background: var(--surface);
+      border-radius: 16px;
+      padding: var(--s7);
+      width: 100%; max-width: 380px;
+      box-shadow: var(--shadow-modal);
+      animation: fadeInUp var(--t-slow) ease forwards;
+    }
+    .modal-card-ancha { max-width: 420px; }
+
+    .modal-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: var(--s3); margin-bottom: var(--s5);
+    }
+    .modal-titulo {
+      margin: 0;
+      font-size: 18px; font-weight: 700; letter-spacing: -.015em; color: var(--ink);
+      display: flex; align-items: center; gap: var(--s2);
+    }
+    .modal-cerrar {
+      background: none; border: none; padding: 0; margin: 0;
+      width: 28px; height: 28px; border-radius: var(--r1);
+      font-size: 22px; line-height: 1; color: var(--ink-4); cursor: pointer;
+    }
+    .modal-cerrar:hover { background: var(--line-3); color: var(--ink-2); }
+
+    .modal-campo { margin-bottom: var(--s4); }
+    .modal-label {
+      display: block;
+      font-size: 10px; font-weight: 700; letter-spacing: .1em;
+      text-transform: uppercase; color: var(--ink-4); margin-bottom: var(--s2);
+    }
+    .modal-input {
+      width: 100%;
+      height: var(--h-md);
+      padding: 0 var(--s3);
+      border: 1px solid var(--line);
+      border-radius: var(--r2);
+      background: var(--surface);
+      font-size: 15px; color: var(--ink);
+      transition: border-color var(--t-base), box-shadow var(--t-base);
+    }
+    .modal-input::placeholder { color: var(--ink-5); }
+    .modal-input:focus {
+      outline: none; border-color: var(--violeta);
+      box-shadow: 0 0 0 3px var(--violeta-soft);
+    }
+    .modal-input--alias { text-transform: uppercase; }
+
+    /* Etiqueta del alias del día bajo el campo (aliasDelDia.js) */
+    .alias-del-dia {
+      display: flex; align-items: center; gap: 6px;
+      margin-top: 6px;
+      font-size: 12px; font-weight: 600;
+      color: var(--violeta);
+    }
+    .alias-del-dia::before {
+      content: ''; width: 6px; height: 6px; border-radius: 50%;
+      background: currentColor; flex-shrink: 0;
+    }
+    .alias-del-dia.sin-confirmar { color: #b45309; }
+    .alias-del-dia.distinto { color: var(--ink-4); }
+
+    /* Lista desplegable de alias: cada fila tiene una × para borrarla (o Supr) */
+    .alias-combo { position: relative; }
+    .alias-lista {
+      display: none;
+      position: absolute; left: 0; right: 0; top: calc(100% + 4px);
+      margin: 0; padding: 4px; list-style: none;
+      max-height: 240px; overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--line); border-radius: var(--r2);
+      box-shadow: 0 12px 28px rgba(15, 23, 42, .16);
+      z-index: 5;
+    }
+    .alias-lista.abierta { display: block; }
+    .alias-item {
+      display: flex; align-items: center; justify-content: space-between; gap: var(--s2);
+      padding: 7px 6px 7px 10px; border-radius: var(--r1);
+      font-size: 14px; color: var(--ink); cursor: pointer;
+    }
+    .alias-item.marcado { background: var(--violeta-soft); }
+    .alias-item-texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .alias-item-borrar {
+      flex: none;
+      width: 24px; height: 24px; padding: 0;
+      border: none; border-radius: var(--r1); background: none;
+      font-size: 18px; line-height: 1; color: var(--ink-4); cursor: pointer;
+      opacity: 0;
+    }
+    .alias-item.marcado .alias-item-borrar { opacity: 1; }
+    .alias-item-borrar:hover { background: var(--rojo-bg); color: var(--rojo); }
+    .alias-lista-ayuda {
+      margin-top: 4px; font-size: 11px; color: var(--ink-5);
+    }
+
+    /* Aviso con Deshacer tras borrar un alias */
+    .alias-aviso {
+      position: fixed; left: 50%; bottom: 24px;
+      transform: translate(-50%, 20px);
+      display: flex; align-items: center; gap: var(--s3);
+      padding: 10px 12px 10px 16px;
+      background: var(--ink); color: #fff;
+      border-radius: var(--r2); box-shadow: var(--shadow-modal);
+      font-size: 14px;
+      opacity: 0; pointer-events: none;
+      transition: opacity var(--t-base), transform var(--t-base);
+      z-index: 10001;
+    }
+    .alias-aviso.visible { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+    .alias-aviso button {
+      background: none; border: none; padding: 4px 8px; border-radius: var(--r1);
+      color: #c9b8f0; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    .alias-aviso button:hover { background: rgba(255, 255, 255, .1); }
+
+    .modal-acciones { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s5); }
+
+    /* Modal de pago parcial */
+    .parcial-fila { display: flex; gap: var(--s2); }
+    .parcial-fila select { flex: 1 1 0; min-width: 0; }
+    .parcial-monto { flex: 0 0 140px; width: 140px; text-align: right; }
+    .parcial-monto[readonly] { background: var(--surface-2); color: var(--ink-2); }
+    .parcial-fila select:disabled,
+    .parcial-fila input:disabled { background: var(--surface-2); color: var(--ink-4); }
+    .parcial-aviso {
+      margin: 0 0 var(--s4);
+      padding: var(--s2) var(--s3);
+      border: 1px solid var(--ambar-line);
+      border-radius: var(--r2);
+      background: var(--ambar-bg);
+      color: var(--ambar);
+      font-size: 13px;
+    }
+    .parcial-aviso[hidden] { display: none; }
+    .parcial-estado { margin: 0; min-height: 1.3em; font-size: 13px; color: var(--ink-3); }
+    .parcial-estado.ok { color: var(--verde); }
+    .parcial-estado.error { color: var(--rojo); }
+
+    .btn-wa {
+      display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+      width: 100%; min-height: var(--h-lg);
+      background: #25D366; color: #fff;
+      border: none; border-radius: 12px;
+      font-size: 15.5px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 6px 18px -6px rgba(37, 211, 102, .5);
+    }
+    .btn-wa:hover:not(:disabled) { background: #1ebe5b; }
+    .btn-wa:disabled { opacity: .6; cursor: not-allowed; box-shadow: none; }
+
+    .btn-guardar {
+      display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+      width: 100%; min-height: var(--h-md);
+      background: var(--surface); color: var(--ink-2);
+      border: 1px solid var(--line); border-radius: var(--r2);
+      font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-guardar:hover:not(:disabled) { background: var(--surface-2); border-color: #cdd1d8; color: var(--ink); }
+    .btn-guardar:disabled { opacity: .6; cursor: not-allowed; }
+
+    /* ------------------------------------------- calculadora de cobro --- */
+    /* Espejo exacto del modal de ingresoPedidoV2.css: el cajero ve la misma
+       pieza en las dos pantallas. */
+    .calc-destacado {
+      background: #f5f2fb;
+      border: 1px solid #e4dcf5;
+      border-radius: var(--r2);
+      padding: var(--s4);
+      margin-bottom: var(--s5);
+      text-align: center;
+    }
+    .calc-destacado-label {
+      font-size: 10px; font-weight: 700; letter-spacing: .1em;
+      text-transform: uppercase; color: var(--ink-4); margin-bottom: var(--s1);
+    }
+    .calc-destacado-valor {
+      font-size: 32px; font-weight: 700; letter-spacing: -.025em; line-height: 1.1;
+      color: var(--violeta);
+    }
+    .calc-input {
+      width: 100%;
+      height: var(--h-lg);
+      padding: 0 var(--s4);
+      border: 1.5px solid var(--line);
+      border-radius: var(--r2);
+      background: var(--surface);
+      font-size: 20px; font-weight: 600; color: var(--ink);
+      outline: none;
+      transition: border-color var(--t-base), box-shadow var(--t-base);
+    }
+    .calc-input:focus { border-color: var(--violeta); box-shadow: 0 0 0 3px var(--violeta-soft); }
+
+    .calc-resultado {
+      display: none;
+      border-radius: var(--r2);
+      padding: var(--s4);
+      margin-top: var(--s4);
+      text-align: center;
+    }
+    .calc-resultado-vuelto { background: var(--verde-bg); border: 1px solid var(--verde-line); }
+    .calc-resultado-falta  { background: var(--rojo-bg);  border: 1px solid var(--rojo-line); }
+    .calc-resultado-label {
+      font-size: 10px; font-weight: 700; letter-spacing: .1em;
+      text-transform: uppercase; color: var(--ink-4); margin-bottom: var(--s1);
+    }
+    .calc-resultado-valor {
+      font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1;
+    }
+    .calc-resultado-vuelto .calc-resultado-valor { color: var(--verde); }
+    .calc-resultado-falta  .calc-resultado-valor { color: var(--rojo); }
+
+    /* ---------------------------------------------------------- responsive -- */
+    /* Tablet apaisada y notebooks chicas: los botones bajan un punto de
+       tamaño antes que aparezca el scroll horizontal. */
+    @media (max-width: 1200px) {
+      .tabla th:nth-child(1) { width: 88px; }
+      .tabla th:nth-child(3) { width: 12%; }
+      .tabla th:nth-child(4) { width: 15%; }
+      .tabla th:nth-child(5) { width: 13%; }
+      .tabla th:nth-child(6) { width: 266px; }
+      .tabla th:nth-child(4), .tabla td:nth-child(4) { padding-left: var(--s5); }
+      .tabla th, .tabla td { padding-left: var(--s3); padding-right: var(--s3); }
+      .icon-btn { width: 34px; height: 34px; }
+      .acciones { gap: 6px; }
+    }
+
+    @media (max-width: 1000px) {
+      .tabla th:nth-child(1) { width: 80px; }
+      .tabla th:nth-child(3) { width: 12%; }
+      .tabla th:nth-child(4) { width: 14%; }
+      .tabla th:nth-child(5) { width: 12%; }
+      .tabla th:nth-child(6) { width: 246px; }
+      .tabla th:nth-child(4), .tabla td:nth-child(4) { padding-left: var(--s4); }
+      .icon-btn { width: 32px; height: 32px; }
+      .icon-btn svg { width: 15px; height: 15px; }
+      .acciones { gap: 5px; }
+    }
+
+    @media (max-width: 900px) {
+      .pos-header { flex-wrap: wrap; gap: var(--s3); }
+      .pos-indicadores { padding-left: 0; border-left: none; }
+      .pos-nav { flex-wrap: wrap; justify-content: flex-start; row-gap: var(--s2); }
+      main { padding: var(--s4) var(--s3) var(--s6); }
+      .card-tabla-scroll { max-height: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+      button:active:not(:disabled), a.secondary:active, .icon-btn:active:not(:disabled) { transform: none; }
+    }
