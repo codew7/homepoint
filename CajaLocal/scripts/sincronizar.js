@@ -92,7 +92,9 @@ const IGNORAR = {
   'clientes.html': 'pantalla de la web; login.html sólo la nombra para elegir el config',
   'no-disponible.png': 'ingresoPedidoV2.js sólo compara el nombre, no carga la imagen',
   'ingresoTablet.html': 'versión tablet (app Android); sólo se nombra en un comentario',
-  'historialTablet.html': 'versión tablet (app Android); sólo se nombra en un comentario'
+  'historialTablet.html': 'versión tablet (app Android); sólo se nombra en un comentario',
+  'ingresoColector.html': 'versión colector (app Android); sólo se nombra en un comentario',
+  'historialColector.html': 'versión colector (app Android); sólo se nombra en un comentario'
 };
 
 const soloVerificar = process.argv.includes('--verificar');

@@ -326,6 +326,18 @@
   // Búsqueda por nombre: la habilita el botón original (#manualSearchBtn),
   // con su contraseña o directo en modo Admin / WhatsApp.
   let busquedaManual = false;
+  function textoBuscador(manual) {
+    if (body.classList.contains('colector')) return manual ? 'Nombre del artículo' : 'Escaneá un código';
+    return manual ? 'Escribí el nombre del artículo' : 'Escaneá un código de barras';
+  }
+  // La caja de la PC reescribe su texto (largo) al arrancar y después de cada
+  // artículo: se cambia por el corto cada vez que lo toca.
+  function corregirTextoBuscador() {
+    const corto = textoBuscador(busquedaManual);
+    if (searchInput.placeholder !== corto) searchInput.placeholder = corto;
+  }
+  new MutationObserver(corregirTextoBuscador).observe(searchInput, { attributes: true, attributeFilter: ['placeholder'] });
+  corregirTextoBuscador();
   const buscarBtn = $id('tbBuscarBtn');
   buscarBtn.addEventListener('click', () => manualSearchBtn.click());
   $id('scanNotFoundBtn').addEventListener('click', () => {
@@ -339,7 +351,7 @@
     busquedaManual = activa;
     buscarBtn.setAttribute('aria-pressed', activa ? 'true' : 'false');
     $id('tbBuscarTexto').textContent = activa ? 'Buscando por nombre' : 'Buscar por nombre';
-    searchInput.placeholder = activa ? 'Escribí el nombre del artículo' : 'Escaneá un código de barras';
+    searchInput.placeholder = textoBuscador(activa);
     if (activa) {
       usarTecladoAndroid();
     } else {
@@ -670,7 +682,8 @@
       const est = scanPanel.getAttribute('data-estado');
       if (est === ultimo.scan) return;
       ultimo.scan = est;
-      if (est === 'ok') { vibrar(35); bip(1800, 70); }
+      // El colector ya pita y vibra solo al leer: acá sólo se avisa lo que falló.
+      if (est === 'ok') { if (!body.classList.contains('colector')) { vibrar(35); bip(1800, 70); } }
       else if (est === 'error') { vibrar([80, 60, 80]); bip(420, 220); }
       else if (est === 'elegir') { vibrar(50); }
     }).observe(scanPanel, { attributes: true, attributeFilter: ['data-estado'] });
@@ -679,9 +692,13 @@
   // Lector de códigos Bluetooth: la app Android avisa al conectar/desconectar.
   const lector = $id('tbLector');
   const lectorTexto = $id('tbLectorTexto');
+  // En el colector (body.colector) el escáner es el del propio equipo.
+  const esColector = body.classList.contains('colector');
   window.__lectorCambio = function (conectado, nombre) {
     lector.dataset.estado = conectado ? 'conectado' : 'desconectado';
-    lectorTexto.textContent = conectado ? 'Lector conectado' : 'Lector sin conexión';
+    lectorTexto.textContent = conectado
+      ? (esColector ? 'Escáner listo' : 'Lector conectado')
+      : (esColector ? 'Escáner sin conexión' : 'Lector sin conexión');
     lector.title = nombre || '';
     if (conectado) enfocarBuscador();
   };
@@ -706,6 +723,26 @@
   });
   window.__kioscoCambio = pintarKiosco;
   $id('tbMenuBtn').addEventListener('click', pintarKiosco);
+
+  // Código leído por el escáner del colector cuando lo manda por "intent" (no
+  // como teclado): entra por el mismo camino que un código tipeado + Enter.
+  window.__escaneoNativo = function (codigo) {
+    codigo = String(codigo || '').replace(/[\r\n\t]+/g, '').trim();
+    if (!codigo) return;
+    if (capas.some(c => c.nombre === 'teclado')) cerrarCapa('teclado');
+    const panelCambios = $id('cambiosPanel');
+    const buscadorCambios = $id('cambiosBuscarInput');
+    if (panelCambios && !panelCambios.hidden && buscadorCambios) {
+      // Con Cambios abierto el código busca el pedido de origen, como en la PC.
+      buscadorCambios.value = codigo;
+      disparar(buscadorCambios, 'input');
+      buscadorCambios.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      return;
+    }
+    if (body.dataset.paso === '2') irAPaso(1);
+    searchInput.value = codigo;
+    addSearchItemBtn.click();
+  };
 
   // Versión de la app (la pasa puente.js)
   function pintarVersion() {

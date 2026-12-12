@@ -1,0 +1,72 @@
+plugins {
+    id 'com.android.application'
+}
+
+// La firma es la MISMA de la app de Pedidos (misma clave, otro applicationId).
+// Se toma de firma.properties de esta carpeta y, si no está, de la de
+// pedidosv2/android: así la clave vive en un solo lugar. Ninguno de los dos
+// archivos va al repositorio (ver .gitignore).
+def firma = new Properties()
+def archivoFirma = rootProject.file('firma.properties')
+if (!archivoFirma.exists()) {
+    archivoFirma = rootProject.file('../../pedidosv2/android/firma.properties')
+}
+if (archivoFirma.exists()) {
+    archivoFirma.withInputStream { firma.load(it) }
+}
+def hayFirma = firma['storeFile'] != null
+
+android {
+    namespace 'ar.com.homepoint.colector'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ar.com.homepoint.colector"
+        minSdk 24
+        targetSdk 34
+        // Los pasa "SUBIR APK.bat". El versionCode tiene que subir en cada
+        // compilación o Android no deja instalar la nueva encima.
+        versionCode project.hasProperty('appVersionCode') ? appVersionCode.toInteger() : 1
+        versionName project.hasProperty('appVersionName') ? appVersionName.toString() : "1.0"
+    }
+
+    signingConfigs {
+        release {
+            if (hayFirma) {
+                storeFile file(firma['storeFile'])
+                storePassword firma['storePassword']
+                keyAlias firma['keyAlias']
+                keyPassword firma['keyPassword']
+                storeType firma.getProperty('storeType', 'PKCS12')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hayFirma) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // Alinea las versiones de Kotlin que arrastran las librerías de AndroidX.
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.9.24')
+
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core:1.13.1'
+}
