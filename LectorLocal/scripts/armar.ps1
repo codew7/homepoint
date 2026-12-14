@@ -12,7 +12,7 @@
       enteran hasta correr SUBIR VERSION.bat (subir.ps1).
 
  Ojo: esto es solo el programa de Windows. La pantalla del Lector
- (reposicion2\lector.html) esta en el sitio y se actualiza sola al publicar
+ (reposicion\lector.html) esta en el sitio y se actualiza sola al publicar
  con "Publicar Reposicion.bat": para cambiarla no hace falta armar nada.
 #>
 

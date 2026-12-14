@@ -1,8 +1,8 @@
 // =============================================================================
-//  main.js - Lector HomePoint (Reposición 2) como aplicación de Windows
+//  main.js - Lector HomePoint (Reposición) como aplicación de Windows
 // =============================================================================
 //  La PC del depósito tiene la pistola conectada (modo teclado). Este programa:
-//    - muestra la pantalla del Lector (reposicion2/lector.html, publicada en
+//    - muestra la pantalla del Lector (reposicion/lector.html, publicada en
 //      el sitio: se actualiza sola igual que los celulares);
 //    - SOLO toma lecturas si Caja HomePoint no está abierta en esta PC: la
 //      pistola escribe en la ventana que está adelante, y así nunca se mezclan
@@ -15,7 +15,7 @@
 //  Registro técnico: %APPDATA%\Lector HomePoint\logs\main.log
 //
 //  Para probar sin instalar:  npm start
-//    $env:LECTOR_URL = 'http://localhost:8080/reposicion2/lector.html'  (página local)
+//    $env:LECTOR_URL = 'http://localhost:8080/reposicion/lector.html'  (página local)
 //    $env:LECTOR_PROCESO_CAJA = 'electron.exe'  (si la Caja se prueba con npm start)
 // =============================================================================
 
@@ -30,7 +30,7 @@ log.initialize();
 log.transports.file.maxSize = 2 * 1024 * 1024;
 log.errorHandler.startCatching({ showDialog: false });
 
-const URL_LECTOR = process.env.LECTOR_URL || 'https://homepoint-admin.dev.ar/reposicion2/lector.html';
+const URL_LECTOR = process.env.LECTOR_URL || 'https://homepoint-admin.dev.ar/reposicion/lector.html';
 const ORIGEN = new URL(URL_LECTOR).origin;
 const PROCESO_CAJA = (process.env.LECTOR_PROCESO_CAJA || 'Caja HomePoint.exe').toLowerCase();
 const ICONO = path.join(__dirname, 'icono.png');
