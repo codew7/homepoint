@@ -165,7 +165,7 @@ foreach ($as in @($release.assets)) {
 }
 try {
   Invoke-RestMethod -Method Post -Headers $cabeceras -ContentType 'application/vnd.android.package-archive' -InFile $apk -Uri "https://uploads.github.com/repos/$repo/releases/$($release.id)/assets?name=$fija" | Out-Null
-} catch { Write-Host "  (No se pudo subir $fija: $($_.Exception.Message). Volver a correr SUBIR APK.bat.)" -ForegroundColor Yellow }
+} catch { Write-Host "  (No se pudo subir ${fija}: $($_.Exception.Message). Volver a correr SUBIR APK.bat.)" -ForegroundColor Yellow }
 foreach ($as in @($release.assets)) {
   if (-not $as -or $as.name -eq $nombreApk -or $as.name -eq $fija) { continue }
   try { Invoke-RestMethod -Method Delete -Headers $cabeceras -Uri "$api/releases/assets/$($as.id)" | Out-Null } catch {
