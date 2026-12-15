@@ -378,6 +378,18 @@ body.hoja-arriba .hoja { z-index: 62; }
 .et-top { display: flex; flex-direction: column; gap: 10px; }
 .et-top .buscador { margin: 0; }
 .et-top .buscador input { background: var(--surface); }
+.et-acc { display: flex; gap: 8px; }
+.et-acc .btn { flex: 1; min-height: 48px; font-size: 15px; }
+.et-cant { font-weight: 800; font-size: 16px; padding: 0 8px; font-variant-numeric: tabular-nums; }
+.et-info { color: var(--muted); font-size: 13.5px; font-weight: 600; padding: 0 2px; }
+.gua { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--sh-1); padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.gua-h b { display: block; font-family: var(--display); font-weight: 800; font-size: 17px; }
+.gua-h span { color: var(--muted); font-size: 13.5px; font-weight: 600; }
+.gua summary { cursor: pointer; font-weight: 700; font-size: 14px; padding: 8px 0; }
+.gua li { display: flex; gap: 10px; justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.gua ul { list-style: none; margin: 0; padding: 0; }
+.gua li small { display: block; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.gua li b { flex: none; font-variant-numeric: tabular-nums; }
 
 /* ---------- Cámara ---------- */
 #cam { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; background: #000; border-radius: 26px 26px 0 0; overflow: hidden; transform: translateY(105%); transition: transform .42s var(--ease); box-shadow: var(--sh-3); padding-bottom: var(--sab); }
@@ -601,11 +613,14 @@ body.hoja-arriba .hoja { z-index: 62; }
   <main id="vHoy" class="vista" hidden></main>
   <main id="vEtiq" class="vista" hidden>
     <div class="et-top">
-      <div class="buscador"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="etBuscar" type="search" placeholder="Buscar por nombre o código" autocomplete="off" enterkeyhint="search"></div>
+      <div class="buscador" id="etBuscador"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="etBuscar" type="search" placeholder="Buscar por nombre o código" autocomplete="off" enterkeyhint="search"></div>
       <div class="chips" id="etChips">
         <button class="chip on" data-f="todos" type="button">Todos</button>
         <button class="chip" data-f="sel" type="button">Elegidos<span class="n" id="nSel"></span></button>
+        <button class="chip" data-f="ultimas" type="button">Últimas impresas</button>
+        <button class="chip" data-f="guardadas" type="button">Guardadas<span class="n" id="nGua"></span></button>
       </div>
+      <div class="et-acc" id="etAcc"><button class="btn btn-soft" type="button" id="etGuardar" disabled>Guardar selección</button></div>
     </div>
     <div class="lista" id="etLista"></div>
   </main>
@@ -618,7 +633,7 @@ body.hoja-arriba .hoja { z-index: 62; }
   <nav class="barra barra-et" id="barraEt" hidden>
     <div class="txt"><b id="etTotal">Ninguna elegida</b><span id="etTotalSub">Escaneá o tocá + para sumar</span></div>
     <button class="btn btn-soft" type="button" id="btnEtEscanear" aria-label="Escanear con la cámara"><svg viewBox="0 0 24 24"><path d="M3 7.5v-2a2 2 0 0 1 2-2h2.5M16.5 3.5H19a2 2 0 0 1 2 2v2M21 16.5v2a2 2 0 0 1-2 2h-2.5M7.5 20.5H5a2 2 0 0 1-2-2v-2M7.5 8v8M10.5 8v8M13.5 8v8M16.5 8v8"/></svg></button>
-    <button class="btn btn-ink" type="button" id="btnImprimir" disabled><svg viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>Imprimir</button>
+    <button class="btn btn-ink" type="button" id="btnImprimir" disabled><svg viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg><span id="btnImprimirTx">Imprimir</span></button>
   </nav>
 </div>
 
@@ -719,6 +734,8 @@ body.hoja-arriba .hoja { z-index: 62; }
 //     dia ('AAAA-MM-DD'), abierto (true mientras espera a alguien; si no, no
 //     existe), creado/creadoPor, resp/respPor (salón), conf/confPor (depósito).
 //   reposicion/etiquetas/{codigo}: fecha de la última impresión del QR.
+//   reposicion/etiquetasUltima: última tanda impresa { ts, items: [{c, q}] }.
+//   reposicion/etiquetasGuardadas/{id}: selecciones guardadas, mismo formato.
 //   reposicion/lector/estado: online, visto, bloqueado (lo escribe el Lector).
 //   reposicion/lector/lecturas/{id}: texto, ts, resultado ('ok'|'ya'|
 //     'no-encontrado'|'varios'), codigo, itemId, opciones, resuelto/resueltoPor.
@@ -815,6 +832,8 @@ const db = firebase.database();
 const R_ITEMS = db.ref('reposicion/items');
 const R_COLA = db.ref('reposicion/colaEtiquetas'); // lista compartida de etiquetas a imprimir
 const R_IMPRIME = db.ref('reposicion/colaImprime');  // candado: qué equipo la está imprimiendo
+const R_ULTIMA = db.ref('reposicion/etiquetasUltima');       // última tanda impresa
+const R_GUARDADAS = db.ref('reposicion/etiquetasGuardadas'); // selecciones guardadas para reimprimir
 const R_LECTOR = db.ref('reposicion/lector');
 const R_LECT = R_LECTOR.child('lecturas');
 let offset = 0;
@@ -843,7 +862,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------------------------------------------------------------- catálogo (Google Sheets)
 // Mismas columnas que la app Control: B fotos, C código, D nombre, L códigos de barras.
-const CAT = { by: {}, lista: [], barras: {}, listo: false };
+const CAT = { by: {}, lista: [], nuevos: [], barras: {}, listo: false }; // nuevos: la lista al revés, lo más reciente primero
 function armarCatalogo(filas) {
   const by = {}, lista = [], barras = {};
   filas.forEach(f => {
@@ -852,7 +871,7 @@ function armarCatalogo(filas) {
     by[a.c] = a; lista.push(a);
     a.bar.forEach(b => { const k = b.toUpperCase(); (barras[k] = barras[k] || []).push(a.c); });
   });
-  CAT.by = by; CAT.lista = lista; CAT.barras = barras; CAT.listo = true;
+  CAT.by = by; CAT.lista = lista; CAT.nuevos = lista.slice().reverse(); CAT.barras = barras; CAT.listo = true;
 }
 async function cargarCatalogo() {
   const cache = LS.get('repoCatalogo', null);
@@ -1268,6 +1287,7 @@ function irVista(v) {
   document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (v === 'etiq') {
     $('quienIc').innerHTML = IC.volver; $('quienPuesto').textContent = 'Etiquetas QR'; $('quienNombre').textContent = !PUESTO ? 'Volver al inicio' : 'Volver a ' + (PUESTO === 'salon' ? 'Salón' : 'Depósito');
+    escucharTandas();
     pintarEtiquetas();
   } else {
     $('quienIc').innerHTML = IC[PUESTO]; $('quienPuesto').textContent = PUESTO === 'salon' ? 'Salón' : 'Depósito'; $('quienNombre').textContent = 'Reposición';
@@ -1733,12 +1753,85 @@ async function tomarCandado() {
 }
 function soltarCandado() { R_IMPRIME.transaction(cur => (cur && cur.por === EQUIPO ? null : undefined)).catch(() => {}); }
 
+// --- Últimas impresas y selecciones guardadas ---
+// Las dos viven en Firebase, así se ven y se reimprimen desde cualquier equipo.
+// Sólo se guardan código y cantidad; nombre y foto salen del catálogo.
+const MAX_GUARDADAS = 30;
+let etUltima = null, etGuardadas = [], etTandasOk = { u: false, g: false }, etEscuchando = false;
+const guaAbiertas = new Set(); // guardadas con el detalle desplegado
+function leerTanda(v) {
+  const items = Object.values((v && v.items) || {}).filter(x => x && x.c && x.q > 0);
+  return items.length ? { ts: v.ts || 0, items } : null;
+}
+function escucharTandas() {
+  if (etEscuchando) return;
+  etEscuchando = true;
+  const error = err => { console.error('Tandas de etiquetas:', err); etEscuchando = false; toast('No se pudieron leer las etiquetas guardadas', 'mal'); };
+  R_ULTIMA.on('value', s => { etUltima = leerTanda(s.val()); etTandasOk.u = true; if (vista === 'etiq') pintarEtiquetas(); }, error);
+  R_GUARDADAS.on('value', s => {
+    etGuardadas = Object.entries(s.val() || {}).map(([id, v]) => Object.assign({ id }, leerTanda(v))).filter(g => g.items).sort((a, b) => b.ts - a.ts);
+    etTandasOk.g = true;
+    if (vista === 'etiq') pintarEtiquetas();
+  }, error);
+}
+const aTanda = items => ({ ts: ahora(), items: items.map(({ a, q }) => ({ c: a.c, q })) });
+const deTanda = t => t.items.map(x => ({ a: art(x.c), q: x.q }));
+// No se espera la respuesta: si se corta internet no debe trabar la impresión.
+function registrarUltima(items) {
+  R_ULTIMA.set(aTanda(items)).catch(err => { console.error('Última tanda:', err); toast('Se imprimió, pero no se pudo guardar en Últimas impresas', 'mal', null, 6000); });
+}
+function guardarSeleccion() {
+  const items = [...etSel.entries()].map(([c, q]) => ({ a: art(c), q }));
+  if (!items.length) return;
+  if (!etTandasOk.g) { toast('Todavía cargando las guardadas. Probá de nuevo en un momento.', 'info'); return; }
+  const huella = l => l.map(x => x.c + '|' + x.q).sort().join('\n');
+  const t = aTanda(items), h = huella(t.items);
+  if (etGuardadas.some(g => huella(g.items) === h)) { toast('Esta selección ya está en Guardadas', 'info'); return; }
+  if (etGuardadas.length >= MAX_GUARDADAS) { toast('Ya hay ' + MAX_GUARDADAS + ' guardadas. Borrá alguna para guardar otra.', 'mal', null, 5000); return; }
+  R_GUARDADAS.push(t).then(() => toast('Selección guardada', 'ok'))
+    .catch(err => { console.error('Guardar selección:', err); toast('No se pudo guardar la selección', 'mal'); });
+}
+function cuando(ts) {
+  const d = diaDe(ts);
+  return (d === hoy() ? 'Hoy' : d === ayer() ? 'Ayer' : new Date(ts).toLocaleDateString('es-AR')) + ' ' + hora(ts);
+}
+function cuenta(items) {
+  const tot = items.reduce((s, x) => s + x.q, 0);
+  return { tot, et: tot + (tot === 1 ? ' etiqueta' : ' etiquetas'), art: items.length + (items.length === 1 ? ' artículo' : ' artículos') };
+}
+function pintarUltima() {
+  $('etLista').innerHTML = !etTandasOk.u ? '<div class="cargando"><span class="spin"></span>Cargando…</div>'
+    : !etUltima ? vacioHtml(IC.impresora, 'Todavía no hay impresiones', 'Cuando imprimas una tanda, queda acá para volver a imprimirla desde cualquier equipo.')
+    : '<div class="et-info">Última tanda impresa: ' + cuando(etUltima.ts) + '</div>' + deTanda(etUltima).map(({ a, q }) =>
+      '<div class="fila et-fila">' + foto(a) + '<div class="fila-t"><div class="fila-n">' + esc(a.n) + '</div><div class="fila-m"><code style="font-family:var(--mono);font-size:12px">' + esc(a.c) + '</code></div></div><span class="et-cant">×' + q + '</span></div>').join('');
+}
+function pintarGuardadas() {
+  $('etLista').innerHTML = !etTandasOk.g ? '<div class="cargando"><span class="spin"></span>Cargando…</div>'
+    : !etGuardadas.length ? vacioHtml(IC.etiq, 'No hay selecciones guardadas', 'Elegí artículos y tocá «Guardar selección» para imprimirlos de nuevo cuando haga falta.')
+    : etGuardadas.map(g => {
+      const n = cuenta(g.items);
+      return '<div class="gua" data-g="' + esc(g.id) + '"><div class="gua-h"><b>' + n.et + '</b><span>' + n.art + ' · guardada ' + cuando(g.ts).toLowerCase() + '</span></div>' +
+        '<details' + (guaAbiertas.has(g.id) ? ' open' : '') + '><summary>Ver artículos</summary><ul>' + deTanda(g).map(({ a, q }) => '<li><span>' + esc(a.n) + '<small>' + esc(a.c) + '</small></span><b>×' + q + '</b></li>').join('') + '</ul></details>' +
+        '<div class="et-acc"><button class="btn btn-red" type="button" data-ga="borrar">Borrar</button><button class="btn btn-ink" type="button" data-ga="imprimir">Imprimir</button></div></div>';
+    }).join('');
+}
+$('etGuardar').addEventListener('click', guardarSeleccion);
+$('etLista').addEventListener('toggle', e => {
+  const t = e.target.closest('.gua'); if (!t) return;
+  if (e.target.open) guaAbiertas.add(t.dataset.g); else guaAbiertas.delete(t.dataset.g);
+}, true);
+
 function pintarEtiquetas() {
+  const tandas = etFiltro === 'ultimas' || etFiltro === 'guardadas';
+  $('etBuscador').hidden = $('etAcc').hidden = tandas;
+  $('barraEt').hidden = vista !== 'etiq' || etFiltro === 'guardadas'; // cada guardada tiene su propio botón
+  $('nGua').textContent = etGuardadas.length || '';
   if (!CAT.listo) { $('etLista').innerHTML = '<div class="cargando"><span class="spin"></span>Cargando catálogo…</div>'; return; }
   const q = $('etBuscar').value.trim();
   $('nSel').textContent = etSel.size || '';
   document.querySelectorAll('#etChips .chip').forEach(c => c.classList.toggle('on', c.dataset.f === etFiltro));
-  let base = etFiltro === 'sel' ? [...etSel.keys()].map(art) : CAT.lista;
+  if (tandas) { if (etFiltro === 'ultimas') pintarUltima(); else pintarGuardadas(); pintarTotalEt(); return; }
+  let base = etFiltro === 'sel' ? [...etSel.keys()].map(art) : CAT.nuevos;
   if (q.length >= 2) {
     const toks = norm(q).split(/\s+/).filter(Boolean), qU = q.toUpperCase();
     base = base.filter(a => toks.every(t => a.k.includes(t)) || a.bar.some(b => b.toUpperCase().startsWith(qU)));
@@ -1760,10 +1853,20 @@ function htmlFilaEt(a) {
        : '<button class="add" type="button" data-d="1" aria-label="Agregar">' + IC.mas + '</button>') + '</div>';
 }
 function pintarTotalEt() {
+  $('etGuardar').disabled = !etSel.size;
+  $('btnEtEscanear').hidden = etFiltro === 'ultimas';
+  $('btnImprimirTx').textContent = etFiltro === 'ultimas' ? 'Volver a imprimir' : 'Imprimir';
+  if (etFiltro === 'ultimas') {
+    const n = etUltima && cuenta(etUltima.items);
+    $('etTotal').textContent = n ? n.et : 'Sin impresiones';
+    $('etTotalSub').textContent = n ? n.art : '';
+    $('btnImprimir').disabled = !n || imprimiendo;
+    return;
+  }
   const arts = etSel.size, tot = [...etSel.values()].reduce((s, v) => s + v, 0);
   $('etTotal').textContent = tot ? tot + (tot === 1 ? ' etiqueta' : ' etiquetas') : 'Ninguna elegida';
   $('etTotalSub').textContent = tot ? arts + (arts === 1 ? ' artículo' : ' artículos') + ' · lista compartida · ' + fmtNum(CFG.ancho) + '×' + fmtNum(CFG.alto) + ' mm' : 'Escaneá o tocá + para sumar';
-  $('btnImprimir').disabled = !tot;
+  $('btnImprimir').disabled = !tot || imprimiendo;
   $('nSel').textContent = etSel.size || '';
 }
 $('etLista').addEventListener('click', e => {
@@ -1772,7 +1875,14 @@ $('etLista').addEventListener('click', e => {
     if (confirm('¿Vaciar la lista? Se borra para todos los equipos, sin imprimir.')) R_COLA.remove().catch(err => { console.error(err); toast('No se pudo vaciar la lista', 'mal'); });
     return;
   }
-  const fila = e.target.closest('.et-fila'); if (!fila) return;
+  const ga = e.target.closest('[data-ga]');
+  if (ga) {
+    const g = etGuardadas.find(x => x.id === ga.closest('.gua').dataset.g); if (!g) return;
+    if (ga.dataset.ga === 'imprimir') imprimir(deTanda(g), false, true);
+    else if (confirm('¿Borrar esta selección guardada? Se borra para todos los equipos.')) R_GUARDADAS.child(g.id).remove().catch(err => { console.error(err); toast('No se pudo borrar', 'mal'); });
+    return;
+  }
+  const fila = e.target.closest('.et-fila[data-c]'); if (!fila) return;
   const c = fila.dataset.c;
   const b = e.target.closest('[data-d]');
   const d = b ? +b.dataset.d : (etSel.has(c) ? 0 : 1);
@@ -1782,7 +1892,7 @@ $('etLista').addEventListener('click', e => {
 document.querySelectorAll('#etChips .chip').forEach(c => c.addEventListener('click', () => { etFiltro = c.dataset.f; etLimite = 60; pintarEtiquetas(); window.scrollTo(0, 0); }));
 let etTimer = null;
 $('etBuscar').addEventListener('input', () => { clearTimeout(etTimer); etTimer = setTimeout(() => { etLimite = 60; pintarEtiquetas(); }, 140); });
-$('btnImprimir').addEventListener('click', () => imprimir([...etSel.entries()].map(([c, q]) => ({ a: art(c), q })), true));
+$('btnImprimir').addEventListener('click', () => etFiltro === 'ultimas' ? etUltima && imprimir(deTanda(etUltima), false, true) : imprimir([...etSel.entries()].map(([c, q]) => ({ a: art(c), q })), true));
 
 // Escanear en Etiquetas QR (pistola o cámara): cada lectura suma una etiqueta
 // del artículo a "Elegidos". Escanear el mismo dos veces = dos etiquetas.
@@ -2076,11 +2186,13 @@ $('impOps').addEventListener('click', async e => {
 // cola = true: se imprime la lista compartida de Etiquetas QR. Antes de mandar
 // nada se toma el "candado" (así dos equipos no imprimen la misma lista), se
 // relee la lista en Firebase y, al terminar, se descuenta lo impreso.
+// registrar = true: reimpresión (última tanda o guardada). No toca la lista
+// compartida. Todo lo que se imprime, salvo la prueba, queda en "Últimas impresas".
 let imprimiendo = false;
-async function imprimir(items, cola) {
+async function imprimir(items, cola, registrar) {
   items = items.filter(x => x.q > 0);
   if (!items.length || imprimiendo) return;
-  if (!APP && !CFG.impresora) { abrirElegirImpresora(() => imprimir(items, cola)); return; }
+  if (!APP && !CFG.impresora) { abrirElegirImpresora(() => imprimir(items, cola, registrar)); return; }
   const directa = !APP && CFG.impresora !== 'sistema';
   let candado = false;
   imprimiendo = true; $('btnImprimir').disabled = true;
@@ -2095,7 +2207,8 @@ async function imprimir(items, cola) {
     }
     if (!directa && !APP) {
       await imprimirSistema(items);
-      if (cola) { await descontarCola(items); toast('Lista enviada a imprimir', 'ok'); }
+      if (cola || registrar) { toast('Lista enviada a imprimir', 'ok'); registrarUltima(items); }
+      if (cola) await descontarCola(items);
       return;
     }
     await cargarFuentes();
@@ -2124,6 +2237,7 @@ async function imprimir(items, cola) {
       }
     }
     toast(total === 1 ? 'Etiqueta enviada a la impresora' : total + ' etiquetas enviadas a la impresora', 'ok');
+    if (cola || registrar) registrarUltima(items);
     if (cola) await descontarCola(items);
   } catch (err) {
     console.error('Imprimir:', err);

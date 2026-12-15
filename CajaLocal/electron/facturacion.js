@@ -33,7 +33,7 @@ const path = require('path');
 
 // Sólo el resumen: la clave no figura en el programa. Es de la beta; para
 // quitarla alcanza con que "facturacion:clave" autorice siempre.
-const HASH_CLAVE = 'bfd81aeb0cd2647bfbce45282debdea716fe4783ebfb04b3e656904ce3994260';
+const HASH_CLAVE = '5836360eb2f7e4ee5d28373730c6fa9b3434efa50ab5ed84a31442142d5d6503';
 const MAX_INTENTOS_CLAVE = 5;
 const ESPERA_CLAVE_MS = 30 * 1000;
 const AUTORIZACION_MS = 5 * 60 * 1000;

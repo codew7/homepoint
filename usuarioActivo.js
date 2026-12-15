@@ -472,7 +472,7 @@
       };
       facturaBtn.querySelector('.usr-factura-icono').innerHTML = FacturaCaja.icono;
       facturaBtn.hidden = false;
-      facturaBtn.addEventListener('click', () => FacturaCaja.configurar(pedirPin).catch(err => {
+      facturaBtn.addEventListener('click', () => FacturaCaja.configurar().catch(err => {
         console.warn('Facturación:', err);
         avisar('No se pudo completar. Probá de nuevo.');
       }));

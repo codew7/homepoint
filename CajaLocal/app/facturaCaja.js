@@ -152,6 +152,7 @@
   }
 
   async function emitir(id, pedido) {
+    vendedores.set(id, pedido.vendedor);
     toast(id, { tipo: 'espera', titulo: 'Emitiendo factura…', detalle: `Pedido ${corto(id)} · ${pesos((pedido.pagos || {}).totalFinal)}` });
     try {
       await puente.emitir(datosParaFacturador(id, pedido));
@@ -233,13 +234,32 @@
   }
 
   // ------------------------------------------------------------- impresión --
+  const vendedores = new Map();   // ref → vendedor de lo facturado en esta pantalla
+
+  // Si no está a mano se lee del pedido, sin demorar la impresión.
+  async function vendedorDe(id) {
+    const p = pedidoDe(id);
+    if (p) return p.vendedor;
+    if (vendedores.has(id)) return vendedores.get(id);
+    const leer = sesionLista.then(() => db().ref(`pedidos/${id}/vendedor`).once('value')).then(s => s.val());
+    return Promise.race([leer, new Promise(res => setTimeout(res, 2500))]).catch(() => '');
+  }
+
+  // Al pie va el mismo código que en el ticket del pedido: "SA - HVO45923"
+  // (codigoTicket en ingresoPedidoV2.js e historialRecientes.js).
+  async function conCodigoPedido(ticket, id) {
+    const ini = String((await vendedorDe(id)) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase();
+    return [...ticket, { texto: '' }, { texto: (ini ? ini + ' - ' : '') + corto(id), centrado: true }];
+  }
+
   async function imprimirSola(r) {
     let ticket = null;
     try { ticket = await puente.tomarImpresion(r.ref); } catch (_) {}
     if (!ticket) return;   // la imprime otra ventana, o pasó demasiado tiempo
     const c = r.comprobante;
     try {
-      await window.imprimirTicketPOS(ticket);
+      await window.imprimirTicketPOS(await conCodigoPedido(ticket, r.ref));
       puente.impresa(r.ref, true);
       toast(r.ref, { tipo: 'ok', titulo: `Factura ${c.letra} ${c.nro}`, detalle: 'Ticket impreso' + (r.prueba ? ' · PRUEBA, sin validez fiscal' : '') });
     } catch (e) {
@@ -257,7 +277,7 @@
     try {
       const r = await puente.ticket(id);
       if (!r.ok) throw new Error(r.motivo);
-      await window.imprimirTicketPOS(r.ticket);
+      await window.imprimirTicketPOS(await conCodigoPedido(r.ticket, id));
       toast(id, { tipo: 'ok', titulo: `Factura ${r.comprobante.letra} ${r.comprobante.nro}`, detalle: 'Ticket impreso' });
     } catch (e) {
       toast(id, { tipo: 'error', titulo: 'No se pudo imprimir la factura', detalle: textoError(e), boton: 'Reintentar', alTocar: () => reimprimir(id) });
@@ -423,6 +443,8 @@
   let dialogoEl = null, cerrarDialogo = null;
 
   // Resuelve true (aceptar) o false. Usa la tarjeta del selector (usuarioActivo.css).
+  // Con o.validar pide una contraseña, y sólo se acepta cuando validar(texto)
+  // devuelve true; si no, devuelve el mensaje a mostrar.
   function dialogo(o) {
     if (cerrarDialogo) cerrarDialogo(false);
     if (!dialogoEl) {
@@ -435,7 +457,7 @@
         e.stopPropagation();
         if (e.key === 'Escape') { e.preventDefault(); if (cerrarDialogo) cerrarDialogo(false); }
         else if (e.key === 'Tab') {
-          const focos = Array.from(dialogoEl.querySelectorAll('button'));
+          const focos = Array.from(dialogoEl.querySelectorAll('input, button:not(:disabled)'));
           const i = focos.indexOf(document.activeElement);
           e.preventDefault();
           if (focos.length) focos[(i + (e.shiftKey ? focos.length - 1 : 1)) % focos.length].focus();
@@ -447,6 +469,8 @@
         <span class="usr-avatar usr-clave-avatar" style="--tono:#4b2e83" aria-hidden="true">${ICONO}</span>
         <h2 id="facDialogoTitulo" class="usr-clave-titulo">${esc(o.titulo)}</h2>
         <div class="usr-clave-sub">${o.html || ''}</div>
+        ${o.validar ? `<input type="password" class="usr-clave-input" autocomplete="off" aria-label="Contraseña" aria-describedby="facDialogoError">
+        <div id="facDialogoError" class="usr-clave-error" role="alert"></div>` : ''}
         <div class="usr-clave-acciones">
           <button type="button" class="usr-clave-btn usr-clave-cancelar">${esc(o.cancelar || 'Cerrar')}</button>
           ${o.aceptar ? `<button type="button" class="usr-clave-btn usr-clave-ok">${esc(o.aceptar)}</button>` : ''}
@@ -457,6 +481,29 @@
       dialogoEl.querySelector('.usr-clave-cancelar').onclick = () => cerrarDialogo(false);
       const ok = dialogoEl.querySelector('.usr-clave-ok');
       if (ok) ok.onclick = () => cerrarDialogo(true);
+      if (o.validar) {
+        const card = dialogoEl.querySelector('.usr-clave-card');
+        const input = card.querySelector('.usr-clave-input');
+        const error = card.querySelector('.usr-clave-error');
+        ok.onclick = async () => {
+          if (!input.value || ok.disabled) { input.focus(); return; }
+          ok.disabled = true;
+          let r;
+          try { r = await o.validar(input.value); } catch (e) { r = textoError(e); }
+          if (!card.isConnected || dialogoEl.hidden) return;   // se canceló mientras validaba
+          if (r === true) { cerrarDialogo(true); return; }
+          ok.disabled = false;
+          error.textContent = r;
+          input.value = '';
+          input.focus();
+          card.classList.remove('usr-clave-mal');
+          void card.offsetWidth;
+          card.classList.add('usr-clave-mal');
+        };
+        input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
+        input.focus();
+        return;
+      }
       // El foco no arranca en "Aceptar": un Enter apurado no emite ni activa nada.
       dialogoEl.querySelector('.usr-clave-cancelar').focus();
     });
@@ -469,8 +516,8 @@
     ]);
   }
 
-  // Botón "Activar facturación" del selector. pedirPin: el de usuarioActivo.js.
-  async function configurar(pedirPin) {
+  // Botón "Activar facturación" del selector.
+  async function configurar() {
     if (!puente) return;
     if (estado.activa) {
       const apagar = await dialogo({
@@ -481,17 +528,18 @@
       if (apagar) await puente.desactivar();
       return;
     }
-    const r = await pedirPin({
-      avatar: { tono: '#4b2e83', svg: ICONO },
+    const autorizada = await dialogo({
       titulo: 'Activar facturación',
-      sub: 'Ingresá la contraseña para activarla en esta PC.',
-      largo: 8,
-      validar: async pin => {
-        const x = await puente.clave(pin);
-        return x.ok ? true : x.espera ? { espera: x.espera } : 'Contraseña incorrecta';
+      html: '<p>Ingresá la contraseña para activarla en esta PC.</p>',
+      aceptar: 'Continuar', cancelar: 'Cancelar',
+      validar: async clave => {
+        const x = await puente.clave(clave);
+        return x.ok ? true
+          : x.espera ? `Demasiados intentos. Probá de nuevo en ${Math.ceil(x.espera / 1000)} s`
+          : 'Contraseña incorrecta';
       }
     });
-    if (!r || !r.pin) return;
+    if (!autorizada) return;
     for (;;) {
       let cancelada = false, buscando = true;
       dialogo({ titulo: 'Buscando el Facturador…', html: '<p>Puede tardar unos segundos la primera vez.</p>', cancelar: 'Cancelar' })
