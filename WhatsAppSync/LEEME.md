@@ -50,7 +50,8 @@ pedidosv2 el comprobante y el pedido muestran el aviso ("Comprobante posiblement
 se marca **Aprobado**, la marca se quita. El verificador deja su resultado en `comprobantes\verificacion.json` y el
 script de descarga es el único que renombra y sube el aviso a Firebase (`lineas/<línea>/imgsIdx/{id}/verif`).
 
-- Lo único que envía es el **aviso de despacho** de Flecha Carga y Correo Argentino (ver abajo). Ningún otro mensaje.
+- Solo envía dos cosas: el **aviso de despacho** de Flecha Carga y Correo Argentino (líneas de Envíos) y el **alias**
+  que se pide desde la caja (líneas de Cobros). Ver abajo. Ningún otro mensaje.
 - Comprobantes y cotizaciones se borran solos a los 90 días.
 - La primera vez que lee una imagen baja el idioma español del lector de texto (necesita internet).
 - Si a algún banco no lo reconoce, se agrega a la lista `BANCOS` al principio de `index.js`.
@@ -80,6 +81,18 @@ de seguimiento, que abre con la guía ya cargada (el cliente solo toca «Consult
 - La PC del local tiene que estar prendida con WhatsAppSync abierto. Si estaba apagada, sale al prenderla,
   salvo que hayan pasado más de 3 días.
 - Se guarda en la base de WhatsApp en `lineas/envios/despachos/{pedido}`.
+
+### Alias desde la caja
+En el **Historial** de la caja (solo en la PC), el botón del avión de papel le manda al cliente **solo el alias**, sin
+abrir WhatsApp. Se escribe el teléfono, se confirma el alias y sale desde la línea de Cobros de esa sucursal.
+
+- La PC con WhatsAppSync tiene que estar prendida. Si no puede enviarlo en **10 minutos**, ya no lo manda y la caja
+  lo ve en rojo. Si se cortó justo al enviarlo, no lo repite solo: avisa que hay que fijarse en el celular.
+- Como mucho manda 30 cada 10 minutos.
+- Solo pueden usarlo los **usuarios habilitados**: en cada caja, entrar al Historial y tocar **Conectar comprobantes**;
+  después, en esta carpeta, doble clic en **`habilitar-alias.bat`** y elegirlos. También sirve para quitar el permiso.
+- El botón aparece solo cuando la línea ya tiene una versión de WhatsAppSync que sabe enviarlo.
+- Se guarda 30 días en `lineas/<línea>/aliasEnvios/{pedido}`; los permisos, en `cajas/`.
 
 ---
 
@@ -137,8 +150,8 @@ El mismo instalador sirve para todas las líneas (hasta **3 por PC**). Las tres 
 ```
 lineas/
   envios/    chats/  imgs/  imgsIdx/  asigManual/  despachos/  info/
-  munro/     (igual)
-  caseros/   (igual)
+  munro/     (igual, con aliasEnvios/ en vez de despachos/)
+  caseros/   (igual que munro)
 actualizacion     aviso de versión nueva (común a todas las PCs)
 ```
 
@@ -157,6 +170,7 @@ funciona por separado y, si una falla, las demás siguen. Cada línea tiene **su
 | Comprobantes de pago del cliente | Sí | Sí |
 | Archivos que mandamos nosotros | Remitos de envío | **Ninguno** |
 | Aviso de despacho (Flecha Carga y Correo Argentino) | Sí | No |
+| Enviar el alias que pide la caja | No | Sí |
 | Asignar comprobantes a pedidos | Sí, con su base de pedidos | Sí, con su base de pedidos |
 
 En las líneas de **cobros**, nuestro mensaje que trae la palabra **alias** (el que le pasa al cliente los datos
@@ -179,8 +193,9 @@ la principal, la siguiente pasa a serlo.
 - En el celular, el dispositivo vinculado aparece como *WhatsAppSync · nombre de la línea*.
 - Los **avisos de despacho** salen de cada línea de tipo Envíos, para los envíos que pedidosv2 carga en **su** nodo.
   Hoy pedidosv2 solo carga en `lineas/envios`, así que en la práctica salen desde la línea Envíos.
-- pedidosv2 y el control de transferencias muestran solo la línea **Envíos** (`whatsappRaiz` en
-  `pedidosv2/config-whatsapp.js`). Ver Munro o Caseros ahí es trabajo aparte.
+- pedidosv2 muestra solo la línea **Envíos** (`whatsappRaiz` en `pedidosv2/config-whatsapp.js`).
+  El Historial de la caja muestra la de su sucursal (**Munro** o **Caseros**), y el control de
+  transferencias, **Envíos y Munro** juntas, o **Caseros**, según el punto de venta elegido.
 - El aviso de **actualización** va en la raíz de la base (`actualizacion`), común a todas las PCs.
 
 **Pasar una línea a otra PC:** en la PC vieja, **Quitar línea de esta PC**. En la nueva, **+** con los mismos datos

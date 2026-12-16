@@ -1,5 +1,5 @@
 // =============================================================================
-//  facturacion.js - Factura B/C al ingresar un pedido (BETA)
+//  facturacion.js - Factura B/C desde el Historial (BETA)
 // =============================================================================
 //  Vincula la caja con el programa Facturador instalado en esta misma PC. La
 //  caja no sabe nada de ARCA: le pasa el pedido por http://127.0.0.1 y recibe

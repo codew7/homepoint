@@ -282,30 +282,36 @@
     }
 
     // Guarda alias y teléfono en Firebase + caché local. Devuelve true si OK.
-    async function persistirDatosModal({ alias, telefono }) {
-      if (!whatsappPedidoId) return false;
-      const pedido = pedidosCache[whatsappPedidoId];
+    // `enviado`: además anota cuándo se mandó el alias (pagos.aliasEnviado), que
+    // es lo que muestra "esperando comprobante" (comprobantesCaja.js).
+    // `id`: el pedido; sin él, el del modal abierto (lo pasa aliasDirecto.js).
+    async function persistirDatosModal({ alias, telefono, enviado, id = whatsappPedidoId }) {
+      if (!id) return false;
+      const pedido = pedidosCache[id];
       if (!pedido) { alert('Pedido no encontrado'); return false; }
 
       const aliasActual = (pedido.pagos && pedido.pagos.alias) ? pedido.pagos.alias.trim().toUpperCase() : '';
       const telefonoActual = (pedido.cliente && pedido.cliente.telefono) ? pedido.cliente.telefono : '';
 
       const updates = {};
-      if (alias !== aliasActual) updates['pedidos/' + whatsappPedidoId + '/pagos/alias'] = alias;
-      if (telefono !== telefonoActual) updates['pedidos/' + whatsappPedidoId + '/cliente/telefono'] = telefono;
+      if (alias !== aliasActual) updates['pedidos/' + id + '/pagos/alias'] = alias;
+      if (telefono !== telefonoActual) updates['pedidos/' + id + '/cliente/telefono'] = telefono;
+      const datosCambiaron = Object.keys(updates).length > 0;
+      if (enviado) updates['pedidos/' + id + '/pagos/aliasEnviado'] = firebase.database.ServerValue.TIMESTAMP;
 
       if (Object.keys(updates).length === 0) return true;
 
       try {
         await db.ref().update(updates);
-        regHistorial(`Pedido ${idCortoPedido(whatsappPedidoId)}: guardó alias ${alias || '(vacío)'} y teléfono ${telefono || '(vacío)'}`);
-        if (!pedidosCache[whatsappPedidoId].pagos) pedidosCache[whatsappPedidoId].pagos = {};
-        if (!pedidosCache[whatsappPedidoId].cliente) pedidosCache[whatsappPedidoId].cliente = {};
+        if (datosCambiaron) regHistorial(`Pedido ${idCortoPedido(id)}: guardó alias ${alias || '(vacío)'} y teléfono ${telefono || '(vacío)'}`);
+        if (!pedidosCache[id]) return true;
+        if (!pedidosCache[id].pagos) pedidosCache[id].pagos = {};
+        if (!pedidosCache[id].cliente) pedidosCache[id].cliente = {};
         if (alias) {
-          pedidosCache[whatsappPedidoId].pagos.alias = alias;
+          pedidosCache[id].pagos.alias = alias;
           guardarAliasEnLocalStorage(alias);
         }
-        pedidosCache[whatsappPedidoId].cliente.telefono = telefono;
+        pedidosCache[id].cliente.telefono = telefono;
         return true;
       } catch (e) {
         console.error('Error guardando datos del modal:', e);
@@ -348,7 +354,7 @@
       const telefonoDigits = telefonoInput.replace(/\D/g, '');
       if (!telefonoDigits) { alert('Debe ingresar un teléfono'); return; }
 
-      const ok = await persistirDatosModal({ alias: aliasInput, telefono: telefonoInput });
+      const ok = await persistirDatosModal({ alias: aliasInput, telefono: telefonoInput, enviado: true });
       if (!ok) return;
 
       // Formatear teléfono: asegurar prefijo 54 para Argentina
@@ -579,6 +585,10 @@
 
       renderIndicadores(keys);
 
+      // Comprobantes de WhatsApp (comprobantesCaja.js, sólo en la PC): reparte
+      // los recibidos y, si está prendido, deja sólo los que faltan.
+      if (window.ComprobantesCaja) keys = ComprobantesCaja.filtrar(keys);
+
       if (filtroNombre) {
         keys = keys.filter(id => (pedidos[id].cliente?.nombre || '').toLowerCase().includes(filtroNombre));
       }
@@ -639,7 +649,10 @@
             : `<span class="chip-pago chip-pago--${medioPagoSlug}">${pagos.medioPago}</span>`;
         // Caja (cajaTurno.js): la parte en efectivo de la venta.
         const chipCaja = chipCajaHtml(id, p);
+        const indComprobante = window.ComprobantesCaja ? ComprobantesCaja.indicadorHtml(id, p) : '';
         const botonCobrado = botonCobradoHtml(id, p);
+        // Enviar el alias sin abrir WhatsApp (aliasDirecto.js, sólo en la PC)
+        const botonAlias = window.AliasDirecto ? AliasDirecto.botonHtml(id, waHabilitado, waTitulo) : '';
         const botonFactura = window.FacturaCaja ? FacturaCaja.botonHistorial(id, p) : '';
         // La calculadora de vuelto sólo tiene sentido si hay algo en efectivo
         // (Efectivo, o la parte en efectivo de un Parcial).
@@ -652,11 +665,12 @@
               ${isCancelado ? '<span class="badge-cancelado">Cancelado</span>' : ''}
             </td>
             <td class="col-total">${celdaTotal}</td>
-            <td><div class="chips-pago">${chipMedio}${chipCaja}</div></td>
+            <td><div class="chips-pago">${chipMedio}${indComprobante}${chipCaja}</div></td>
             <td class="col-vendedor">${vendedor}</td>
             <td>
               <div class="acciones">
               <button class="icon-btn icon-btn--wa" onclick="abrirModalWhatsapp('${id}')" title="${waTitulo}" aria-label="WhatsApp"${waHabilitado ? '' : ' disabled'}><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.601 2.326A7.854 7.854 0 0 0 7.994 0C3.627 0 .068 3.558.064 7.926c0 1.399.366 2.76 1.057 3.965L0 16l4.204-1.102a7.933 7.933 0 0 0 3.79.965h.004c4.368 0 7.926-3.558 7.93-7.93A7.898 7.898 0 0 0 13.6 2.326zM7.994 14.521a6.573 6.573 0 0 1-3.356-.92l-.24-.144-2.494.654.666-2.433-.156-.251a6.56 6.56 0 0 1-1.007-3.505c0-3.626 2.957-6.584 6.591-6.584a6.56 6.56 0 0 1 4.66 1.931 6.557 6.557 0 0 1 1.928 4.66c-.004 3.639-2.961 6.592-6.592 6.592zm3.615-4.934c-.197-.099-1.17-.578-1.353-.646-.182-.065-.315-.099-.445.099-.133.197-.513.646-.627.775-.116.133-.232.148-.43.05-.197-.1-.836-.308-1.592-.985-.59-.525-.985-1.175-1.103-1.372-.116-.198-.012-.304.087-.403.089-.088.197-.232.296-.346.1-.114.133-.198.198-.33.065-.134.034-.248-.015-.347-.05-.099-.445-1.076-.612-1.47-.16-.389-.325-.336-.445-.342-.116-.007-.248-.007-.38-.007a.729.729 0 0 0-.529.247c-.182.198-.691.677-.691 1.654 0 .977.71 1.916.81 2.049.098.133 1.394 2.132 3.383 2.992.47.205.84.326 1.129.418.475.152.904.13 1.246.08.38-.058 1.171-.48 1.338-.943.164-.464.164-.86.116-.943-.05-.084-.182-.133-.38-.232z"/></svg></button>
+              ${botonAlias}
               ${botonCobrado}
               <button class="icon-btn icon-btn--calc" onclick="abrirCalcCobro('${id}')" title="${calcHabilitado ? 'Calculadora de cobro' : 'Solo disponible si se paga algo en efectivo'}" aria-label="Calculadora de cobro"${calcHabilitado ? '' : ' disabled'}><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6"/><path d="M9 11h.01M12 11h.01M15 11h.01M9 15h.01M12 15h.01M15 15h.01M9 19h.01M12 19h.01M15 19h.01"/></svg></button>
               <button class="icon-btn icon-btn--ver" onclick="verPedido('${id}')" title="Ver pedido" aria-label="Ver pedido"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/></svg></button>
@@ -943,6 +957,7 @@
       document.getElementById('filtroNombre').value = '';
       document.getElementById('chkMostrarAdmin').checked = false;
       filtroMedio = '';
+      if (window.ComprobantesCaja) ComprobantesCaja.limpiarFiltro();
       paginaActual = 1;
       renderPedidos();
     }

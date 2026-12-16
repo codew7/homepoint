@@ -1,0 +1,602 @@
+// === COMPROBANTES DE PAGO EN EL HISTORIAL DE LA CAJA ===
+// WhatsAppSync (PC del local) guarda cada comprobante que manda un cliente en
+// un proyecto de Firebase aparte, dentro del nodo de su línea:
+//   imgsIdx/{id}      = { tel, t, monto, comp, cat, yo, pedido, conf, metodo, verif }
+//                       índice liviano, sin la imagen
+//   imgs/{tel}/{id}/d = la imagen (JPG en base64); se baja sólo al abrirla
+//   asigManual/{id}   = { pedido?, t, por, descartado? } corrección a mano
+//   info/estado       = { con, qr, desde, t, ult } latido de WhatsAppSync
+//
+// Este módulo muestra en cada pedido si llegó el comprobante, deja verlo y
+// junta los que no son de ningún pedido en la bandeja "Sin pedido". Lo carga
+// sólo historialRecientes.html; historialRecientes.js lo usa si está. La
+// tablet y el colector comparten ese archivo pero no cargan éste.
+// Va después de comprobantesLogica.js (a qué pedido es cada comprobante).
+(function (global) {
+  'use strict';
+
+  // Línea de WhatsApp de cada punto de venta (puntoVenta.js). Si la línea aún
+  // no está conectada no se muestra nada; cuando se conecte, aparece sola.
+  const LINEAS = { '1': 'lineas/munro/', '2': 'lineas/caseros/' };
+
+  const LATIDO_VIEJO_MS = 15 * 60000;     // WhatsAppSync anota un latido cada 5 min
+  const SIN_CONEXION_MS = 3 * 60000;
+  const SUGERENCIAS = 3;
+
+  // A qué pedido corresponde cada comprobante: comprobantesLogica.js
+  const { esCancelado, llevaTransferencia, importesIguales, emparejar, resumir, avisoDe, haceCuanto } = global.ComprobantesLogica;
+
+  // ------------------------------------------------------------- estado --
+  const raiz = LINEAS[global.PuntoVenta ? PuntoVenta.actual() : ''] || '';
+  let app = null;
+  // off (sin configurar) | cargando | login | error | sinlinea | listo
+  let estado = 'off';
+  let refs = [];                   // [referencia, función que escucha]
+  const alConectar = [];
+  let indice = null;
+  let manual = null;
+  let info;                        // undefined = todavía no llegó
+  let reparto = { porPedido: new Map(), sueltos: [] };
+  let filtroSin = false;
+  let recienConectado = false;     // acaba de poner la contraseña: se le confirma
+  let vistos = null;               // comprobantes ya mostrados (para animar sólo los nuevos)
+  const nuevos = new Map();        // id -> hora en que apareció
+  const fotos = new Map();         // id -> url | null (ya no está)
+  const fotosPend = new Map();
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const plata = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+  const horaDe = t => new Date(t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const esperadoDe = p => montoATransferir((p || {}).pagos);
+  const nombreDe = p => ((p || {}).cliente || {}).nombre || 'Sin nombre';
+  const plural = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
+
+  const IC_RECIBO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.8h12v18.4l-2.4-1.6-2.4 1.6-1.2-.8-1.2.8-2.4-1.6L6 21.2z"/><path d="M9 8h6M9 11.5h6M9 15h3.5"/></svg>';
+  const IC_RELOJ = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+
+  // ------------------------------------------------------------- sesión --
+  // La base de WhatsApp tiene sus propios usuarios: mismo email y contraseña.
+  // Si el usuario no existe ahí se crea, después de confirmar la contraseña
+  // contra la caja (igual que waIniciarSesion en pedidosv2).
+  async function iniciarSesion(clave) {
+    const principal = firebase.auth().currentUser;
+    if (!principal || !principal.email) throw { code: 'sin-usuario' };
+    const email = principal.email;
+    try {
+      await app.auth().signInWithEmailAndPassword(email, clave);
+    } catch (err) {
+      const code = err && err.code;
+      if (code !== 'auth/user-not-found' && code !== 'auth/invalid-credential' && code !== 'auth/invalid-login-credentials') throw err;
+      await principal.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(email, clave));
+      try {
+        await app.auth().createUserWithEmailAndPassword(email, clave);
+      } catch (e2) {
+        if (e2 && e2.code === 'auth/email-already-in-use') throw { code: 'otra-clave' };
+        throw e2;
+      }
+    }
+  }
+
+  function textoErrorSesion(err) {
+    switch (err && err.code) {
+      case 'sin-usuario': return 'Primero iniciá sesión en la caja.';
+      case 'otra-clave': return 'Este usuario tiene otra contraseña en WhatsApp. Pedile al administrador que la iguale.';
+      case 'auth/user-not-found':
+      case 'auth/invalid-credential':
+      case 'auth/invalid-login-credentials':
+      case 'auth/wrong-password': return 'Contraseña incorrecta.';
+      case 'auth/too-many-requests': return 'Demasiados intentos. Esperá un momento.';
+      case 'auth/operation-not-allowed':
+      case 'auth/admin-restricted-operation': return 'Este usuario no está dado de alta en WhatsApp. Pedíselo al administrador.';
+      case 'auth/network-request-failed': return 'Sin conexión. Probá de nuevo.';
+      default: return 'No se pudo conectar. Probá de nuevo.';
+    }
+  }
+
+  // -------------------------------------------------------------- datos --
+  const ref = ruta => app.database().ref(raiz + ruta);
+
+  function soltar() {
+    refs.forEach(([r, f]) => r.off('value', f));
+    refs = [];
+  }
+
+  function suscribir() {
+    soltar();
+    indice = null; manual = null; info = undefined;
+    firma = '';
+    estado = 'cargando';
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    const fallo = err => {
+      console.warn('Comprobantes: no se pudieron leer', err && err.code);
+      soltar();
+      estado = 'error';
+      repintar();
+    };
+    const escuchar = (r, poner) => {
+      // Se suelta sólo esta función: aliasDirecto.js también escucha info/estado
+      refs.push([r, r.on('value', s => { poner(s.val()); actualizarEstado(); }, fallo)]);
+    };
+    escuchar(ref('imgsIdx').orderByChild('t').startAt(hoy.getTime()), v => { indice = v || {}; });
+    escuchar(ref('asigManual'), v => { manual = v || {}; });
+    escuchar(ref('info/estado'), v => { info = v; });
+  }
+
+  let firma = '';
+  function actualizarEstado() {
+    if (indice === null || manual === null || info === undefined) return;
+    estado = info || Object.keys(indice).length ? 'listo' : 'sinlinea';
+    if (recienConectado) {
+      recienConectado = false;
+      avisar(estado === 'listo' ? 'Comprobantes conectados'
+        : 'Conectado. Esta sucursal todavía no tiene su WhatsApp vinculado.');
+    }
+    // El latido llega cada 5 minutos: no hace falta redibujar la tabla por eso.
+    const nueva = estado + JSON.stringify([indice, manual]);
+    if (nueva === firma) { pintarAviso(); return; }
+    firma = nueva;
+    repintar();
+  }
+
+  function repintar() {
+    pintarAviso();
+    if (Object.keys(pedidosCache).length) renderPedidos(); else pintarBarra(0);
+    if (visor.abierto) visorActualizar();
+  }
+
+  function cargarFoto(c) {
+    if (fotos.has(c.id)) return Promise.resolve(fotos.get(c.id));
+    if (fotosPend.has(c.id)) return fotosPend.get(c.id);
+    const p = ref('imgs/' + c.tel + '/' + c.id + '/d').once('value').then(s => {
+      const b64 = s.val();
+      let url = null;
+      if (typeof b64 === 'string' && b64) {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+      }
+      fotos.set(c.id, url);
+      return url;
+    }).finally(() => fotosPend.delete(c.id));
+    fotosPend.set(c.id, p);
+    return p;
+  }
+
+  // Guarda una corrección y ofrece deshacerla
+  async function corregir(id, dato, mensaje) {
+    const anterior = (manual || {})[id] || null;
+    const por = (global.UsuarioActivo && UsuarioActivo.actual()) || (app.auth().currentUser || {}).email || '';
+    try {
+      await ref('asigManual/' + id).set(Object.assign({ t: Date.now(), por }, dato));
+      if (typeof regHistorial === 'function') regHistorial('Comprobante: ' + mensaje);
+      avisar(mensaje, () => ref('asigManual/' + id).set(anterior).catch(() => avisar('No se pudo deshacer')));
+      return true;
+    } catch (err) {
+      console.error('Comprobantes: no se pudo guardar', err);
+      avisar('No se pudo guardar. Probá de nuevo.');
+      return false;
+    }
+  }
+
+  // ------------------------------------------- enganches del historial --
+  function sinComprobante(p, id) {
+    return llevaTransferencia(p) && !esCancelado(p) && !reparto.porPedido.has(id);
+  }
+
+  // Lo llama renderPedidos() con los pedidos del día, antes de paginar
+  function filtrar(keys) {
+    reparto = estado === 'listo'
+      ? emparejar(indice, manual, pedidosCache, esperadoDe)
+      : { porPedido: new Map(), sueltos: [] };
+    if (estado === 'listo') {
+      const ids = [...reparto.porPedido.values()].flat().map(c => c.id);
+      if (vistos) ids.forEach(id => { if (!vistos.has(id)) nuevos.set(id, Date.now()); });
+      vistos = new Set([...(vistos || []), ...ids]);
+    }
+    const sin = estado === 'listo' ? keys.filter(id => sinComprobante(pedidosCache[id], id)) : [];
+    pintarBarra(sin.length);
+    return filtroSin && estado === 'listo' ? sin : keys;
+  }
+
+  function tituloEspera(t) {
+    const base = 'Alias enviado a las ' + horaDe(t);
+    return estado === 'listo' ? base + ' · esperando el comprobante' : base;
+  }
+
+  function indicadorHtml(id, p) {
+    const lista = reparto.porPedido.get(id);
+    if (lista) {
+      const aTransferir = esperadoDe(p);
+      const r = resumir(lista, aTransferir);
+      const ultimo = lista[lista.length - 1];
+      const partes = [plural(lista.length, 'comprobante', 'comprobantes') + ' · ' + horaDe(ultimo.t)];
+      partes.push(r.sinMonto === lista.length ? 'Importe sin leer' : 'Leído ' + plata(r.suma));
+      partes.push('A transferir ' + plata(aTransferir));
+      if (r.falta) partes.push('Faltan ' + plata(-r.diferencia));
+      lista.forEach(c => { const a = avisoDe(c).texto; if (a && !partes.includes(a)) partes.push(a); });
+      const nuevo = lista.some(c => Date.now() - (nuevos.get(c.id) || 0) < 1500);
+      return `<button type="button" class="comp-ind comp-ind--ok${r.nivel ? ' comp-ind--' + r.nivel : ''}${nuevo ? ' comp-ind--nuevo' : ''}" data-comp-ver="${esc(id)}" title="${esc(partes.join('\n'))}" aria-label="Ver comprobante de ${esc(nombreDe(p))}. ${esc(partes.join('. '))}">${IC_RECIBO}${lista.length > 1 ? '<b>' + lista.length + '</b>' : ''}</button>`;
+    }
+    const enviado = Number(((p || {}).pagos || {}).aliasEnviado) || 0;
+    if (!enviado || !llevaTransferencia(p) || esCancelado(p)) return '';
+    return `<span class="comp-ind comp-ind--espera${estado === 'listo' ? '' : ' comp-ind--neutro'}" data-comp-desde="${enviado}" title="${esc(tituloEspera(enviado))}">${IC_RELOJ}<span>${haceCuanto(Date.now() - enviado)}</span></span>`;
+  }
+
+  function limpiarFiltro() { filtroSin = false; }
+
+  // El reloj avanza sin redibujar la tabla
+  setInterval(() => {
+    document.querySelectorAll('[data-comp-desde]').forEach(el => {
+      el.lastElementChild.textContent = haceCuanto(Date.now() - Number(el.dataset.compDesde));
+    });
+    pintarAviso();
+  }, 30000);
+
+  // --------------------------------------------------- barra y conexión --
+  function pintarBarra(nSin) {
+    const btnSin = $('compSinBtn');
+    if (!btnSin) return;
+    const listo = estado === 'listo';
+    btnSin.hidden = !listo;
+    btnSin.setAttribute('aria-pressed', String(filtroSin));
+    $('compSinNum').textContent = nSin;
+    $('compSueltosBtn').hidden = !listo || !reparto.sueltos.length;
+    $('compSueltosNum').textContent = reparto.sueltos.length;
+    const con = $('compConectarBtn');
+    con.hidden = estado !== 'login' && estado !== 'error';
+    con.lastElementChild.textContent = estado === 'error' ? 'Reintentar comprobantes' : 'Conectar comprobantes';
+  }
+
+  // "No llegó" no es lo mismo que "no está funcionando"
+  function pintarAviso() {
+    const el = $('compAviso');
+    if (!el) return;
+    let texto = '';
+    if (estado === 'listo' && info && info.t) {
+      const ahora = Date.now();
+      if (ahora - info.t > LATIDO_VIEJO_MS) {
+        texto = 'No están entrando comprobantes desde las ' + horaDe(info.t) + '. Revisá que la PC con WhatsAppSync esté prendida.';
+      } else if (!info.con && ahora - (info.desde || info.t) > SIN_CONEXION_MS) {
+        texto = info.qr
+          ? 'No están entrando comprobantes: hay que volver a vincular el WhatsApp. Avisale al administrador.'
+          : 'WhatsApp sin conexión: los comprobantes nuevos pueden demorar. Se reconecta solo.';
+      }
+    }
+    el.textContent = texto;
+    el.hidden = !texto;
+  }
+
+  // ---------------------------------------------------- piezas de modal --
+  // Usan .modal-overlay (historialRecientes.css), como los demás del historial.
+  let focoPrevio = null;
+  function crearModal(id, etiqueta, html) {
+    const el = document.createElement('div');
+    el.id = id;
+    el.className = 'modal-overlay';
+    el.innerHTML = `<div class="modal-card comp-modal" role="dialog" aria-modal="true" aria-label="${etiqueta}">${html}</div>`;
+    document.body.appendChild(el);
+    el.addEventListener('mousedown', e => { if (e.target === el) cerrarModal(el); });
+    el.addEventListener('click', e => { if (e.target.closest('[data-comp-cerrar]')) cerrarModal(el); });
+    el.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const focos = [...el.querySelectorAll('button, input, select')].filter(x => !x.disabled && x.offsetParent);
+      if (!focos.length) return;
+      const i = focos.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); focos[focos.length - 1].focus(); }
+      else if (!e.shiftKey && i === focos.length - 1) { e.preventDefault(); focos[0].focus(); }
+    });
+    return el;
+  }
+  function abrirModal(el, foco) {
+    if (!focoPrevio) focoPrevio = document.activeElement;
+    el.style.display = 'flex';
+    if (foco) foco.focus();
+  }
+  function cerrarModal(el) {
+    el.style.display = 'none';
+    if (el === visor.el) { visor.abierto = false; cerrarZoom(); }
+    if (focoPrevio && focoPrevio.isConnected) focoPrevio.focus();
+    focoPrevio = null;
+  }
+  const abierto = el => el && el.style.display === 'flex';
+  const CABECERA = titulo => `<div class="modal-head"><h3 class="modal-titulo">${titulo}</h3><button type="button" class="modal-cerrar" data-comp-cerrar title="Cerrar" aria-label="Cerrar">&times;</button></div>`;
+
+  // Cartel breve abajo, con Deshacer (mismo estilo que el de los alias)
+  let avisoEl = null, avisoTimer = null;
+  function avisar(texto, deshacer) {
+    if (!avisoEl) {
+      avisoEl = document.createElement('div');
+      avisoEl.className = 'alias-aviso';
+      avisoEl.setAttribute('role', 'status');
+      document.body.appendChild(avisoEl);
+    }
+    avisoEl.innerHTML = '<span></span>';
+    avisoEl.firstChild.textContent = texto;
+    if (deshacer) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = 'Deshacer';
+      b.onclick = () => { avisoEl.classList.remove('visible'); deshacer(); };
+      avisoEl.appendChild(b);
+    }
+    avisoEl.classList.add('visible');
+    clearTimeout(avisoTimer);
+    avisoTimer = setTimeout(() => avisoEl.classList.remove('visible'), 6000);
+  }
+
+  // ------------------------------------------------- ventana: contraseña --
+  let claveEl = null;
+  function pedirClave() {
+    if (!claveEl) {
+      claveEl = crearModal('compClaveModal', 'Conectar comprobantes', CABECERA('Conectar comprobantes') +
+        `<form>
+          <p class="comp-texto">Para ver los comprobantes que mandan los clientes y enviarles el alias, confirmá la contraseña con la que se abre la caja. Se pide una sola vez en esta PC.</p>
+          <div class="modal-campo">
+            <label for="compClave" class="modal-label"></label>
+            <input type="password" id="compClave" class="modal-input" autocomplete="current-password" aria-describedby="compClaveError">
+          </div>
+          <p id="compClaveError" class="comp-error" role="alert"></p>
+          <div class="modal-acciones"><button type="submit" class="btn-guardar">Conectar</button></div>
+        </form>`);
+      claveEl.querySelector('form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const input = $('compClave');
+        const btn = claveEl.querySelector('[type=submit]');
+        const error = $('compClaveError');
+        if (!input.value) { input.focus(); return; }
+        btn.disabled = true;
+        btn.textContent = 'Conectando…';
+        error.textContent = '';
+        try {
+          recienConectado = true;
+          await iniciarSesion(input.value);   // onAuthStateChanged suscribe
+          cerrarModal(claveEl);
+        } catch (err) {
+          recienConectado = false;
+          error.textContent = textoErrorSesion(err);
+          input.select();
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Conectar';
+        }
+      });
+    }
+    claveEl.querySelector('label').textContent = 'Contraseña de ' + ((firebase.auth().currentUser || {}).email || 'la caja');
+    $('compClave').value = '';
+    $('compClaveError').textContent = '';
+    abrirModal(claveEl, $('compClave'));
+  }
+
+  // ------------------------------------------------------ ventana: visor --
+  // modo 'pedido': los comprobantes de un pedido · 'sueltos': la bandeja
+  const visor = { el: null, abierto: false, modo: 'pedido', pedido: '', lista: [], i: 0 };
+
+  function visorCrear() {
+    visor.el = crearModal('compVisorModal', 'Comprobante de pago', CABECERA('<span data-v="titulo"></span>') +
+      `<div class="comp-visor">
+        <div class="comp-visor-foto" data-v="foto"></div>
+        <div class="comp-visor-lado">
+          <div class="comp-visor-nav" data-v="nav">
+            <button type="button" class="secondary" data-v-mover="-1" aria-label="Comprobante anterior">‹</button>
+            <span data-v="cuenta"></span>
+            <button type="button" class="secondary" data-v-mover="1" aria-label="Comprobante siguiente">›</button>
+          </div>
+          <div data-v="datos"></div>
+        </div>
+      </div>`);
+    visor.el.firstChild.classList.add('comp-modal--visor');
+    visor.el.addEventListener('click', e => {
+      const mover = e.target.closest('[data-v-mover]');
+      if (mover) return visorMover(Number(mover.dataset.vMover));
+      if (e.target.closest('[data-v-zoom]')) return abrirZoom();
+      if (e.target.closest('[data-v-reintentar]')) return visorFoto(visor.lista[visor.i]);
+      const acc = e.target.closest('[data-v-acc]');
+      if (acc) visorAccion(acc);
+    });
+    visor.el.addEventListener('change', e => {
+      if (e.target.matches('[data-v-otro]') && e.target.value) asignar(visor.lista[visor.i], e.target.value);
+    });
+  }
+
+  function visorAbrir(modo, pedido) {
+    if (!visor.el) visorCrear();
+    Object.assign(visor, { abierto: true, modo, pedido: pedido || '', i: 0 });
+    visor.lista = visorLista();
+    if (!visor.lista.length) { visor.abierto = false; return; }
+    // Con varios comprobantes del pedido, arranca en el último que llegó
+    if (modo === 'pedido') visor.i = visor.lista.length - 1;
+    abrirModal(visor.el, visor.el.querySelector('.modal-cerrar'));
+    visorPintar();
+  }
+
+  function visorLista() {
+    return visor.modo === 'sueltos' ? reparto.sueltos : (reparto.porPedido.get(visor.pedido) || []);
+  }
+
+  // Cambió algo en la base con el visor abierto: sigue en el mismo comprobante
+  function visorActualizar() {
+    const actual = visor.lista[visor.i];
+    visor.lista = visorLista();
+    if (!visor.lista.length) { cerrarModal(visor.el); return; }
+    const sigue = actual ? visor.lista.findIndex(c => c.id === actual.id) : -1;
+    visor.i = sigue >= 0 ? sigue : Math.min(visor.i, visor.lista.length - 1);
+    const teniaFoco = visor.el.contains(document.activeElement);
+    visorPintar();
+    // El botón que se tocó ya no existe: el foco no se va de la ventana
+    if (teniaFoco && !visor.el.contains(document.activeElement)) visor.el.querySelector('.modal-cerrar').focus();
+  }
+
+  function visorMover(paso) {
+    const n = visor.lista.length;
+    if (n < 2) return;
+    visor.i = (visor.i + paso + n) % n;
+    visorPintar();
+  }
+
+  const fila = (nombre, valor, clase) => `<div class="comp-dato${clase ? ' ' + clase : ''}"><span>${nombre}</span><b>${valor}</b></div>`;
+
+  function visorPintar() {
+    const v = n => visor.el.querySelector(`[data-v="${n}"]`);
+    const c = visor.lista[visor.i];
+    const p = pedidosCache[visor.pedido];
+    const sueltos = visor.modo === 'sueltos';
+    v('titulo').textContent = sueltos ? 'Comprobantes sin pedido' : nombreDe(p);
+    v('nav').hidden = visor.lista.length < 2;
+    v('cuenta').textContent = (visor.i + 1) + ' de ' + visor.lista.length;
+    const aviso = avisoDe(c);
+    const cartel = aviso.texto ? `<p class="comp-cartel comp-cartel--${aviso.nivel}">${esc(aviso.texto)}</p>` : '';
+    v('datos').innerHTML = cartel + (sueltos ? datosSuelto(c) : datosPedido(c, p));
+    visorFoto(c);
+  }
+
+  function datosPedido(c, p) {
+    const aTransferir = esperadoDe(p);
+    const r = resumir(visor.lista, aTransferir);
+    let html = fila('A transferir', plata(aTransferir));
+    html += fila(visor.lista.length > 1 ? 'Este comprobante' : 'Importe leído', c.monto ? plata(c.monto) : 'Sin leer');
+    if (visor.lista.length > 1) html += fila('Entre todos', plata(r.suma));
+    if (!r.sinMonto && aTransferir > 0) {
+      if (r.falta) html += fila('Falta', plata(-r.diferencia), 'is-falta');
+      else if (r.diferencia > Math.max(1, aTransferir * 0.01)) html += fila('Pagó de más', plata(r.diferencia), 'is-mas');
+      else html += fila('Diferencia', 'Coincide', 'is-ok');
+    }
+    html += fila('Recibido', horaDe(c.t));
+    if (esCancelado(p)) html += '<p class="comp-cartel comp-cartel--rojo">El pedido está cancelado</p>';
+    return html + '<p class="comp-nota">El importe se lee de la imagen. Confirmá que el dinero haya ingresado.</p>' +
+      '<button type="button" class="secondary comp-ancho" data-v-acc="quitar">No es de este pedido</button>';
+  }
+
+  // Primero los de igual importe; después, los más parecidos
+  function candidatos(c) {
+    return Object.entries(pedidosCache)
+      .filter(([, p]) => llevaTransferencia(p) && !esCancelado(p))
+      .map(([id, p]) => ({ id, p, total: esperadoDe(p), tiene: reparto.porPedido.has(id) }))
+      .map(x => Object.assign(x, { igual: importesIguales(x.total, c.monto) }))
+      .sort((a, b) => (b.igual - a.igual) || (a.tiene - b.tiene) ||
+        (c.monto ? Math.abs(a.total - c.monto) - Math.abs(b.total - c.monto) : 0) ||
+        (b.p.timestamp || 0) - (a.p.timestamp || 0));
+  }
+
+  function datosSuelto(c) {
+    const todos = candidatos(c);
+    // Sin importe leído no hay con qué sugerir: se elige de la lista
+    const sugeridos = c.monto ? todos.filter(x => !x.tiene).slice(0, SUGERENCIAS) : [];
+    const resto = todos.filter(x => !sugeridos.includes(x)).sort((a, b) => (b.p.timestamp || 0) - (a.p.timestamp || 0));
+    let html = fila('Importe leído', c.monto ? plata(c.monto) : 'Sin leer') + fila('Teléfono', esc(c.tel)) + fila('Recibido', horaDe(c.t));
+    if (sugeridos.length) {
+      html += '<div class="modal-label comp-sep">¿De qué pedido es?</div>' + sugeridos.map(x =>
+        `<button type="button" class="comp-sugerido${x.igual ? ' is-igual' : ''}" data-v-acc="asignar" data-pedido="${esc(x.id)}">
+          <span><b>${esc(nombreDe(x.p))}</b><small>${x.p.timestamp ? horaDe(x.p.timestamp) : ''}${x.igual ? ' · mismo importe' : ''}</small></span><em>${plata(x.total)}</em>
+        </button>`).join('');
+    }
+    if (resto.length) {
+      html += `<select class="modal-input comp-otro" data-v-otro aria-label="Asignar a otro pedido"><option value="">${sugeridos.length ? 'Otro pedido…' : 'Elegí el pedido…'}</option>` +
+        resto.map(x => `<option value="${esc(x.id)}">${x.p.timestamp ? horaDe(x.p.timestamp) + ' · ' : ''}${esc(nombreDe(x.p))} · ${plata(x.total)}${x.tiene ? ' (ya tiene)' : ''}</option>`).join('') + '</select>';
+    }
+    return html + '<button type="button" class="secondary comp-ancho" data-v-acc="descartar" title="Es de un pedido de otro día o no es un pago">No corresponde a hoy</button>';
+  }
+
+  function asignar(c, pedido) {
+    return corregir(c.id, { pedido }, 'Asignado a ' + nombreDe(pedidosCache[pedido]));
+  }
+
+  async function visorAccion(btn) {
+    const c = visor.lista[visor.i];
+    btn.disabled = true;
+    const acc = btn.dataset.vAcc;
+    if (acc === 'asignar') await asignar(c, btn.dataset.pedido);
+    else if (acc === 'quitar') await corregir(c.id, {}, 'Pasó a «Sin pedido»');
+    else await corregir(c.id, { descartado: true }, 'Quitado de la bandeja');
+    btn.disabled = false;
+  }
+
+  function visorFoto(c) {
+    const caja = visor.el.querySelector('[data-v="foto"]');
+    const poner = url => {
+      caja.dataset.id = c.id;
+      caja.innerHTML = url
+        ? `<button type="button" class="comp-foto" data-v-zoom title="Ampliar" aria-label="Ampliar la imagen"><img src="${url}" alt="Comprobante de pago"></button>`
+        : '<span class="comp-visor-ph">La imagen ya no está disponible.</span>';
+    };
+    if (fotos.has(c.id)) { if (caja.dataset.id !== c.id) poner(fotos.get(c.id)); return; }
+    caja.dataset.id = '';
+    caja.innerHTML = '<span class="comp-visor-ph">Cargando imagen…</span>';
+    const vigente = () => visor.abierto && visor.lista[visor.i] && visor.lista[visor.i].id === c.id;
+    cargarFoto(c).then(url => { if (vigente()) poner(url); }).catch(() => {
+      if (vigente()) caja.innerHTML = '<span class="comp-visor-ph">No se pudo cargar la imagen.<button type="button" class="secondary" data-v-reintentar>Reintentar</button></span>';
+    });
+  }
+
+  // Imagen a pantalla completa: clic o Escape para volver
+  let zoomEl = null;
+  function abrirZoom() {
+    const url = fotos.get(visor.lista[visor.i].id);
+    if (!url) return;
+    if (!zoomEl) {
+      zoomEl = document.createElement('div');
+      zoomEl.className = 'comp-zoom';
+      zoomEl.innerHTML = '<img alt="Comprobante de pago ampliado">';
+      zoomEl.addEventListener('click', cerrarZoom);
+      document.body.appendChild(zoomEl);
+    }
+    zoomEl.firstChild.src = url;
+    zoomEl.hidden = false;
+  }
+  function cerrarZoom() { if (zoomEl) zoomEl.hidden = true; }
+
+  // En captura, para que Escape no llegue a otros atajos de la página
+  document.addEventListener('keydown', e => {
+    const ventana = abierto(visor.el) ? visor.el : abierto(claveEl) ? claveEl : null;
+    if (!ventana) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (zoomEl && !zoomEl.hidden) cerrarZoom(); else cerrarModal(ventana);
+    } else if (ventana === visor.el && !e.target.matches('select') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      visorMover(e.key === 'ArrowLeft' ? -1 : 1);
+    }
+  }, true);
+
+  // ------------------------------------------------------------- inicio --
+  document.addEventListener('DOMContentLoaded', () => {
+    $('pedidosBody').addEventListener('click', e => {
+      const b = e.target.closest('[data-comp-ver]');
+      if (b) visorAbrir('pedido', b.dataset.compVer);
+    });
+    $('compSinBtn').addEventListener('click', () => { filtroSin = !filtroSin; aplicarFiltros(); });
+    $('compSueltosBtn').addEventListener('click', () => visorAbrir('sueltos'));
+    $('compConectarBtn').addEventListener('click', () => {
+      if (estado === 'error' && app.auth().currentUser) { suscribir(); repintar(); } else pedirClave();
+    });
+
+    const cfg = typeof whatsappFirebaseConfig !== 'undefined' ? whatsappFirebaseConfig : null;
+    if (!raiz || !cfg || !cfg.apiKey) return;
+    try {
+      // Mismo nombre que en pedidosv2 y controlTransferencias: comparten la sesión
+      app = firebase.apps.find(a => a.name === 'whatsapp') || firebase.initializeApp(cfg, 'whatsapp');
+    } catch (err) {
+      console.warn('Comprobantes: no se pudo iniciar', err);
+      return;
+    }
+    app.auth().onAuthStateChanged(user => {
+      const conexion = user ? { ref, base: app.database(), uid: user.uid } : null;
+      alConectar.forEach(f => f(conexion));
+      if (user) { suscribir(); return; }
+      soltar();
+      firma = '';
+      estado = 'login';
+      repintar();
+    });
+  });
+
+  // alConectar y ui los usa aliasDirecto.js (misma sesión y mismas ventanas)
+  global.ComprobantesCaja = {
+    filtrar, indicadorHtml, limpiarFiltro,
+    alConectar: f => { alConectar.push(f); },
+    ui: { crearModal, abrirModal, cerrarModal, abierto, cabecera: CABECERA, avisar, esc, plata, horaDe }
+  };
+})(window);

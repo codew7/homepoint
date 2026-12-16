@@ -25,9 +25,11 @@
 // misma clave desde el telefono del cliente, asi que da igual si en el pedido
 // se cargo con 0, con +54 o con 549.
 //
-// Lo unico que envia es el aviso de despacho de Flecha Carga o Correo Argentino (lineas/<nodo>/despachos/, ver
-// "Avisos de despacho" mas abajo), con un texto fijo. Nunca marca como
-// leido ni manda otra cosa. El administrador puede reiniciar la conexion o
+// Lo unico que envia: en las lineas de Envios, el aviso de despacho de Flecha
+// Carga o Correo Argentino (lineas/<nodo>/despachos/, ver "Avisos de despacho"
+// mas abajo), con un texto fijo; en las de Cobros, el alias que pide la caja
+// (lineas/<nodo>/aliasEnvios/, ver envioAlias.js). Nunca marca como leido ni
+// manda otra cosa. El administrador puede reiniciar la conexion o
 // vincular de nuevo desde pedidosv2 (lineas/<nodo>/control/, ver "Manejo a
 // distancia" mas abajo). Grupos, estados y
 // canales se ignoran. Los demas textos, audios, stickers, etc. no se guardan.
@@ -71,7 +73,8 @@ try {
 //            mio que se guarda es el mensaje con la palabra "alias" (el
 //            que le pasa los datos para transferir), que cumple el papel
 //            de la cotizacion. Ningun
-//            archivo mio se guarda y no manda avisos de despacho.
+//            archivo mio se guarda y no manda avisos de despacho, pero si
+//            el alias que se pide desde el Historial de la caja.
 const COBROS = CFG.MODO === 'cobros';
 if (COBROS) CFG.AVISOS_DESPACHO = false;
 // La clave es una sola para todas las lineas de la PC (la app la pasa en
@@ -617,7 +620,9 @@ async function textoDePdf(buffer) {
   let estadoWa = { con: false, qr: false, desde: Date.now() };
   // v: version instalada. pend: avisos que WhatsApp tenia guardados en la
   // ultima conexion. rec: ultima recuperacion automatica { t, motivo, accion }.
-  // ctl: esta version acepta el manejo a distancia. Sirven para saber desde
+  // ctl: esta version acepta el manejo a distancia. alias: esta linea manda
+  // el alias desde la caja (sin esto el Historial no muestra el boton).
+  // Sirven para saber desde
   // afuera como viene la PC del local.
   let ultMensaje = 0;
   let pendientesWa = null;
@@ -632,7 +637,7 @@ async function textoDePdf(buffer) {
       estadoWa = nuevo;
     }
     return db.ref('info/estado').set(Object.assign({}, estadoWa, {
-      t: Date.now(), ult: ultMensaje || null, v: versionApp || null, pend: pendientesWa, rec: recuperacion, ctl: true
+      t: Date.now(), ult: ultMensaje || null, v: versionApp || null, pend: pendientesWa, rec: recuperacion, ctl: true, alias: COBROS || null
     }))
       .catch(e => log('No se pudo anotar el estado de la conexión:', e && e.message ? e.message : e));
   }
@@ -1836,7 +1841,7 @@ async function textoDePdf(buffer) {
   setTimeout(limpiezaUnica, 90000);
 
   // -------------------------------------------------------------------
-  // Avisos de despacho: lo UNICO que este programa envia.
+  // Avisos de despacho: lo UNICO que envian las lineas de Envios.
   // pedidosv2 escribe lineas/<nodo>/despachos/{pedidoId} { tel, nombre, link, t, por } cuando
   // se pega el link de despacho de un pedido de Flecha Carga o el numero de
   // guia de uno de Correo Argentino (llega como link oficial con el numero
@@ -1956,6 +1961,14 @@ async function textoDePdf(buffer) {
       for (const [id, v] of Object.entries(envios)) if (v && (Number(v.t) || 0) < corte) upd['despachos/' + id] = null;
       if (Object.keys(upd).length) await db.ref().update(upd);
     } catch (e) { log('No se pudieron borrar avisos viejos:', e.message); }
+  }
+
+  // Alias que se piden desde la caja: solo en las lineas de Cobros
+  if (COBROS) {
+    require('./envioAlias').crearEnvioAlias({
+      ref: (ruta) => db.ref(ruta), hora: horaServidor, log,
+      sock: () => (conectado && sock) || null
+    }).escuchar();
   }
   if (!CFG.PEDIDOS_DATABASE_URL) log('Esta línea no tiene base de pedidos: no se asignan comprobantes a pedidos ni se borran chats de curiosos.');
   if (COBROS) {

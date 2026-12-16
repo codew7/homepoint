@@ -39,6 +39,13 @@ const ARCHIVOS = [
   'historialRecientes.js',
   'historialRecientesPie.js',
   'historialRecientes.css',
+  // Comprobantes de pago de WhatsApp en el Historial. La configuración es la
+  // misma de pedidosv2 (única copia).
+  'comprobantesLogica.js',
+  'comprobantesCaja.js',
+  'aliasDirecto.js',
+  'comprobantesCaja.css',
+  'pedidosv2/config-whatsapp.js',
   'login.html',
   'caja-tokens.css',
   'usuarioActivo.css',

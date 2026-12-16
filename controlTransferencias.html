@@ -1471,6 +1471,8 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
     <!-- Proyecto de Firebase de WhatsAppSync (comprobantes de pago). Si falta, la columna no aparece. -->
     <script src="pedidosv2/config-whatsapp.js"></script>
+    <!-- A qué pedido de la caja es cada comprobante (la misma lógica del Historial) -->
+    <script src="comprobantesLogica.js"></script>
 
     <script>
         // Inicializar Firebase con el config del punto de venta (firebaseConfig lo define
@@ -1704,20 +1706,25 @@
         // la sesión que ya se inició allá sirve acá y no se pide de nuevo.
         //
         // Todas las líneas de WhatsApp están en el mismo proyecto (whatsappFirebaseConfig),
-        // cada una en su nodo lineas/<línea>/. Acá va qué línea se mira en cada punto de
-        // venta: la línea Envíos asigna contra la base de pedidos de Munro. Para sumar
-        // otro punto, agregar aquí su nodo (ej. '2': 'lineas/caseros/').
+        // cada una en su nodo lineas/<línea>/. Acá va qué líneas se miran en cada punto de
+        // venta: Envíos y Munro usan la misma base de pedidos. Las de `caja` son las
+        // de Cobros (desde donde las cajas mandan el alias): se emparejan además por
+        // teléfono, igual que en el Historial (comprobantesLogica.js).
         const WA_POR_PUNTO = {
-            '1': typeof whatsappRaiz === 'string' && whatsappRaiz ? whatsappRaiz : 'lineas/envios/'
+            '1': [
+                { nombre: 'Envíos', raiz: typeof whatsappRaiz === 'string' && whatsappRaiz ? whatsappRaiz : 'lineas/envios/' },
+                { nombre: 'Munro', raiz: 'lineas/munro/', caja: true }
+            ],
+            // Mientras la línea no esté conectada, la columna no aparece
+            '2': [{ nombre: 'Caseros', raiz: 'lineas/caseros/', caja: true }]
         };
         const WA_MARGEN_DIAS = 3;        // comprobantes de hasta 3 días antes de la ventana
         const WA_MAX_SIN_FECHA = 60;     // tope de consultas sueltas para pedidos sin fecha
 
         let waApp = null;                // app de WhatsApp del punto consultado (o null)
-        let waRaiz = '';                 // nodo de la línea de ese punto (lineas/<línea>/)
         let waEstado = 'off';            // off | cargando | login | error | listo
-        let waPorPedido = new Map();     // pedidoId -> [{ id, tel, t, monto, comp, conf, verif }]
-        let waAsigManual = {};
+        let waPorPedido = new Map();     // pedidoId -> [{ id, tel, t, monto, comp, conf, verif, linea }]
+        let pedidosVentana = {};         // todos los pedidos descargados (clave -> pedido)
         let waRefs = [];                 // listeners activos (se apagan al recargar)
         let waCargaVigente = 0;
         const waFotos = new Map();       // id comprobante -> { url, blob } | null (no disponible)
@@ -1750,17 +1757,21 @@
         }
 
         // Pedido al que pertenece un comprobante (la corrección a mano manda)
-        function waPedidoDeComprobante(id, v) {
-            const m = waAsigManual[id];
+        function waPedidoDeComprobante(id, v, manual) {
+            const m = manual[id];
             if (m) return { pedido: m.pedido || null, conf: 'manual' };
             return { pedido: (v && v.pedido) || null, conf: (v && v.conf) || '' };
         }
 
-        function waAgrupar(idx) {
+        // Comprobantes de una línea por pedido: Map(pedidoId -> lista)
+        function waAgrupar(linea, idx, manual) {
+            // Se empareja contra todos los pedidos, también los que la tabla no muestra
+            // (cancelados, sin alias): si no, el pago de uno iría a parar a otro.
+            if (linea.caja) return ComprobantesLogica.emparejar(idx, manual, pedidosVentana, montoDe).porPedido;
             const mapa = new Map();
             for (const [id, v] of Object.entries(idx)) {
                 if (!waEsComprobantePago(v)) continue;
-                const a = waPedidoDeComprobante(id, v);
+                const a = waPedidoDeComprobante(id, v, manual);
                 if (!a.pedido) continue;
                 if (!mapa.has(a.pedido)) mapa.set(a.pedido, []);
                 mapa.get(a.pedido).push({
@@ -1768,6 +1779,16 @@
                     comp: v.comp || '', conf: a.conf, verif: v.verif || null
                 });
             }
+            return mapa;
+        }
+
+        // Junta las líneas: un pedido puede tener comprobantes en más de una
+        function waUnir(lineas) {
+            const mapa = new Map();
+            lineas.forEach(l => waAgrupar(l, Object.assign({}, l.extras, l.rango), l.asig).forEach((lista, pedido) => {
+                if (!mapa.has(pedido)) mapa.set(pedido, []);
+                mapa.get(pedido).push(...lista.map(c => Object.assign(c, { linea: l })));
+            }));
             mapa.forEach(l => l.sort((a, b) => a.t - b.t));
             return mapa;
         }
@@ -1926,9 +1947,7 @@
             // La selección es de un solo punto de venta (las marcas van a su base)
             if (selPunto !== puntoConsultado) { selPunto = puntoConsultado; selVaciar(); }
             waApp = waAppDe(puntoConsultado);
-            waRaiz = WA_POR_PUNTO[puntoConsultado] || '';
             waPorPedido = new Map();
-            waAsigManual = {};
             if (!waApp) { waEstado = 'off'; pintarComprobantes(); return; }
             waEstado = 'cargando';
             pintarComprobantes();
@@ -1939,14 +1958,15 @@
             if (!usuario) { waEstado = 'login'; pintarComprobantes(); return; }
 
             const base = app.database();
-            const raiz = waRaiz;
-            const db = { ref: ruta => base.ref(raiz + (ruta || '')) };   // dentro de lineas/<línea>/
+            // Estado de cada línea; extras: comprobantes fuera del rango de fechas
+            const lineas = WA_POR_PUNTO[puntoConsultado].map(l => Object.assign({}, l, {
+                ref: ruta => base.ref(l.raiz + ruta),   // dentro de lineas/<línea>/
+                rango: null, asig: null, extras: {}, buscados: new Set(),
+                conectada: l.caja ? null : true         // null = todavía no se sabe
+            }));
             const pedidosIds = new Set();
             transferenciasData.forEach(p => { pedidosIds.add(String(p.id)); if (p._key) pedidosIds.add(p._key); });
             const desdeT = Date.now() - (diasVentana + WA_MARGEN_DIAS) * 86400000;
-            let rango = null, asig = null;
-            const extras = {};             // comprobantes fuera del rango de fechas
-            const pedidos = new Set();     // ids ya buscados fuera del rango
             let fallado = false;
 
             const fallo = error => {
@@ -1960,48 +1980,54 @@
 
             // Comprobantes asignados a mano a uno de estos pedidos pero fuera del
             // rango de fechas: se buscan de a uno (son pocos).
-            const buscarFaltantes = () => {
-                const faltan = Object.entries(asig || {})
-                    .filter(([id, m]) => m && m.pedido && pedidosIds.has(m.pedido) && !rango[id] && !(id in extras) && !pedidos.has('id:' + id))
+            const buscarFaltantes = l => {
+                const faltan = Object.entries(l.asig)
+                    .filter(([id, m]) => m && m.pedido && pedidosIds.has(m.pedido) && !l.rango[id] && !(id in l.extras) && !l.buscados.has(id))
                     .map(([id]) => id);
                 faltan.forEach(id => {
-                    pedidos.add('id:' + id);
-                    db.ref('imgsIdx/' + id).once('value').then(s => {
+                    l.buscados.add(id);
+                    l.ref('imgsIdx/' + id).once('value').then(s => {
                         if (esta !== waCargaVigente) return;
-                        extras[id] = s.val();
-                        if (!extras[id]) delete extras[id];
+                        l.extras[id] = s.val();
+                        if (!l.extras[id]) delete l.extras[id];
                         armar();
                     }).catch(fallo);
                 });
             };
 
             const armar = () => {
-                if (esta !== waCargaVigente || rango === null || asig === null) return;
-                waAsigManual = asig;
-                waPorPedido = waAgrupar(Object.assign({}, extras, rango));
-                waEstado = 'listo';
+                if (esta !== waCargaVigente || lineas.some(l => l.rango === null || l.asig === null || l.conectada === null)) return;
+                // Sin ninguna línea conectada (Caseros, por ahora) no hay columna
+                const hay = lineas.some(l => l.conectada || Object.keys(l.rango).length);
+                waApp = hay ? app : null;
+                waPorPedido = waUnir(lineas);
+                waEstado = hay ? 'listo' : 'off';
                 pintarComprobantes();
                 refiltrarPorComprobantes();
-                buscarFaltantes();
+                lineas.forEach(buscarFaltantes);
             };
 
-            const refRango = db.ref('imgsIdx').orderByChild('t').startAt(desdeT);
-            const refAsig = db.ref('asigManual');
-            waRefs.push(refRango, refAsig);
-            refRango.on('value', s => { rango = s.val() || {}; armar(); }, fallo);
-            refAsig.on('value', s => { asig = s.val() || {}; armar(); }, fallo);
+            const escuchar = (ref, poner) => {
+                waRefs.push(ref);
+                ref.on('value', s => { poner(s.val()); armar(); }, fallo);
+            };
+            lineas.forEach(l => {
+                escuchar(l.ref('imgsIdx').orderByChild('t').startAt(desdeT), v => { l.rango = v || {}; });
+                escuchar(l.ref('asigManual'), v => { l.asig = v || {}; });
+                if (l.caja) escuchar(l.ref('info/numero'), v => { l.conectada = !!v; });
+            });
 
             // Pedidos sin fecha: pueden ser más viejos que la ventana, se buscan por pedido
-            transferenciasData
+            // (sólo en Envíos: los de la caja siempre tienen fecha)
+            const envios = lineas.find(l => !l.caja);
+            if (envios) transferenciasData
                 .filter(p => !p.fecha || !String(p.fecha).trim())
                 .slice(0, WA_MAX_SIN_FECHA)
                 .forEach(p => {
                     const id = p._key || String(p.id);
-                    if (pedidos.has(id)) return;
-                    pedidos.add(id);
-                    db.ref('imgsIdx').orderByChild('pedido').equalTo(id).once('value').then(s => {
+                    envios.ref('imgsIdx').orderByChild('pedido').equalTo(id).once('value').then(s => {
                         if (esta !== waCargaVigente) return;
-                        Object.assign(extras, s.val() || {});
+                        Object.assign(envios.extras, s.val() || {});
                         armar();
                     }).catch(fallo);
                 });
@@ -2045,7 +2071,7 @@
         function waCargarFoto(a, app) {
             if (waFotos.has(a.id)) return Promise.resolve(waFotos.get(a.id));
             if (waFotosPend.has(a.id)) return waFotosPend.get(a.id);
-            const p = app.database().ref(waRaiz + 'imgs/' + a.tel + '/' + a.id + '/d').once('value')
+            const p = app.database().ref(a.linea.raiz + 'imgs/' + a.tel + '/' + a.id + '/d').once('value')
                 .then(snap => {
                     const f = waFoto(snap.val());
                     waFotos.set(a.id, f);
@@ -2319,7 +2345,7 @@
 
             info.textContent = (lista.length > 1 ? (i + 1) + ' de ' + lista.length + ' · ' : '') +
                 formatearFecha(a.t) + ' · ' + (a.monto ? formatearMoneda(a.monto) : 'importe no leído') +
-                (a.conf === 'manual' ? ' · asignado a mano' : '');
+                (a.conf === 'manual' ? ' · asignado a mano' : '') + ' · WhatsApp ' + a.linea.nombre;
             const alerta = waAlerta(a);
             if (alerta.texto) {
                 const s = document.createElement('span');
@@ -2938,6 +2964,8 @@
                 agregarPedidos(snapRecientes);
                 agregarPedidos(snapSinFecha);
                 agregarPedidos(snapFechaVacia);
+
+                pedidosVentana = pedidosCombinados;
 
                 // Filtrar pedidos que cumplan los criterios
                 transferenciasData = filtrarPedidos(pedidosCombinados);
