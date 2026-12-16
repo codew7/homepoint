@@ -3513,6 +3513,75 @@
       border-radius: 0;
     }
 
+    /* Plazo de despacho: aro de tres tramos (un tercio del plazo cada uno, o
+       sea un dia de los tres) que se vacia como un reloj, y lo que queda. Va
+       contra el borde derecho de la linea para que se lea en columna. Callado
+       mientras sobra tiempo; toma color recien cuando hay que mirarlo. */
+    .pp-plazo {
+      flex: none;
+      margin-left: auto;
+      padding-left: 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      color: var(--ink-4);
+      cursor: help;
+      -webkit-tap-highlight-color: transparent;
+      transition: color .4s;
+    }
+    .pp-plazo-aro { flex: none; width: 14px; height: 14px; transform: rotate(-90deg) scaleY(-1); }
+    .pp-plazo-aro circle { fill: none; stroke: currentColor; stroke-width: 4; }
+    .pp-plazo-aro .es-pista { opacity: .22; }
+    .pp-plazo-aro .es-resto { transition: stroke-dasharray .6s var(--ease-out); }
+    .pp-plazo.is-pronto { color: var(--warn); }
+    .pp-plazo.is-urgente, .pp-plazo.is-vencido { color: var(--bad); font-weight: 700; }
+    .pp-plazo.is-urgente .pp-plazo-aro { animation: ppPlazoLatido 2.4s ease-in-out infinite; }
+    .pp-plazo.is-urgente .es-pista { opacity: .42; }
+    @keyframes ppPlazoLatido { 50% { opacity: .5; } }
+    .pp-plazo.is-vencido .pp-plazo-aro { transform: none; }
+    .pp-plazo.is-vencido .pp-plazo-aro .es-disco { fill: currentColor; stroke: none; }
+    .pp-plazo.is-vencido .pp-plazo-aro path { fill: none; stroke: var(--surface); stroke-width: 2.8; stroke-linecap: round; }
+    .pp-ley-ic .pp-plazo { padding: 0; margin: 0; }
+    .pp-ley-ic .pp-plazo-aro { width: 18px; height: 18px; }
+    @media (prefers-reduced-motion: reduce) {
+      .pp-plazo.is-urgente .pp-plazo-aro { animation: none; }
+      .pp-plazo-aro .es-resto { transition: none; }
+    }
+    /* Bajo la cabecera: cuantos vencieron o estan por vencer. Tocarlo deja solo
+       esos, el mas apurado arriba; tocarlo de nuevo los suelta. Sin ninguno,
+       la linea no existe. */
+    .pp-plazo-linea { flex: none; padding: 0 20px 12px; }
+    .pp-plazo-linea[hidden] { display: none; }
+    .pp-resumen-plazo {
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      color: var(--warn);
+      background: var(--warn-soft);
+      border: 1px solid transparent;
+      border-radius: 99px;
+      padding: 4px 10px 4px 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .pp-resumen-plazo.hay-vencidos { color: var(--bad); background: var(--bad-soft); }
+    .pp-resumen-plazo[aria-pressed="true"] { border-color: currentColor; }
+    .pp-resumen-plazo .pp-plazo-aro { margin-right: 2px; }
+    .pp-resumen-plazo.hay-vencidos .pp-plazo-aro { transform: none; }
+    .pp-resumen-plazo.hay-vencidos .es-disco { fill: currentColor; stroke: none; }
+    .pp-resumen-plazo.hay-vencidos .pp-plazo-aro path { fill: none; stroke: var(--surface); stroke-width: 2.8; stroke-linecap: round; }
+    .pp-resumen-plazo .es-quitar { width: 11px; height: 11px; stroke: currentColor; stroke-width: 2.6; fill: none; stroke-linecap: round; opacity: .7; }
+    .pp-grupo--plazo { color: var(--warn); }
+    .pp-grupo--plazo .pp-grupo-count { color: var(--warn); background: var(--warn-soft); }
+
     /* Nota del pedido con su texto completo ("esperando respuesta"), como
        texto de la linea secundaria: sin pastilla, un tono mas oscuro que la
        antiguedad. Doble toque abre el menu para cambiarla (.pp-nota-menu). */
@@ -7303,6 +7372,7 @@
       <div class="pp-buscar" id="ppBuscar" hidden>
         <input type="search" id="ppBuscarInput" placeholder="Buscar por nombre..." autocomplete="off" autocapitalize="off" spellcheck="false">
       </div>
+      <div class="pp-plazo-linea" id="ppPlazoLinea" hidden></div>
       <div class="pp-wa-aviso" id="ppWaAviso" role="status" hidden></div>
       <div class="pedidos-panel-list" id="pedidosPanelList">
         <div class="pedidos-panel-empty">Presiona "Pedidos" para cargar</div>
@@ -11373,6 +11443,7 @@
       ppFiltrosToggle(false);
       ppFiltroNotaLimpiar();
       ppFiltroEntrega = null;
+      ppFiltroPlazo = false;
       ppBuscarToggle(false);
     }
 
@@ -11436,6 +11507,7 @@
         todosListos: todosListos,
         algunoListo: algunoListo,
         nota: p.nota || '',
+        notaFecha: Number(p.notaFecha) || 0,
         embalado: p.embalado === true,
         controlado: controlEstado(p).finalValido,
         idImpreso: p.idImpreso || 0,
@@ -11457,7 +11529,7 @@
       return [p.nombre, p.telefono, p.nota, p.rank, p.pago, p.armado, p.enPreparacion,
         p.embalado, p.controlado, p.idImpreso, p.tipoEntrega, p.cat, p.timestamp,
         p.paquete ? paqueteTexto(p.paquete) : '', waComprobantesFirma(p),
-        p.despachoLink, despEstadoClase(p)].join('\u0001');
+        p.despachoLink, despEstadoClase(p), ppPlazoFirma(p)].join('\u0001');
     }
 
     function ppReconstruirCache(vivo) {
@@ -11491,6 +11563,8 @@
       if (ppVivo) return;
       waAdjSuscribir();
       despEnviosSuscribir();
+      clearInterval(ppPlazoTimer);
+      ppPlazoTimer = setInterval(ppPlazoTic, 60000);
       const vivo = { snaps: {}, subs: [], plazo: null };
       ppVivo = vivo;
       ppHuellaPintada = null;
@@ -11540,6 +11614,8 @@
     function ppDesuscribir() {
       waAdjDesuscribir();
       despEnviosDesuscribir();
+      clearInterval(ppPlazoTimer);
+      ppPlazoTimer = null;
       clearTimeout(ppPintarTimer);
       ppPintarTimer = null;
       ppPintarPendiente = false;
@@ -11713,6 +11789,102 @@
       const titulo = 'Controlado y embalado';
       return '<span class="pp-embalado-ind is-embalado" role="img"' +
         ' title="' + titulo + '" aria-label="' + titulo + '">' + IC_PAQUETE + '</span>';
+    }
+
+    // ==========================================
+    // PLAZO DE DESPACHO (indicador en pendientes)
+    // ==========================================
+    // Al cliente se le promete el despacho dentro de las pvDespacho.hasta horas
+    // (72, corridas) desde que pago: el mismo numero que sale en la cotizacion.
+    // No se guarda nada; se calcula de datos que ya estan en la lista.
+    //   Arranca: con el primer comprobante que mando. Uno dudoso solo cuenta si
+    //     ademas el pedido esta marcado como pagado. Sin comprobante (efectivo,
+    //     otro numero), desde que se puso la nota de pago.
+    //   Termina: al salir de la lista, al cargar el link o la guia del envio, o
+    //     al quedar controlado si retira en el local (ya depende del cliente).
+    const PP_HORA_MS = 3600000;
+    let ppPlazoTimer = null;
+    let ppFiltroPlazo = false;   // solo vencidos y por vencer; se suelta al cerrar
+    const ppPlazoLinea = document.getElementById('ppPlazoLinea');
+    ppPlazoLinea.addEventListener('click', (e) => {
+      if (!e.target.closest('.pp-resumen-plazo')) return;
+      ppFiltroPlazo = !ppFiltroPlazo;
+      renderPedidosPendientes();
+      pedidosPanelList.scrollTop = 0;
+    });
+
+    function ppPlazoDe(p) {
+      if (despLinkVigente(p) || (p.controlado && !PP_ENTREGAS[p.tipoEntrega])) return null;
+      const pagado = p.pago === 'pagado';
+      const comp = (waAdjPorPedido.get(p.id) || []).find(a => {
+        if (a.verif && a.verif.s === 'rechazado') return false;
+        return pagado || a.conf === 'manual' || (a.comp !== 'duda' && waVerif(a) !== 'rojo');
+      });
+      let desde = comp ? comp.t : pagado ? p.notaFecha : 0;
+      if (!desde) return null;
+      desde = Math.max(desde, p.timestamp || 0);
+      const total = (Number(pvDespacho.hasta) || PV_DESPACHO_DEFECTO.hasta) * PP_HORA_MS;
+      const vence = desde + total;
+      const resta = vence - Date.now();
+      const nivel = resta <= 0 ? 'vencido'
+        : resta <= Math.min(8 * PP_HORA_MS, total / 9) ? 'urgente'
+        : resta <= Math.min(24 * PP_HORA_MS, total / 3) ? 'pronto' : 'bien';
+      return { desde, vence, resta, nivel, frac: Math.max(0, Math.min(1, resta / total)), conComprobante: !!comp };
+    }
+
+    function ppPlazoFirma(p) {
+      const z = ppPlazoDe(p);
+      return z ? z.vence + z.nivel : '';
+    }
+
+    function ppPlazoDuracion(ms) {
+      const min = Math.floor(Math.abs(ms) / 60000);
+      if (min < 60) return Math.max(1, min) + ' min';
+      const h = Math.floor(min / 60);
+      if (h < 24) return h + ' h';
+      return Math.floor(h / 24) + ' d' + (h % 24 ? ' ' + (h % 24) + ' h' : '');
+    }
+
+    function ppPlazoAro(frac, nivel) {
+      if (nivel === 'vencido') {
+        return '<svg class="pp-plazo-aro" viewBox="0 0 24 24" aria-hidden="true"><circle class="es-disco" cx="12" cy="12" r="11"></circle><path d="M12 6.5v6.5M12 17.3v.1"></path></svg>';
+      }
+      let html = '';
+      for (let i = 0; i < 3; i++) {
+        const lleno = Math.max(0, Math.min(1, frac * 3 - i));
+        const arco = (clase, largo) => '<circle class="' + clase + '" cx="12" cy="12" r="9.5" pathLength="99"' +
+          ' stroke-dasharray="' + largo.toFixed(2) + ' 99" stroke-dashoffset="' + (-33 * i - 2) + '"></circle>';
+        html += arco('es-pista', 29) + (lleno > 0 ? arco('es-resto', 29 * lleno) : '');
+      }
+      return '<svg class="pp-plazo-aro" viewBox="0 0 24 24" aria-hidden="true">' + html + '</svg>';
+    }
+
+    function ppPlazoHtml(p) {
+      const z = ppPlazoDe(p);
+      if (!z) return '';
+      const fecha = (t) => new Date(t).toLocaleString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+      const dura = ppPlazoDuracion(z.resta);
+      const detalle = (z.nivel === 'vencido' ? 'Plazo vencido hace ' : 'Para despachar quedan ') + dura +
+        '\nVence: ' + fecha(z.vence) +
+        '\n' + (z.conComprobante ? 'Comprobante: ' : 'Marcado como pago: ') + fecha(z.desde);
+      const texto = z.nivel === 'vencido' ? 'vencido ' + dura : z.nivel === 'bien' ? dura : 'quedan ' + dura;
+      return '<span class="pp-plazo is-' + z.nivel + '" role="img" data-fechas="' + escapeHtml(detalle) + '"' +
+        ' title="' + escapeHtml(detalle) + '" aria-label="' + escapeHtml(detalle.replace(/\n/g, '. ')) + '">' +
+        ppPlazoAro(z.frac, z.nivel) + '<span>' + texto + '</span></span>';
+    }
+
+    // Cada minuto: se actualizan los relojes en su lugar. La lista se repinta
+    // solo si algun pedido cambio de nivel (lo decide la firma de la fila).
+    function ppPlazoTic() {
+      if (!ppVivo || ppHuellaPintada === null) return;
+      const porId = new Map(pedidosCache.map(p => [p.id, p]));
+      pedidosPanelList.querySelectorAll('.pp-plazo').forEach(el => {
+        const p = porId.get(el.closest('.pedidos-panel-item').dataset.id);
+        const html = p ? ppPlazoHtml(p) : '';
+        if (html && html !== el.outerHTML) el.outerHTML = html;
+      });
+      // Con un aviso a la vista (sin conexion) no se repinta: lo borraria.
+      if (!pedidosPanelList.querySelector('.pp-aviso')) ppProgramarPintado();
     }
 
     // ==========================================
@@ -12373,6 +12545,7 @@
           lastUpdated: ahora
         });
         p.nota = nueva;
+        p.notaFecha = ahora;
         Object.assign(p, pedidoEtapas(p));
         const fila = btn && btn.closest('.pedidos-panel-item');
         ppNotaCerrar();
@@ -12408,6 +12581,7 @@
             (ant.texto ? '<span class="pedidos-panel-fecha' + (ant.viejo ? ' is-viejo' : '') + '">' + escapeHtml(ant.texto) + '</span>' : '') +
             (ant.texto ? '<span class="pp-meta-sep" aria-hidden="true">&middot;</span>' : '') +
             ppNotaHtml(p) +
+            ppPlazoHtml(p) +
           '</span>' +
         '</span>' +
         ppBotonIdHtml(p) +
@@ -12615,6 +12789,11 @@
         sec('Debajo del nombre') +
         fila('<span class="pedidos-panel-fecha">3d</span>', 'Antigüedad', 'días desde que entró (resaltado desde ' + PEDIDO_VIEJO_DIAS + ').') +
         fila('<span class="pp-nota">Nota</span>', 'Nota', 'estado del pedido; doble toque para cambiarla.') +
+        sec('Plazo de despacho') +
+        fila(ind('pp-plazo is-bien', ppPlazoAro(.8, 'bien')), 'Con tiempo', 'lo que queda de las ' + pvDespacho.hasta + ' horas desde el comprobante (o desde que se marcó Pago). Cada tramo es un tercio del plazo.') +
+        fila(ind('pp-plazo is-pronto', ppPlazoAro(.28, 'pronto')), 'Por vencer', 'último tramo del plazo.') +
+        fila(ind('pp-plazo is-urgente', ppPlazoAro(.1, 'urgente')), 'Urgente', 'quedan pocas horas.') +
+        fila(ind('pp-plazo is-vencido', ppPlazoAro(0, 'vencido')), 'Vencido', 'se pasó el plazo y todavía no salió.') +
         sec('Botones de la derecha') +
         fila('<span class="pp-btn-id">' + IC_ROTULO_IMPRESO + '</span>', 'Imprimir Id', 'aparece mientras falta imprimir la etiqueta de Id; tocarlo la imprime.') +
         fila('<span class="pp-btn-wa">' + IC_CHAT + '</span>', 'WhatsApp', 'escribirle al cliente.') +
@@ -12706,6 +12885,7 @@
 
       if (pedidosCache.length === 0) {
         pedidosResumen.textContent = '';
+        ppPlazoLinea.hidden = true;
         pedidosPanelList.innerHTML = '<div class="pedidos-panel-empty">No hay pedidos abiertos o cerrados</div>';
         return;
       }
@@ -12754,6 +12934,23 @@
             (hay ? '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>' : '') +
           '</button>';
       };
+      // Plazo de despacho: vencidos y por vencer, con el mas apurado primero.
+      const apurados = pedidosCache.map(p => ({ p, z: ppPlazoDe(p) }))
+        .filter(x => x.z && x.z.nivel !== 'bien')
+        .sort((a, b) => a.z.vence - b.z.vence);
+      const vencidos = apurados.filter(x => x.z.nivel === 'vencido').length;
+      const porVencer = apurados.length - vencidos;
+      if (!apurados.length) ppFiltroPlazo = false;
+      const ordenPlazo = new Map(apurados.map((x, i) => [x.p.id, i]));
+      const botonPlazo = !apurados.length ? '' :
+        '<button type="button" class="pp-resumen-plazo' + (vencidos ? ' hay-vencidos' : '') + '" aria-pressed="' + ppFiltroPlazo + '"' +
+          ' title="' + (ppFiltroPlazo ? 'Volver a ver todos' : 'Ver solo estos, el más apurado primero') + '">' +
+          ppPlazoAro(.28, vencidos ? 'vencido' : 'pronto') +
+          [vencidos ? vencidos + (vencidos === 1 ? ' vencido' : ' vencidos') : '', porVencer ? porVencer + ' por vencer' : ''].filter(Boolean).join(', ') +
+          (ppFiltroPlazo ? '<svg class="es-quitar" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>' : '') +
+        '</button>';
+      ppPlazoLinea.innerHTML = botonPlazo;
+      ppPlazoLinea.hidden = !botonPlazo;
       pedidosResumen.innerHTML = pedidosCache.length + ' pendientes · ' +
         botonResumen('desp', desp.length, 'para despachar') + ' · ' +
         botonResumen('prep', prep.length, 'para preparar') +
@@ -12781,10 +12978,13 @@
         (!ppBusqueda || normalizarNota(p.nombre).indexOf(ppBusqueda) !== -1) &&
         (ppFiltroNota === null || ppGrupoNota(p.nota).clave === ppFiltroNota) &&
         (!ppSoloComprobante || !!waComprobantesDe(p)) &&
+        (!ppFiltroPlazo || ordenPlazo.has(p.id)) &&
         (!ppFiltroEntrega || (p.rank === 3 &&
           ppEsParaDespachar(p) === (ppFiltroEntrega.tipo === 'desp') &&
           ppClaveEntrega(p) === ppFiltroEntrega.clave)));
-      visibles.forEach(p => {
+      // Filtro por plazo: una sola tanda, sin repartir por nota.
+      const soloPlazo = ppFiltroPlazo && !ppRotModo;
+      if (!soloPlazo) visibles.forEach(p => {
         if (ppRotModo && !p.idImpreso) { sinImprimir.push(p); return; }
         if (p.rank === 3) { (ppEsParaDespachar(p) ? listos : aPreparar).push(p); return; }
         const g = ppGrupoNota(p.nota);
@@ -12834,6 +13034,9 @@
       };
 
       let html = '';
+      if (soloPlazo && visibles.length) {
+        html += grupoHtml('Por orden de vencimiento', visibles, ' pp-grupo--plazo', (a, b) => ordenPlazo.get(a.id) - ordenPlazo.get(b.id));
+      }
       if (sinImprimir.length) html += grupoHtml('Sin imprimir', sinImprimir, ' pp-grupo--sinimp', ordenSinImp);
       // Con "Ocultar listos" queda solo la cabecera del grupo, con su numero,
       // para no perder de vista cuantos hay. En el modo rotulos se muestran
@@ -12880,6 +13083,10 @@
         if (!btnNota.disabled) ppNotaTap(btnNota);
         return;
       }
+      // El reloj del plazo muestra su detalle en el globito, como la etiqueta
+      // de comprobante.
+      const plazo = e.target.closest('.pp-plazo');
+      if (plazo) { waTagPopMostrar(plazo); return; }
       // El link de WhatsApp se abre solo (target=_blank); aca solo se evita
       // que el mismo click cargue el pedido.
       if (e.target.closest('.pp-btn-wa')) return;
