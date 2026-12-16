@@ -1360,7 +1360,6 @@ function getTipoCliente() {
 
   // Pinta el monto del 2º medio y el estado. Se llama al final de cada calcularTotalFinal().
   function actualizarParcial() {
-    if (window.FacturaCaja) FacturaCaja.actualizar();
     if (!parcialBox) return;
     parcialBox.hidden = !esParcial();
     if (!esParcial()) return;
@@ -1433,21 +1432,6 @@ function getTipoCliente() {
       recargoAutoParcial = false;
       setTimeout(actualizarParcial, 0);
     });
-  }
-
-  // Interruptor "Emitir Factura" (facturaCaja.js), debajo del pago.
-  if (window.FacturaCaja) {
-    FacturaCaja.montarInterruptor(parcialBox, form, () => ({
-      pagos: {
-        medioPago: form.medioPago.value,
-        totalFinal: parseImporte(totalFinalInput.value),
-        alias: form.alias ? form.alias.value : '',
-        ...desglosePagos()
-      },
-      items,
-      admin: (document.querySelector('input[name="tipoCliente"]:checked') || {}).value === 'admin',
-      editando: !!new URLSearchParams(window.location.search).get('id')
-    }));
   }
 
   // Leyenda bajo Descuento cuando el pedido tiene artículos en oferta: avisa que
@@ -3128,9 +3112,6 @@ function getTipoCliente() {
           }
           // Sin efectivo: queda marcado por si después se edita y se paga en efectivo.
           if (window.CajaTurno) CajaTurno.marcarNuevo(pedidoObj);
-          // Factura (facturaCaja.js): la reserva se guarda con el pedido y se
-          // emite después, sin demorar la caja.
-          const conFactura = !!window.FacturaCaja && FacturaCaja.reservar(pedidoObj);
 
           // BLOQUEAR INTERFAZ durante proceso crítico
           bloquearInterfaz('Registrando pedido y actualizando inventario...');
@@ -3138,7 +3119,6 @@ function getTipoCliente() {
           // Guardado atómico: pedido + movimientos (+ caja) en una sola operación (todo o nada)
           guardarPedidoConMovimientos(pedidoRef.key, pedidoObj, items, escriturasCaja)
             .then(async () => {
-              if (conFactura) FacturaCaja.emitir(pedidoRef.key, pedidoObj);
               // Guardar alias en localStorage si se usó uno
               if (pedidoObj.pagos && pedidoObj.pagos.alias && pedidoObj.pagos.alias.trim() !== '') {
                 guardarAliasEnLocalStorage(pedidoObj.pagos.alias.trim().toUpperCase());
@@ -3667,6 +3647,16 @@ function getTipoCliente() {
             // CONSERVAR sucursal original (la copian sus movimientos)
             if (pedido && pedido.sucursal) {
               pedidoObj.sucursal = pedido.sucursal;
+            }
+            // CONSERVAR el teléfono (lo carga el Historial al mandar el alias) si el
+            // cliente sigue siendo el mismo, y cuándo se mandó el alias: con eso se
+            // reconoce el comprobante que manda por WhatsApp (comprobantesCaja.js).
+            const clientePrevio = (pedido && pedido.cliente) || {};
+            if (clientePrevio.telefono && (clientePrevio.nombre || '').trim() === pedidoObj.cliente.nombre) {
+              pedidoObj.cliente.telefono = clientePrevio.telefono;
+              if (pedidoObj.pagos.alias && pedido.pagos && pedido.pagos.aliasEnviado) {
+                pedidoObj.pagos.aliasEnviado = pedido.pagos.aliasEnviado;
+              }
             }
             // CONSERVAR en qué caja y turno se cobró (cajaTurno.js).
             if (pedido && pedido.cobro) {
@@ -5162,7 +5152,6 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     vendedorPedidoEditado = '';
     if (form.alias) form.alias.value = '';
     
-    if (window.FacturaCaja) FacturaCaja.reiniciar();
     // Restablecer tipo de cliente a "mayorista" por defecto
     const radioConsumidorFinal = document.querySelector('input[name="tipoCliente"][value="mayorista"]');
     if (radioConsumidorFinal) {

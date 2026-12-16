@@ -393,7 +393,7 @@
           <span class="usr-icono-pie-texto">Cambiar ícono</span>
         </button>
         <button type="button" class="usr-clave-pie usr-factura-pie" aria-pressed="false" hidden
-                title="Emitir la factura al ingresar un pedido">
+                title="Emitir facturas desde el Historial">
           <span class="usr-factura-icono" aria-hidden="true"></span>
           <span class="usr-factura-texto">Activar facturación</span>
         </button>

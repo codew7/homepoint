@@ -1,10 +1,12 @@
-// === FACTURA B/C AL INGRESAR UN PEDIDO (BETA) ===
+// === FACTURA B/C DESDE EL HISTORIAL (BETA) ===
+// La factura se emite ÚNICAMENTE con el botón de factura de cada pedido en
+// historialRecientes.html. Nunca al ingresar un pedido ni en forma automática.
 // Sólo en la caja de escritorio (CajaLocal) y sólo si se activó en esta PC
 // desde "Selecciona Usuario". En la web no hace nada: no existe
 // window.cajaApp.facturacion.
 //
 // Quién hace qué:
-//   facturaCaja.js (acá)              qué se factura, interruptor, avisos,
+//   facturaCaja.js (acá)              qué se factura, botón, avisos,
 //                                     impresión y lo que queda en el pedido
 //   CajaLocal/electron/facturacion.js clave, vínculo con el Facturador y diario
 //                                     en disco de cada factura
@@ -17,8 +19,8 @@
 // Firebase:
 //   pedidos/{id}/factura = { estado, equipo, pc, ts, letra?, nro?, cae?, prueba?, mensaje? }
 //     estado: emitiendo | facturada | anulada | incierta | error
-//     "emitiendo" va en el mismo guardado que el pedido y funciona de reserva:
-//     otra PC no puede facturarlo. Sólo "error" (seguro que no se emitió) lo libera.
+//     "emitiendo" se anota antes de emitir y funciona de reserva: otra PC no
+//     puede facturarlo. Sólo "error" (seguro que no se emitió) lo libera.
 //   facturasCaja/{día}/{id} = { m: [importes electrónicos], n: 'Factura B 0001-…', ts }
 //     Para que el Facturador de las otras PCs no vuelva a facturar esos cobros
 //     cuando aparecen en Mercado Pago. No se anotan las de prueba.
@@ -141,16 +143,6 @@
     return f.equipo === EQUIPO;
   }
 
-  // Venta nueva: deja la reserva en el pedido, que se guarda con ella.
-  function reservar(pedidoObj) {
-    if (!activa()) return false;
-    const ev = evaluar(pedidoObj.pagos, pedidoObj.items);
-    if (!ev.ok) return false;
-    if (!quiereFactura()) { reg('Venta sin factura: el interruptor estaba apagado'); return false; }
-    pedidoObj.factura = nodoReserva();
-    return true;
-  }
-
   async function emitir(id, pedido) {
     vendedores.set(id, pedido.vendedor);
     toast(id, { tipo: 'espera', titulo: 'Emitiendo factura…', detalle: `Pedido ${corto(id)} · ${pesos((pedido.pagos || {}).totalFinal)}` });
@@ -164,13 +156,14 @@
     }
   }
 
-  // Desde el Historial: reserva con una transacción, por si otra PC está en eso.
+  // Reserva con una transacción, por si otra PC está en eso.
   async function facturarExistente(id, pedido) {
     const r = await db().ref(`pedidos/${id}/factura`).transaction(f => (disponiblePara(f) ? nodoReserva() : undefined), undefined, false);
     if (!r.committed) {
       const f = (r.snapshot && r.snapshot.val()) || {};
       throw new Error(f.estado === 'facturada' ? `Ya tiene la factura ${f.letra} ${f.nro}.` : `La está facturando ${f.pc || 'otra PC'}.`);
     }
+    pedidasAMano.add(id);
     await emitir(id, pedido);
   }
 
@@ -201,6 +194,9 @@
   }
 
   const vistos = new Map();   // ref → último estado avisado
+  // El ticket sale al terminar sólo en la ventana donde se tocó el botón de
+  // factura; en cualquier otra pantalla no se imprime nada.
+  const pedidasAMano = new Set();
 
   async function atenderRegistro(r, alAbrir) {
     if (!r || r.pv !== PV || r.estado === 'pendiente') return;
@@ -208,7 +204,7 @@
     if (vistos.get(r.ref) !== firma) {
       vistos.set(r.ref, firma);
       if (!alAbrir || Date.now() - r.actualizado < 3 * 60 * 1000) avisarResultado(r);
-      if (r.estado === 'facturada' && !r.impresa) imprimirSola(r);
+      if (r.estado === 'facturada' && !r.impresa && pedidasAMano.has(r.ref)) imprimirSola(r);
     }
     if (!r.sincronizada) {
       try {
@@ -316,55 +312,7 @@
     if (ms) t.timer = setTimeout(cerrar, ms);
   }
 
-  // ------------------------------------------------ interruptor en la caja --
-  let fila = null, boton = null, leerVenta = null;
-  let eleccion = null;      // null: lo que corresponde por defecto
-
-  // Cliente tipo Administrador (consumo interno): arranca apagado.
-  function quiereFactura() {
-    if (eleccion !== null) return eleccion;
-    return !(leerVenta && leerVenta().admin);
-  }
-
-  // despuesDe: elemento tras el cual va el interruptor.
-  // leer() → { pagos, items, admin, editando } de lo que hay en pantalla.
-  function montarInterruptor(despuesDe, form, leer) {
-    if (!puente || !despuesDe) return;
-    leerVenta = leer;
-    fila = document.createElement('div');
-    fila.className = 'fac-fila';
-    fila.hidden = true;
-    fila.innerHTML = `<button type="button" class="fac-switch" role="switch" aria-checked="true">
-        <span class="fac-switch-riel" aria-hidden="true"></span>
-        <span class="fac-switch-texto"><strong></strong><span></span></span></button>`;
-    despuesDe.insertAdjacentElement('afterend', fila);
-    boton = fila.querySelector('button');
-    boton.addEventListener('click', () => { eleccion = !quiereFactura(); actualizar(); });
-    const luego = () => setTimeout(actualizar, 0);
-    form.addEventListener('input', luego);
-    form.addEventListener('change', luego);
-    form.addEventListener('reset', reiniciar);
-    actualizar();
-  }
-
-  function reiniciar() { eleccion = null; setTimeout(actualizar, 0); }
-
-  function actualizar() {
-    if (!fila) return;
-    const v = activa() ? leerVenta() : null;
-    const mostrar = !!v && !v.editando && evaluar(v.pagos, v.items).ok;
-    const aparece = mostrar && fila.hidden;
-    fila.hidden = !mostrar;
-    if (!mostrar) return;
-    // En pantallas bajas el panel de cobro tiene su propio scroll.
-    if (aparece) fila.scrollIntoView({ block: 'nearest' });
-    const si = quiereFactura();
-    boton.setAttribute('aria-checked', si ? 'true' : 'false');
-    boton.querySelector('strong').textContent = si ? `Emitir Factura ${letra()}` : 'Sin factura';
-    boton.querySelector('.fac-switch-texto > span').textContent =
-      (si ? 'Consumidor final' : 'Tocá para emitirla') + (enPrueba() ? ' · modo PRUEBA' : '');
-  }
-
+  // --------------------------------------------------------------- edición --
   // Al abrir para editar un pedido ya facturado.
   function avisarEdicion(id, f) {
     if (!puente || !f || f.estado !== 'facturada') return;
@@ -390,8 +338,8 @@
       if (f.estado === 'facturada') {
         const t = `Factura ${f.letra} ${f.nro}${f.prueba ? ' (PRUEBA)' : ''}`;
         return propia
-          ? b('fac-btn--ok', t + ' · tocá para reimprimir', 'reimprimirDesdeHistorial')
-          : b('fac-btn--ok', `${t} · se reimprime desde ${f.pc || 'la PC que la emitió'}`);
+          ? b('fac-btn--ok', t + ' · tocá para imprimirla', 'reimprimirDesdeHistorial')
+          : b('fac-btn--ok', `${t} · se imprime desde ${f.pc || 'la PC que la emitió'}`);
       }
       if (f.estado === 'anulada') return b('', 'Factura anulada con nota de crédito');
       if (f.estado !== 'error' && !propia) return b('fac-btn--curso', `Factura en curso en ${f.pc || 'otra PC'}`);
@@ -522,7 +470,7 @@
     if (estado.activa) {
       const apagar = await dialogo({
         titulo: 'Facturación activa',
-        html: (estado.info ? datosEmisor(estado.info) : '') + '<p>Las ventas con Débito, Crédito o Transferencia a HOMEPOINT salen con factura.</p>',
+        html: (estado.info ? datosEmisor(estado.info) : '') + '<p>Las ventas con Débito, Crédito o Transferencia a HOMEPOINT se facturan con el botón de factura del Historial.</p>',
         aceptar: 'Desactivar', cancelar: 'Cerrar'
       });
       if (apagar) await puente.desactivar();
@@ -601,7 +549,6 @@
     });
     puente.alCambiar(e => {
       estado = e;
-      actualizar();
       document.dispatchEvent(new CustomEvent('facturacion-cambio'));
       sesionLista.then(escucharExternas);
     });
@@ -615,12 +562,6 @@
   window.FacturaCaja = {
     disponible: () => !!puente,
     activa,
-    evaluar,
-    reservar,
-    emitir,
-    montarInterruptor,
-    actualizar,
-    reiniciar,
     avisarEdicion,
     configurar,
     icono: ICONO,
