@@ -3693,6 +3693,19 @@
     .pp-btn-desp.is-enviado { color: var(--ok); background: var(--ok-soft); }
     .pp-btn-desp.is-error { color: var(--bad); background: var(--bad-soft); }
 
+    /* Modal del troquel del Correo */
+    #troquelModal { z-index: 225; }
+    .troquel-vista {
+      max-height: 52vh;
+      overflow-y: auto;
+      padding: 12px;
+      border-radius: var(--r1);
+      background: var(--surface-3);
+    }
+    .troquel-vista canvas { display: block; width: 100%; max-width: 270px; height: auto; margin: 0 auto; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+    .troquel-vista canvas + canvas { margin-top: 10px; }
+    .troquel-vista-msg { padding: 40px 8px; font-size: 13px; color: var(--ink-3); text-align: center; }
+
     /* Modal del link de despacho: reusa la caja y el encabezado de Peso y tamano */
     #despModal { z-index: 225; }
     .desp-input input { font-family: inherit; font-size: 15px; font-weight: 600; letter-spacing: 0; padding-right: 12px; }
@@ -4033,6 +4046,10 @@
       opacity: .75;
     }
     .pp-descuento { color: var(--bad); opacity: 1; }
+    /* Envio al interior sin precio de interior: relleno, para que salte a la vista */
+    .pp-sin-int { flex: none; display: inline-flex; color: var(--bad); }
+    .pp-sin-int svg { width: 18px; height: 18px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    .pp-sin-int svg line { stroke: #fff; stroke-width: 2.4; }
     /* Comprobante recibido por WhatsApp desde que se ingreso el pedido */
     .pp-comprobante {
       flex: none;
@@ -7051,6 +7068,14 @@
     <button class="btn-add-item" id="btnAddItem" type="button" title="Agregar art&iacute;culo"><svg class="ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 16h6"></path><path d="M19 13v6"></path><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"></path><path d="m7.5 4.27 9 5.15"></path><polyline points="3.29 7 12 12 20.71 7"></polyline><line x1="12" y1="22" x2="12" y2="12"></line></svg><span>Agregar</span></button>
   </div>
 
+  <!-- AVISO DE PRECIO: envio al interior sin cat = "int". Lo pinta
+       actualizarBtnCatInt() y se va solo al activar "Pedido int". -->
+  <div class="rec-bar" id="avisoIntBar" role="alert" hidden>
+    <span class="rec-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg></span>
+    <span class="rec-etq">Revisar precios</span>
+    <span class="rec-texto" id="avisoIntTexto"></span>
+  </div>
+
   <!-- RECORDATORIO DEL PEDIDO
        Opcional (pedidos/{id}/recordatorio). Solo aparece si el pedido tiene
        uno y queda fijo debajo de la franja de contexto, tambien en pedidos
@@ -7765,6 +7790,29 @@
       </div>
     </div>
   </div>
+
+  <!-- MODAL TROQUEL DEL CORREO: vista previa del PDF ya recortado a 100x150
+       (troquelesCorreo/<id>), para imprimirlo, cambiarlo o quitarlo. -->
+  <div class="modal-backdrop" id="troquelModal" role="dialog" aria-modal="true" aria-labelledby="troquelTitulo">
+    <div class="modal-box modal-box--form paq-box">
+      <div class="paq-head">
+        <span class="paq-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"></rect><line x1="8.5" y1="6" x2="15.5" y2="6"></line><line x1="8.5" y1="9.5" x2="13" y2="9.5"></line><line x1="8.5" y1="14" x2="8.5" y2="18"></line><line x1="11" y1="14" x2="11" y2="18"></line><line x1="13" y1="14" x2="13" y2="18"></line><line x1="15.5" y1="14" x2="15.5" y2="18"></line></svg></span>
+        <div class="paq-head-tx">
+          <p class="paq-titulo" id="troquelTitulo">Troquel del Correo</p>
+          <div class="paq-ref" id="troquelRef"></div>
+        </div>
+      </div>
+      <div class="troquel-vista" id="troquelVista"></div>
+      <div class="paq-error" id="troquelError" role="alert"></div>
+      <div class="modal-btns">
+        <button type="button" class="btn-cancel" id="troquelCerrar">Cerrar</button>
+        <button type="button" class="btn-cancel" id="troquelReemplazar">Reemplazar</button>
+        <button type="button" class="btn-primary" id="troquelImprimir">Imprimir</button>
+      </div>
+      <button type="button" class="paq-borrar" id="troquelQuitar">Quitar troquel</button>
+    </div>
+  </div>
+  <input type="file" id="troquelArchivo" accept="application/pdf,.pdf" hidden>
 
   <!-- MODAL PDF LISTO -->
   <div class="modal-backdrop" id="pdfModal">
@@ -9063,6 +9111,16 @@
       return !!p && String(p.cat || '').trim().toLowerCase() === 'int';
     }
 
+    // Envio al interior sin cat = "int": se presupuesto con el catalogo que no
+    // corresponde. La zona sale de la provincia del cliente; "Buenos Aires" a
+    // secas es interior. Sin provincia cargada no hay nada que avisar.
+    const PROVINCIAS_AMBA = new Set(['caba', 'capital federal', 'ciudad autonoma de buenos aires',
+      'ciudad de buenos aires', 'gran buenos aires', 'gba']);
+    function faltaPrecioInt(provincia, p) {
+      const prov = normalizarNota(provincia);
+      return !!prov && !PROVINCIAS_AMBA.has(prov) && !esCatInt(p);
+    }
+
     // El hito "cerrado" no se mide: cerrar el pedido dejo de ser un paso propio
     // porque solicitar el pago ya lo cierra y lo bloquea (ver marcarPagoSolicitado
     // y sellarYCerrarCotizacion), asi que el tramo solo repetia lo que dice el de
@@ -9213,8 +9271,7 @@
       pintarIconoEstado(ctxEstado, pedidoActual.status);
       // La marca de cat = "int" viaja al lado del estado: es lo primero que se
       // mira al abrir el pedido.
-      const ctxCatInt = document.getElementById('ctxCatInt');
-      if (ctxCatInt) ctxCatInt.hidden = !esCatInt(pedidoActual);
+      // Lo pinta actualizarBtnCatInt, junto con el aviso de precio interior.
       actualizarCtxEntrega();
       actualizarBtnCatInt();
       celdaPintarCtx();
@@ -11480,6 +11537,8 @@
         idImpreso: p.idImpreso || 0,
         tipoEntrega: p.tipoEntrega || '',
         cat: p.cat || '',
+        provincia: (p.cliente && p.cliente.provincia) || '',
+        troquel: !!p.troquel,
         paquete: paqueteValido(p.paquete),
         despachoLink: (p.despacho && typeof p.despacho.link === 'string') ? p.despacho.link : '',
         timestamp: p.timestamp || 0,
@@ -11494,7 +11553,7 @@
     // Lo que dibuja la fila: si no cambia, la fila se ve igual.
     function ppFirmaFila(p) {
       return [p.nombre, p.telefono, p.nota, p.rank, p.pago, p.armado, p.enPreparacion,
-        p.embalado, p.controlado, p.idImpreso, p.tipoEntrega, p.cat, p.timestamp,
+        p.embalado, p.controlado, p.idImpreso, p.tipoEntrega, p.cat, p.provincia, p.timestamp,
         p.paquete ? paqueteTexto(p.paquete) : '', waComprobantesFirma(p),
         p.despachoLink, despEstadoClase(p), ppPlazoFirma(p)].join('\u0001');
     }
@@ -12559,6 +12618,8 @@
             // En "Para despachar" no van descuento ni rotulo impreso: ahi solo
             // importa salir, y la fila queda mas limpia.
             (!listo && esCatInt(p) ? '<span class="pp-descuento" role="img" title="Pedido con descuento" aria-label="Pedido con descuento">' + IC_DESCUENTO + '</span>' : '') +
+            // Este va tambien en "Para despachar": es la ultima chance de verlo.
+            (faltaPrecioInt(p.provincia, p) ? '<span class="pp-sin-int" role="img" title="Revisar precios: envío a ' + escapeHtml(p.provincia) + ' sin precio de interior" aria-label="Revisar precios: envío al interior sin precio de interior">' + IC_SIN_INT + '</span>' : '') +
             ppEntregaHtml(p) +
             ppEmbaladoHtml(p) +
             waComprobantesHtml(p) +
@@ -12764,6 +12825,7 @@
         sec('Junto al nombre') +
         fila(ind('pp-listo-sello', '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="5 12.5 10 17.5 19 7"></polyline></svg>'), 'Listo', 'controlado, para despachar.') +
         fila(ind('pp-descuento', IC_DESCUENTO), 'Descuento', 'pedido con precio int.') +
+        fila(ind('pp-sin-int', IC_SIN_INT), 'Revisar precios', 'envío al interior sin precio int.') +
         fila(ent('Motomensajeria'), 'Flete', 'envío por moto.') +
         fila(ent('Correo Argentino'), 'Correo Argentino', 'envío por correo.') +
         fila(ent('Via Cargo'), 'Vía Cargo', 'envío por Vía Cargo.') +
@@ -12783,7 +12845,7 @@
         sec('Botones de la derecha') +
         fila('<span class="pp-btn-id">' + IC_ROTULO_IMPRESO + '</span>', 'Imprimir Id', 'aparece mientras falta imprimir la etiqueta de Id; tocarlo la imprime.') +
         fila('<span class="pp-btn-wa">' + IC_CHAT + '</span>', 'WhatsApp', 'escribirle al cliente.') +
-        fila('<span class="pp-btn-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="17" x2="20" y2="17"></line></svg></span>', 'Más acciones', 'imprimir, peso, link de despacho (Flecha Carga), número de guía (Correo Argentino), pago y entrega.');
+        fila('<span class="pp-btn-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="17" x2="20" y2="17"></line></svg></span>', 'Más acciones', 'imprimir, peso, link de despacho (Flecha Carga), número de guía y troquel (Correo Argentino), pago y entrega.');
     }
     const leyendasModal = document.getElementById('leyendasModal');
     document.getElementById('ppBtnImpresoras').addEventListener('click', () => {
@@ -13082,6 +13144,8 @@
 
     // Peso y tamano: una regla.
     const IC_MENU_MEDIDAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0z"></path><path d="m14.5 12.5 2-2"></path><path d="m11.5 9.5 2-2"></path><path d="m8.5 6.5 2-2"></path><path d="m17.5 15.5 2-2"></path></svg>';
+    // Troquel del Correo: etiqueta vertical con codigo de barras.
+    const IC_MENU_TROQUEL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"></rect><line x1="8.5" y1="6" x2="15.5" y2="6"></line><line x1="8.5" y1="9.5" x2="13" y2="9.5"></line><line x1="8.5" y1="14" x2="8.5" y2="18"></line><line x1="11" y1="14" x2="11" y2="18"></line><line x1="13" y1="14" x2="13" y2="18"></line><line x1="15.5" y1="14" x2="15.5" y2="18"></line></svg>';
     const IC_MENU_PAGO = '<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>';
 
     function ppAccionesAbrir(btn) {
@@ -13109,6 +13173,10 @@
         const dato = !cargado ? '' : clase === 'is-enviado' ? 'Enviado'
                    : clase === 'is-error' ? 'Error' : 'Enviando';
         acciones.push(['desp', cargado ? t.titulo : t.pegar, IC_LINK, false, dato]);
+      }
+      // Troquel del Correo ya recortado a 100x150, para la impresora de etiquetas.
+      if (despEsCorreo(p)) {
+        acciones.push(['troquel', p.troquel ? 'Troquel correo' : 'Adjuntar troquel correo', IC_MENU_TROQUEL, false, p.troquel ? 'Adjunto' : '']);
       }
       if (ofrecePago) acciones.push(['pago', 'Pago', IC_MENU_PAGO]);
       // Entregar genera movimientos de stock: solo para la cuenta root, igual
@@ -13149,6 +13217,7 @@
     async function ppAccionEjecutar(p, accion, btn) {
       if (accion === 'paquete') { abrirPaquete(p.id, p.nombre); return; }
       if (accion === 'desp') { abrirDespacho(p); return; }
+      if (accion === 'troquel') { if (p.troquel) abrirTroquel(p); else troquelElegir(p); return; }
       if (accion === 'pago') {
         // Se pasa el boton del menu: ppEscribirNota repinta la fila que lo contiene.
         ppEscribirNota(p, NOTA_PAGO, btn);
@@ -13204,6 +13273,9 @@
 
     // Pedido con descuento (cat = "int"): mismo trazo discreto que el de impreso.
     const IC_DESCUENTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="19" y1="5" x2="5" y2="19"></line><circle cx="6.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="17.5" r="2.5"></circle></svg>';
+
+    // Envio al interior sin cat = "int" (faltaPrecioInt).
+    const IC_SIN_INT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><line x1="12" y1="9" x2="12" y2="13.5"></line><line x1="12" y1="17.3" x2="12.01" y2="17.3"></line></svg>';
 
     // Boton de impresora a la izquierda del de WhatsApp: avisa lo que FALTA.
     // Se ve solo mientras la etiqueta de Id no se imprimio; al tocarlo la
@@ -16845,6 +16917,241 @@
 
 
     // ==========================================
+    // TROQUEL DEL CORREO ARGENTINO (100x150)
+    // ==========================================
+    // Se adjunta desde la PC el PDF bajado de la pagina del Correo; el modulo
+    // troquelCorreo.js lo recorta a 100x150 mm y queda guardado en:
+    //   troquelesCorreo/<id>    { pdf (base64), ts, por }
+    //   pedidos/<id>/troquel    { ts, n }   (solo avisa que hay uno)
+    // El PDF va aparte porque la lista de pendientes baja los pedidos enteros.
+    // Se borra solo al entregar o cancelar (troquelBorrar).
+    const TROQUEL_MAX = 1500000;              // caracteres, igual que en las reglas
+    const TROQUEL_PLAZO_MS = 30000;
+    const TROQUEL_VIEJO_MS = 30 * 24 * 60 * 60 * 1000;
+    const troquelModal = document.getElementById('troquelModal');
+    const troquelVista = document.getElementById('troquelVista');
+    const troquelErrorEl = document.getElementById('troquelError');
+    const troquelArchivo = document.getElementById('troquelArchivo');
+    const troquelImprimirBtn = document.getElementById('troquelImprimir');
+    let troquelPedido = null;     // fila abierta en la ventana
+    let troquelDestino = null;    // fila que espera el archivo elegido
+    let troquelBytes = null;      // PDF de 100x150 a la vista
+    let troquelHojas = null;      // sus paginas dibujadas, para la etiquetadora
+
+    let troquelCarga = null;
+    function troquelModulo() {
+      if (!troquelCarga) {
+        troquelCarga = new Promise((listo, fallo) => {
+          const et = document.createElement('script');
+          et.src = 'troquelCorreo.js';
+          et.onload = () => listo(window.TroquelCorreo);
+          et.onerror = () => fallo(new Error('No se pudo cargar troquelCorreo.js'));
+          document.head.appendChild(et);
+        }).catch(err => { troquelCarga = null; throw err; });
+      }
+      return troquelCarga;
+    }
+
+    function troquelMensaje(err) {
+      return err && err.aviso ? err.aviso
+        : err && err.code === 'PERMISSION_DENIED' ? 'Sin permiso para guardar el troquel (¿faltan publicar las reglas de Firebase?).'
+        : err && err.esTimeout ? 'Sin respuesta del servidor. Revisá la conexión y probá de nuevo.'
+        : 'Probá de nuevo.';
+    }
+
+    // Abre el selector de archivos. La app Android no puede elegir archivos.
+    function troquelElegir(p) {
+      if (window.APP_ANDROID) { showToast('El troquel se adjunta desde la PC'); return; }
+      troquelDestino = p;
+      troquelArchivo.value = '';
+      troquelArchivo.click();
+    }
+
+    troquelArchivo.addEventListener('change', async () => {
+      const p = troquelDestino;
+      const archivo = troquelArchivo.files[0];
+      troquelDestino = null;
+      if (!p || !archivo) return;
+      bloquearInterfaz('Preparando troquel...');
+      try {
+        const modulo = await troquelModulo();
+        const r = await modulo.convertir(new Uint8Array(await archivo.arrayBuffer()));
+        const pdf = bytesABase64(r.bytes);
+        if (pdf.length > TROQUEL_MAX) throw Object.assign(new Error('pesado'), { aviso: 'El PDF es demasiado pesado.' });
+        const ahora = Date.now();
+        const user = firebase.auth().currentUser;
+        // Las dos rutas juntas: o se guardan el PDF y la marca, o ninguno.
+        await conPlazo(db.ref().update({
+          ['troquelesCorreo/' + p.id]: { pdf, ts: ahora, por: (user && user.email) || '' },
+          ['pedidos/' + p.id + '/troquel']: { ts: ahora, n: r.paginas }
+        }), TROQUEL_PLAZO_MS);
+        p.troquel = true;
+        desbloquearInterfaz();
+        showToast(r.paginas === 1 ? 'Troquel adjuntado' : r.paginas + ' troqueles adjuntados');
+        abrirTroquel(p, r.bytes);
+        troquelLimpiarViejos();
+      } catch (err) {
+        console.error('Error adjuntando el troquel:', err);
+        desbloquearInterfaz();
+        alert('No se pudo adjuntar el troquel.\n\n' + troquelMensaje(err));
+      }
+    });
+
+    // 'bytes': el PDF recien adjuntado; sin el, se lee de Firebase.
+    async function abrirTroquel(p, bytes) {
+      troquelPedido = p;
+      troquelBytes = troquelHojas = null;
+      const ref = document.getElementById('troquelRef');
+      ref.textContent = 'Pedido ';
+      const num = document.createElement('b');
+      num.textContent = String(p.id).slice(-8).toUpperCase();
+      ref.appendChild(num);
+      ref.appendChild(document.createTextNode(' · ' + p.nombre));
+      troquelErrorEl.textContent = '';
+      troquelVista.innerHTML = '<div class="troquel-vista-msg">Cargando...</div>';
+      document.getElementById('troquelReemplazar').hidden = !!window.APP_ANDROID;
+      troquelImprimirBtn.disabled = true;
+      troquelModal.classList.add('active');
+      // Si mientras carga se cierra o se abre otro, esta respuesta no va mas.
+      const turno = abrirTroquel.turno = {};
+      const vigente = () => abrirTroquel.turno === turno && troquelPedido === p;
+      try {
+        if (!bytes) {
+          const pdf = (await conTimeout(() => db.ref('troquelesCorreo/' + p.id + '/pdf').once('value'))).val();
+          if (!pdf) throw Object.assign(new Error('sin-pdf'), { aviso: 'El troquel ya no está guardado. Adjuntalo de nuevo.' });
+          bytes = Uint8Array.from(atob(pdf), c => c.charCodeAt(0));
+        }
+        if (!vigente()) return;
+        troquelBytes = bytes;
+        const hojas = await (await troquelModulo()).dibujar(bytes);
+        if (!vigente()) return;
+        troquelHojas = hojas;
+        troquelVista.replaceChildren(...hojas);
+        troquelImprimirBtn.disabled = false;
+        troquelImprimirBtn.focus();
+      } catch (err) {
+        console.error('Error abriendo el troquel:', err);
+        if (!vigente()) return;
+        troquelVista.innerHTML = '<div class="troquel-vista-msg">Sin vista previa</div>';
+        troquelErrorEl.textContent = err && err.aviso ? err.aviso : 'No se pudo abrir el troquel. Revisá la conexión.';
+        // En la PC se imprime el PDF, no el dibujo: alcanza con tenerlo.
+        troquelImprimirBtn.disabled = !troquelBytes || !!window.APP_ANDROID;
+      }
+    }
+
+    function cerrarTroquel() {
+      troquelModal.classList.remove('active');
+      troquelPedido = troquelBytes = troquelHojas = null;
+      troquelVista.replaceChildren();
+    }
+
+    async function imprimirTroquel() {
+      if (!troquelBytes || !troquelPedido) return;
+      if (!window.APP_ANDROID) {
+        const blob = new Blob([troquelBytes], { type: 'application/pdf' });
+        const nombre = 'Troquel-' + String(troquelPedido.id).slice(-8) + '.pdf';
+        // El navegador suelto en Android no imprime un PDF incrustado.
+        if (ES_ANDROID) { cerrarTroquel(); ofrecerPDF(blob, nombre); }
+        else troquelImprimirPC(blob, nombre);
+        return;
+      }
+      if (!etqConfigurada()) {
+        showToast('Elegí primero la impresora de etiquetas');
+        if (hayPanelImpresoras()) { cerrarTroquel(); abrirPanelImpresoras(); }
+        return;
+      }
+      troquelImprimirBtn.disabled = true;
+      try {
+        for (const hoja of troquelHojas) {
+          // Se copia: el blanco y negro puro es solo para la impresora.
+          const canvas = document.createElement('canvas');
+          canvas.width = ETQ_W;
+          canvas.height = ETQ_H;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(hoja, 0, 0);
+          rotBinarizar(ctx, ETQ_W, ETQ_H);
+          await etqEnviar(canvas, 1);
+        }
+        showToast('Troquel enviado a la impresora de etiquetas');
+      } catch (e) {
+        console.error('Fallo la impresion del troquel:', e);
+        alert('No se pudo imprimir en la impresora de etiquetas.\n\n' + ((e && e.message) ? e.message : String(e)));
+      } finally { troquelImprimirBtn.disabled = false; }
+    }
+
+    // El visor de PDF del navegador abre la ventana de impresion. No avisa
+    // cuando termina: el marco queda hasta la proxima impresion.
+    function troquelImprimirPC(blob, nombre) {
+      const previo = document.getElementById('marcoTroquel');
+      if (previo) { URL.revokeObjectURL(previo.src); previo.remove(); }
+      const marco = document.createElement('iframe');
+      marco.id = 'marcoTroquel';
+      marco.setAttribute('aria-hidden', 'true');
+      marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+      marco.onload = () => {
+        try { marco.contentWindow.focus(); marco.contentWindow.print(); }
+        catch (e) {
+          console.warn('No se pudo imprimir el PDF incrustado:', e);
+          if (!window.open(marco.src, '_blank')) { cerrarTroquel(); ofrecerPDF(blob, nombre); }
+        }
+      };
+      marco.src = URL.createObjectURL(blob);
+      document.body.appendChild(marco);
+    }
+
+    function troquelRutas(id) {
+      return { ['troquelesCorreo/' + id]: null, ['pedidos/' + id + '/troquel']: null };
+    }
+
+    async function quitarTroquel() {
+      const p = troquelPedido;
+      if (!p) return;
+      const ok = await confirmarAccion({
+        titulo: '¿Quitar el troquel?',
+        texto: 'Para imprimirlo de nuevo vas a tener que volver a adjuntarlo.',
+        confirmar: 'Quitar',
+        volver: 'Volver'
+      });
+      if (!ok || troquelPedido !== p) return;
+      try {
+        await conPlazo(db.ref().update(troquelRutas(p.id)), PAQ_PLAZO_MS);
+        p.troquel = false;
+        if (troquelPedido === p) cerrarTroquel();
+        showToast('Troquel quitado');
+      } catch (err) {
+        console.error('Error quitando el troquel:', err);
+        if (troquelPedido === p) troquelErrorEl.textContent = 'No se pudo quitar. ' + troquelMensaje(err);
+      }
+    }
+
+    // Al entregar o cancelar. Va suelto a proposito: si falla, el cambio de
+    // estado ya quedo hecho y el PDF lo levanta troquelLimpiarViejos.
+    function troquelBorrar(id) {
+      db.ref().update(troquelRutas(id)).catch(err => console.warn('No se pudo borrar el troquel:', err && err.code));
+    }
+
+    // Pedidos cerrados desde otras pantallas: sus troqueles se van a los 30
+    // dias. Los de pedidos que siguen pendientes se conservan.
+    async function troquelLimpiarViejos() {
+      try {
+        const snap = await db.ref('troquelesCorreo').orderByChild('ts')
+          .endAt(Date.now() - TROQUEL_VIEJO_MS).limitToFirst(20).once('value');
+        const pendientes = new Set(pedidosCache.map(p => p.id));
+        const borrar = {};
+        snap.forEach(h => { if (!pendientes.has(h.key)) borrar[h.key] = null; });
+        if (Object.keys(borrar).length) await db.ref('troquelesCorreo').update(borrar);
+      } catch (err) { console.warn('No se pudieron limpiar troqueles viejos:', err && err.code); }
+    }
+
+    troquelImprimirBtn.addEventListener('click', imprimirTroquel);
+    document.getElementById('troquelReemplazar').addEventListener('click', () => { if (troquelPedido) troquelElegir(troquelPedido); });
+    document.getElementById('troquelQuitar').addEventListener('click', quitarTroquel);
+    document.getElementById('troquelCerrar').addEventListener('click', cerrarTroquel);
+    troquelModal.addEventListener('click', (e) => { if (e.target === troquelModal) cerrarTroquel(); });
+    troquelModal.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cerrarTroquel(); } });
+
+
+    // ==========================================
     // GENERACION Y COMPARTIDO DE PDF
     // ==========================================
     // Solo jsPDF (~350 KB) y recien cuando alguien pide un PDF. html2canvas
@@ -20019,6 +20326,15 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     function actualizarBtnCatInt() {
       const btn = document.getElementById('btnCatInt');
       if (btn) btn.setAttribute('aria-checked', esCatInt(pedidoActual) ? 'true' : 'false');
+      const ctxCatInt = document.getElementById('ctxCatInt');
+      if (ctxCatInt) ctxCatInt.hidden = !esCatInt(pedidoActual);
+      // Franja roja: envio al interior sin el precio de interior.
+      const provincia = String((pedidoActual && pedidoActual.cliente && pedidoActual.cliente.provincia) || '').trim();
+      const cerrado = !pedidoActual || pedidoActual.status === 'CANCELADO' || pedidoActual.status === 'DESPACHADO/ENTREGADO';
+      const avisar = !cerrado && faltaPrecioInt(provincia, pedidoActual);
+      document.getElementById('avisoIntBar').hidden = !avisar;
+      document.getElementById('avisoIntTexto').textContent =
+        avisar ? 'Es un envío a ' + provincia + ' y no tiene el precio de interior.' : '';
     }
 
     async function pvToggleCatInt() {
@@ -20164,6 +20480,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           lastModifiedEmail: admin && user ? user.email : '',
           movimientosRegistrados: false
         });
+        troquelBorrar(pedidoId);
         showToast('Pedido cancelado');
       } catch (e) { showToast('Error al cancelar'); }
     });
@@ -20216,6 +20533,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         // reintento es inocuo porque repite el mismo estado final.
         const verify = await conTimeout(() => db.ref('movimientos').orderByChild('pedidoId').equalTo(pedidoId).once('value'));
         if (verify.exists()) throw new Error('Quedaron movimientos sin eliminar');
+        troquelBorrar(pedidoId);
 
         despachoYaEjecutado = false;
         desbloquearInterfaz();
@@ -20303,6 +20621,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
 
         if (pedidoActual.movimientosRegistrados) {
           await db.ref('pedidos/' + pedidoId).update({ status: 'DESPACHADO/ENTREGADO', locked: true, fecha: getFechaActual() });
+          troquelBorrar(pedidoId);
           desbloquearInterfaz();
           showToast('Despachado (movimientos ya registrados)');
           if (volverALista) volverAPendientes();
@@ -20373,6 +20692,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         const verifCount = verify.exists() ? Object.keys(verify.val()).length : 0;
         if (verifCount < movCount) throw new Error('Movimientos incompletos (' + verifCount + '/' + movCount + ')');
         if (confRes) confRegistrar(confRes, false);
+        troquelBorrar(pedidoId);
 
         desbloquearInterfaz();
         showToast('Despachado ✔ ' + movCount + ' movimientos registrados');
@@ -21313,6 +21633,12 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         if (recordatorioDe(nuevoPedido) !== recordatorioDe(pedidoActual)) {
           pedidoActual.recordatorio = nuevoPedido.recordatorio;
           recordatorioPintar(nuevoPedido);
+        }
+
+        // La marca int cambiada desde otro equipo actualiza sus indicadores.
+        if (esCatInt(nuevoPedido) !== esCatInt(pedidoActual)) {
+          if (nuevoPedido.cat) pedidoActual.cat = nuevoPedido.cat; else delete pedidoActual.cat;
+          actualizarBtnCatInt();
         }
 
         if (skipNextListenerUpdate) {
