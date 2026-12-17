@@ -256,6 +256,30 @@ body[data-puesto="etiquetas"] .quien-ic { background: var(--ink); color: #fff; }
 .cola-i span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11.5px; font-weight: 700; line-height: 1.2; margin-top: 6px; color: var(--ink-2); }
 .cola-i.foco .ft { box-shadow: 0 0 0 2.5px var(--ink); }
 
+/* ---------- Nota del salón (opcional) ---------- */
+/* Amarillo pleno, como un papelito pegado: es lo único así en la pantalla. */
+.nota { display: flex; align-items: center; gap: 9px; background: #ffd60a; color: #14161a; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; text-align: left; }
+.nota > span { min-width: 0; }
+.nota svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.cc .nota { margin: 0 12px 12px 16px; padding: 11px 13px; border-radius: 13px; font-size: 18px; }
+.fila .nota { width: fit-content; max-width: 100%; margin-top: 6px; padding: 4px 9px; border-radius: 8px; font-size: 13.5px; gap: 6px; }
+.fila .nota svg { width: 15px; height: 15px; }
+.nota-b { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; padding: 8px 14px; border-radius: 14px; border: 1.5px dashed var(--line-2); color: var(--ink-2); font-weight: 700; font-size: 15px; transition: transform .12s var(--ease-out); }
+.nota-b:active { transform: scale(.98); }
+.nota-b svg { flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nota-b small { color: var(--muted); font-size: 13px; font-weight: 600; }
+.nota-b.nota { justify-content: flex-start; border: 0; color: #14161a; font-weight: 800; font-size: 16.5px; }
+.nota-b.nota em { margin-left: auto; flex: none; font-style: normal; font-size: 13px; font-weight: 750; text-decoration: underline; text-underline-offset: 2px; }
+.dc .nota-b { width: calc(100% - 28px); margin: 12px 14px 0; }
+#pdNota { margin-top: 12px; }
+.nt-f { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 4px; }
+.nt-f input { width: 100%; height: 56px; border: 0; border-radius: 15px; background: #ffd60a; color: #14161a; padding: 0 14px; font-size: 17px; font-weight: 800; outline: none; }
+.nt-f input:focus { box-shadow: inset 0 0 0 2px var(--ink); }
+.nt-f input::placeholder { color: rgba(20,22,26,.6); font-weight: 600; }
+.nt-f .btn { min-height: 56px; }
+.nt-pie { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 0 2px; color: var(--muted); font-size: 13.5px; font-weight: 600; }
+.nt-pie button { min-height: 44px; padding: 0 8px; color: var(--red); font-weight: 750; font-size: 14.5px; }
+
 /* ---------- Hoy ---------- */
 .resumen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .res { background: var(--surface); border-radius: var(--r); padding: 12px 12px 11px; box-shadow: var(--sh-1); }
@@ -652,8 +676,17 @@ body.hoja-arriba .hoja { z-index: 62; }
   <div class="hoja-h"><h3>Pedir al depósito</h3><button class="ibtn" type="button" data-cerrar aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="hoja-c">
     <div class="pd-art" id="pdArt"></div>
+    <button class="nota-b" type="button" id="pdNota"></button>
     <div class="pd-lbl">¿Cuántas unidades?</div>
     <div class="qgrid" id="pdGrid"></div>
+  </div>
+</section>
+
+<section class="hoja" id="hNota" aria-hidden="true">
+  <div class="hoja-h"><h3>Nota para el depósito</h3><button class="ibtn" type="button" id="ntCerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="hoja-c">
+    <form class="nt-f" id="ntForm"><input id="ntInput" type="text" maxlength="40" placeholder="Ej: sólo color negro" aria-label="Nota para el depósito" autocomplete="off" autocapitalize="sentences" enterkeyhint="done"><button class="btn btn-ink" type="submit">Listo</button></form>
+    <div class="nt-pie"><span class="num" id="ntCuenta"></span><button type="button" id="ntQuitar">Quitar nota</button></div>
   </div>
 </section>
 
@@ -732,7 +765,8 @@ body.hoja-arriba .hoja { z-index: 62; }
 // Datos en Firebase (proyecto de config.js):
 //   reposicion/items/{id}: codigo, origen ('deposito'|'salon'), estado, cant,
 //     dia ('AAAA-MM-DD'), abierto (true mientras espera a alguien; si no, no
-//     existe), creado/creadoPor, resp/respPor (salón), conf/confPor (depósito).
+//     existe), nota (opcional, la escribe el salón, hasta 40 letras),
+//     creado/creadoPor, resp/respPor (salón), conf/confPor (depósito).
 //   reposicion/etiquetas/{codigo}: fecha de la última impresión del QR.
 //   reposicion/etiquetasUltima: última tanda impresa { ts, items: [{c, q}] }.
 //   reposicion/etiquetasGuardadas/{id}: selecciones guardadas, mismo formato.
@@ -778,6 +812,7 @@ const IC = {
   borrar: '<svg viewBox="0 0 24 24"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="m17 9-6 6M11 9l6 6"/></svg>',
   etiq: '<svg viewBox="0 0 24 24"><path d="M3 3h7l11 11-7 7L3 10V3z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>',
   cfg: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  nota: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>',
   persona: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
   cambiar: '<svg viewBox="0 0 24 24"><path d="M17 3l4 4-4 4"/><path d="M3 11V9a2 2 0 0 1 2-2h16"/><path d="M7 21l-4-4 4-4"/><path d="M21 13v2a2 2 0 0 1-2 2H3"/></svg>',
   volver: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -1244,31 +1279,41 @@ async function responderDeposito(id, ok) {
 }
 
 // Salón: responder a lo que ofreció el depósito.
+// La nota es opcional: se escribe antes de tocar la cantidad y viaja con el
+// pedido. Hasta entonces queda sólo en este equipo, en notasSalon.
 let focoSalon = '';
-async function responderSalon(id, cant) {
+const notasSalon = {}; // id del item ofrecido → nota escrita
+async function responderSalon(id, cant, nota) {
   const it = ITEMS[id]; if (!it) return;
   const n = art(it.codigo).n;
+  nota = nota || notasSalon[id] || '';
   const cambios = cant > 0
-    ? { estado: 'pedido', cant, abierto: true, resp: ahora(), respPor: NOMBRE }
+    ? { estado: 'pedido', cant, nota: nota || null, abierto: true, resp: ahora(), respPor: NOMBRE }
     : { estado: 'no', abierto: null, cant: null, resp: ahora(), respPor: NOMBRE };
   if (focoSalon === id) focoSalon = '';
   const hecho = await mover(id, ['ofrecido'], cambios);
   if (!hecho) return;
+  delete notasSalon[id];
   sonar('toc'); vibrar(20);
   toast(cant > 0 ? 'Pedido ×' + cant + ': ' + n : 'No hace falta: ' + n, cant > 0 ? 'ok' : '',
-    () => mover(id, ['pedido', 'no'], { estado: 'ofrecido', abierto: true, cant: null, resp: null, respPor: null }));
+    () => {
+      if (nota) notasSalon[id] = nota;
+      mover(id, ['pedido', 'no'], { estado: 'ofrecido', abierto: true, cant: null, nota: null, resp: null, respPor: null });
+    });
 }
 
 // Salón: pedir algo sin que lo hayan escaneado arriba.
-function pedir(codigo, cant) {
+function pedir(codigo, cant, nota) {
   const ya = abiertoDe(codigo);
   const n = art(codigo).n;
-  if (ya && ya.estado === 'ofrecido') { responderSalon(ya.id, cant); return; }
+  if (ya && ya.estado === 'ofrecido') { responderSalon(ya.id, cant, nota); return; }
   if (ya) { toast('Ya está pedido ×' + ya.cant + ': ' + n, 'info'); return; }
   const ref = R_ITEMS.push();
   const t = ahora();
   marcarPropio(ref.key);
-  ref.set({ codigo, origen: 'salon', estado: 'pedido', cant, abierto: true, dia: diaDe(t), creado: t, creadoPor: NOMBRE })
+  const it = { codigo, origen: 'salon', estado: 'pedido', cant, abierto: true, dia: diaDe(t), creado: t, creadoPor: NOMBRE };
+  if (nota) it.nota = nota;
+  ref.set(it)
     .catch(err => { console.error(err); toast('No se pudo enviar. Probá de nuevo.', 'mal'); });
   sonar('ok'); vibrar(25);
   toast('Pedido al depósito ×' + cant + ': ' + n, 'ok', () => borrarSi(ref.key, 'pedido', 'El depósito ya respondió'));
@@ -1310,6 +1355,9 @@ function hora(ts) { return ts ? new Date(ts).toLocaleTimeString('es-AR', { hour:
 function refrescarTiempos() { document.querySelectorAll('[data-hace]').forEach(el => { el.textContent = hace(+el.dataset.hace); }); }
 const ESTADO_TX = { ofrecido: 'Esperando al salón', pedido: 'Esperando al depósito', confirmado: 'Confirmado', rechazado: 'Sin stock', no: 'No hacía falta' };
 function pill(e) { return '<span class="pill e-' + e + '">' + ESTADO_TX[e] + '</span>'; }
+function notaHtml(it) { return it.nota ? '<div class="nota">' + IC.nota + '<span>' + esc(it.nota) + '</span></div>' : ''; }
+// Contenido del botón de nota: vacío invita a escribir; con texto, la muestra.
+function notaBoton(nota) { return IC.nota + (nota ? '<span>' + esc(nota) + '</span><em>Cambiar</em>' : '<span>Agregar nota <small>(opcional)</small></span>'); }
 function vacioHtml(icono, titulo, texto) { return '<div class="vacio"><span class="vic">' + icono + '</span><b>' + titulo + '</b><p>' + texto + '</p></div>'; }
 function porEstado(e) { return Object.values(ITEMS).filter(it => it.estado === e); }
 
@@ -1351,7 +1399,7 @@ function htmlDeposito() {
           '<div class="cc-m">Pide ' + esc(quien || 'el salón') + ' · <span data-hace="' + (it.resp || it.creado) + '">' + hace(it.resp || it.creado) + '</span></div>' +
           (it.origen === 'salon' ? '<span class="cc-tag">Pedido del salón</span>' : '') + '</div>' +
           '<div class="cc-q"><b>' + it.cant + '</b><span>' + (it.cant === 1 ? 'unidad' : 'unid.') + '</span></div>' +
-        '</div>' +
+        '</div>' + notaHtml(it) +
         '<div class="cc-acc"><button class="btn btn-red" type="button" data-acc="dep-no" data-id="' + it.id + '">No hay</button>' +
         '<button class="btn btn-grn" type="button" data-acc="dep-ok" data-id="' + it.id + '">' + IC.ok + 'Confirmar</button></div>' +
       '</article>';
@@ -1421,6 +1469,7 @@ function htmlSalon() {
         (cola.length > 1 ? '<div class="dc-cnt">1 de ' + cola.length + '</div>' : '') + '</div>' +
       '<div class="dc-info"><div class="dc-n">' + esc(a.n) + '</div>' +
         '<div class="dc-m"><span>Hay arriba · ' + esc(actual.creadoPor || '') + '</span><span data-hace="' + actual.creado + '">' + hace(actual.creado) + '</span><code>' + esc(a.c) + '</code></div></div>' +
+      '<button class="nota-b' + (notasSalon[actual.id] ? ' nota' : '') + '" type="button" data-acc="sal-nota" data-id="' + actual.id + '">' + notaBoton(notasSalon[actual.id]) + '</button>' +
       '<div class="qgrid">' + [1, 2, 3, 5, 10].map(q => '<button class="qb" type="button" data-acc="sal-q" data-q="' + q + '" data-id="' + actual.id + '">+' + q + '</button>').join('') +
         '<button class="qb otra" type="button" data-acc="sal-otra" data-id="' + actual.id + '">Otra</button></div>' +
       '<button class="dc-no" type="button" data-acc="sal-no" data-id="' + actual.id + '">No hace falta</button>' +
@@ -1437,13 +1486,13 @@ function htmlSalon() {
   if (esperando.length) {
     h += '<section><div class="sec-h"><h2>Pedido al depósito</h2><span>' + esperando.length + '</span></div><div class="lista">' +
       esperando.map(it => { const a = art(it.codigo); return '<div class="fila" data-id="' + it.id + '">' + foto(a) +
-        '<div class="fila-t"><div class="fila-n">' + esc(a.n) + '</div><div class="fila-m">' + pill('pedido') + '<span data-hace="' + (it.resp || it.creado) + '">' + hace(it.resp || it.creado) + '</span></div></div>' +
+        '<div class="fila-t"><div class="fila-n">' + esc(a.n) + '</div><div class="fila-m">' + pill('pedido') + '<span data-hace="' + (it.resp || it.creado) + '">' + hace(it.resp || it.creado) + '</span></div>' + notaHtml(it) + '</div>' +
         '<div class="cant"><small>×</small>' + it.cant + '</div></div>'; }).join('') + '</div></section>';
   }
   if (respuestas.length) {
     h += '<section><div class="sec-h"><h2>Respuestas del depósito</h2><span></span></div><div class="lista">' +
       respuestas.map(it => { const a = art(it.codigo); return '<div class="fila">' + foto(a) +
-        '<div class="fila-t"><div class="fila-n">' + esc(a.n) + '</div><div class="fila-m">' + pill(it.estado) + '<span>' + hora(it.conf) + ' · ' + esc(it.confPor || '') + '</span></div></div>' +
+        '<div class="fila-t"><div class="fila-n">' + esc(a.n) + '</div><div class="fila-m">' + pill(it.estado) + '<span>' + hora(it.conf) + ' · ' + esc(it.confPor || '') + '</span></div>' + notaHtml(it) + '</div>' +
         '<div class="cant"' + (it.estado === 'rechazado' ? ' style="color:var(--faint);text-decoration:line-through"' : '') + '><small>×</small>' + it.cant + '</div></div>'; }).join('') + '</div></section>';
   }
   return h;
@@ -1476,7 +1525,7 @@ function htmlHoy() {
       if (it.resp) pasos.push('<b>' + esc(it.respPor || '') + '</b> ' + (it.estado === 'no' ? 'no lo necesitó' : 'pidió ×' + it.cant) + ' · ' + hora(it.resp));
     }
     if (it.conf) pasos.push('<b>' + esc(it.confPor || '') + '</b> ' + (it.estado === 'confirmado' ? 'confirmó' : 'no tenía') + ' · ' + hora(it.conf));
-    h += '<div class="fila">' + foto(a) + '<div class="fila-t"><div class="fila-n">' + esc(a.n) + '</div><div class="fila-m">' + pill(it.estado) + '</div><div class="linea">' + pasos.join('<br>') + '</div></div>' +
+    h += '<div class="fila">' + foto(a) + '<div class="fila-t"><div class="fila-n">' + esc(a.n) + '</div><div class="fila-m">' + pill(it.estado) + '</div>' + notaHtml(it) + '<div class="linea">' + pasos.join('<br>') + '</div></div>' +
       (it.cant ? '<div class="cant"><small>×</small>' + it.cant + '</div>' : '<span></span>') + '</div>';
   });
   return h + '</div></section>' + nota;
@@ -1500,6 +1549,7 @@ $('vAhora').addEventListener('click', e => {
     case 'lec-buscar': { const lid = b.dataset.lid; abrirBuscar('¿Qué artículo era?', c => { ofrecer(c, false); resolverLectura(lid, c); }); break; }
     case 'sal-q': responderSalon(id, +b.dataset.q); break;
     case 'sal-no': responderSalon(id, 0); break;
+    case 'sal-nota': abrirNota(notasSalon[id], t => { if (t) notasSalon[id] = t; else delete notasSalon[id]; pintar(); }); break;
     case 'sal-otra': abrirTeclado(q => responderSalon(id, q)); break;
     case 'sal-foco': focoSalon = id; pintar(); window.scrollTo({ top: 0, behavior: 'smooth' }); break;
   }
@@ -1553,6 +1603,9 @@ $('bRes').addEventListener('click', e => {
 });
 
 // --- Pedir (salón) ---
+let pdNotaTx = '';
+function pintarPdNota() { $('pdNota').classList.toggle('nota', !!pdNotaTx); $('pdNota').innerHTML = notaBoton(pdNotaTx); }
+$('pdNota').addEventListener('click', () => abrirNota(pdNotaTx, t => { pdNotaTx = t; pintarPdNota(); }, 'hPedir'));
 function abrirPedir(codigo) {
   const ya = abiertoDe(codigo);
   if (ya && ya.estado === 'ofrecido') { cerrarHoja(); focoSalon = ya.id; irVista('ahora'); pulsar = ya.id; pintar(); toast('Ya está ofrecido: respondé arriba', 'info'); return; }
@@ -1561,14 +1614,42 @@ function abrirPedir(codigo) {
   $('pdArt').innerHTML = foto(a) + '<div style="min-width:0"><b>' + esc(a.n) + '</b><code>' + esc(a.c) + '</code></div>';
   $('pdGrid').innerHTML = [1, 2, 3, 5, 10].map(q => '<button class="qb" type="button" data-q="' + q + '">' + q + '</button>').join('') + '<button class="qb otra" type="button" data-q="otra">Otra</button>';
   $('pdGrid').dataset.c = codigo;
+  pdNotaTx = ''; pintarPdNota();
   abrirHoja('hPedir');
 }
 $('pdGrid').addEventListener('click', e => {
   const b = e.target.closest('[data-q]'); if (!b) return;
   const c = $('pdGrid').dataset.c;
-  if (b.dataset.q === 'otra') { abrirTeclado(q => pedir(c, q)); return; }
-  cerrarHoja(); pedir(c, +b.dataset.q);
+  if (b.dataset.q === 'otra') { abrirTeclado(q => pedir(c, q, pdNotaTx)); return; }
+  cerrarHoja(); pedir(c, +b.dataset.q, pdNotaTx);
 });
+
+// --- Nota para el depósito (salón) ---
+// volver: hoja a la que se regresa al terminar ('' = ninguna).
+const NOTA_MAX = 40; // igual que en las reglas de Firebase y en el maxlength del campo
+let ntCb = null, ntVolver = '';
+function abrirNota(texto, cb, volver) {
+  ntCb = cb; ntVolver = volver || '';
+  $('ntInput').value = texto || '';
+  $('ntQuitar').hidden = !texto;
+  contarNota();
+  abrirHoja('hNota');
+  setTimeout(() => { if (hojaAbierta === 'hNota') $('ntInput').focus(); }, 380);
+}
+function contarNota() { $('ntCuenta').textContent = $('ntInput').value.length + ' de ' + NOTA_MAX + ' letras'; }
+function salirNota() {
+  $('ntInput').blur();
+  if (ntVolver) abrirHoja(ntVolver); else cerrarHoja();
+}
+function guardarNota(texto) {
+  const cb = ntCb;
+  salirNota();
+  if (cb) cb(texto.replace(/\s+/g, ' ').trim().slice(0, NOTA_MAX));
+}
+$('ntInput').addEventListener('input', contarNota);
+$('ntForm').addEventListener('submit', e => { e.preventDefault(); guardarNota($('ntInput').value); });
+$('ntQuitar').addEventListener('click', () => guardarNota(''));
+$('ntCerrar').addEventListener('click', salirNota);
 
 // --- Teclado numérico ---
 let tkValor = '', tkCb = null;
@@ -2336,6 +2417,8 @@ function pLimpiarInput(t) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 document.addEventListener('keydown', e => {
+  // Escribiendo una nota con teclado físico, tipear rápido no es una lectura.
+  if (e.target === $('ntInput')) { pReset(); return; }
   if (e.ctrlKey || e.altKey || e.metaKey) { pReset(); return; }
   const t0 = Date.now();
   if (e.key === 'Enter' || e.key === 'Tab') {
