@@ -969,6 +969,89 @@
         .comp-visor-resumen.is-amarillo { background: var(--amber-soft); border-color: #fcd34d; color: var(--amber-text); }
         .comp-visor-resumen.is-rojo { background: var(--danger-soft); border-color: #fecdca; color: var(--danger); }
 
+        /* CUIT de quien transfiere, cargado a mano */
+        .comp-cuit {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px 8px;
+            padding: 8px 10px;
+            border: 1px solid #fcd34d;
+            border-left: 3px solid var(--amber);
+            border-radius: var(--r-sm);
+            background: var(--amber-soft);
+            font-size: 12px;
+        }
+
+        .comp-cuit[hidden] { display: none; }
+        .comp-cuit.is-ok { border-color: var(--border); border-left-color: var(--accent); background: var(--surface); }
+        .comp-cuit label, .comp-cuit-titulo { margin-right: auto; font-weight: 600; color: var(--amber-text); }
+        .comp-cuit-titulo { color: var(--ink-3); }
+        .comp-cuit b { font-family: var(--font-mono); font-size: 14px; font-weight: 600; }
+
+        .comp-cuit input {
+            width: 148px;
+            height: 32px;
+            padding: 0 10px;
+            border: 1px solid var(--border-2);
+            border-radius: var(--r-sm);
+            background: var(--surface);
+            color: var(--text);
+            font-family: var(--font-mono);
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .comp-cuit input[aria-invalid] { border-color: var(--danger); }
+        .comp-cuit-error { flex-basis: 100%; color: var(--danger); font-weight: 500; }
+        .comp-cuit-error:empty { display: none; }
+
+        /* Falta el CUIT: segmento ámbar al final del botón de la fila */
+        .btn-comp-cuit {
+            align-self: stretch;
+            display: inline-flex;
+            align-items: center;
+            margin: 0 -10px 0 2px;
+            padding: 0 9px 0 7px;
+            border-radius: 0 13px 13px 0;
+            background: var(--amber);
+            color: #3b1d02;
+            font-family: var(--font-sans);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: .04em;
+        }
+
+        .comp-mini-cuit {
+            position: absolute;
+            top: 3px;
+            right: 3px;
+            padding: 0 4px;
+            border-radius: var(--r-sm);
+            background: var(--amber);
+            color: #3b1d02;
+            font-size: 9px;
+            font-weight: 700;
+            line-height: 15px;
+            pointer-events: none;
+        }
+
+        .sel-sincuit {
+            margin-left: 8px;
+            padding: 3px 9px;
+            border: none;
+            border-radius: 11px;
+            background: var(--amber);
+            color: #3b1d02;
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .sel-sincuit:hover { background: #fbbf24; }
+        .sel-sincuit[hidden] { display: none; }
+
         .comp-visor-img {
             flex: 1 1 auto;
             min-height: 220px;
@@ -1052,6 +1135,7 @@
         .comp-tiras {
             display: flex;
             gap: 8px;
+            flex-shrink: 0;
             overflow-x: auto;
             padding-bottom: 2px;
         }
@@ -1432,6 +1516,7 @@
                 <button type="button" class="comp-visor-x" id="compVisorCerrar" aria-label="Cerrar">&times;</button>
             </div>
             <div id="compVisorResumen" class="comp-visor-resumen"></div>
+            <form id="compVisorCuit" class="comp-cuit" novalidate hidden></form>
             <div id="compVisorImg" class="comp-visor-img"></div>
             <div class="comp-visor-pie">
                 <button type="button" class="page-btn" id="compVisorAnt" aria-label="Comprobante anterior">‹</button>
@@ -1454,7 +1539,10 @@
 
     <!-- Comprobantes seleccionados para mandar por WhatsApp (cada uno como su propio archivo) -->
     <div id="selBarra" class="sel-barra" role="region" aria-label="Comprobantes seleccionados" hidden>
-        <span id="selTexto" class="sel-texto" aria-live="polite"></span>
+        <div>
+            <span id="selTexto" class="sel-texto" aria-live="polite"></span>
+            <button type="button" id="selSinCuit" class="sel-sincuit" title="Abrir el primero para cargar el CUIT de quien transfiere" hidden></button>
+        </div>
         <div class="sel-acciones">
             <button type="button" id="selCompartir" class="sel-btn is-wa" title="Abre la ventana de compartir del sistema: elegí WhatsApp y el chat">Compartir por WhatsApp</button>
             <button type="button" id="selDescargar" class="sel-btn" title="Baja cada comprobante como un archivo JPG aparte (no los marca como enviados)">Descargar</button>
@@ -1700,7 +1788,9 @@
         //                       índice liviano, sin la imagen
         //   imgs/{tel}/{id}/d = la imagen (JPG en base64), se baja solo al verla
         //   asigManual/{id}   = corrección a mano desde pedidosv2 (manda sobre la automática)
-        // Esta página solo LEE (no escribe nada en ese proyecto). Misma lógica que
+        //   cuitManual/{id}   = { cuit, t, por } CUIT de quien transfiere, cargado a mano
+        //                       cuando el índice trae sinCuitEmisor (no se pudo leer)
+        // Esta página solo escribe cuitManual en ese proyecto. Misma lógica que
         // pedidosv2/pedidosv2.html (waPedidoDeComprobante, waEstadoPagado, waVerif).
         // La app se llama 'whatsapp' igual que en pedidosv2: al ser el mismo sitio,
         // la sesión que ya se inició allá sirve acá y no se pide de nuevo.
@@ -1776,7 +1866,7 @@
                 if (!mapa.has(a.pedido)) mapa.set(a.pedido, []);
                 mapa.get(a.pedido).push({
                     id, tel: String(v.tel), t: Number(v.t) || 0, monto: Number(v.monto) || 0,
-                    comp: v.comp || '', conf: a.conf, verif: v.verif || null
+                    comp: v.comp || '', conf: a.conf, verif: v.verif || null, sinCuit: !!v.sinCuitEmisor
                 });
             }
             return mapa;
@@ -1787,7 +1877,10 @@
             const mapa = new Map();
             lineas.forEach(l => waAgrupar(l, Object.assign({}, l.extras, l.rango), l.asig).forEach((lista, pedido) => {
                 if (!mapa.has(pedido)) mapa.set(pedido, []);
-                mapa.get(pedido).push(...lista.map(c => Object.assign(c, { linea: l })));
+                // Sin acceso a cuitManual (l.cuits null) no se ofrece cargarlo
+                mapa.get(pedido).push(...lista.map(c => Object.assign(c, {
+                    linea: l, sinCuit: c.sinCuit && !!l.cuits, cuit: ((l.cuits || {})[c.id] || {}).cuit || ''
+                })));
             }));
             mapa.forEach(l => l.sort((a, b) => a.t - b.t));
             return mapa;
@@ -1809,6 +1902,11 @@
             if (!a.monto) return { nivel: 'amarillo', texto: 'No se pudo leer el importe' };
             if (a.conf === 'revisar' || a.conf === 'media') return { nivel: 'amarillo', texto: 'Asignación a este pedido a revisar' };
             return { nivel: '', texto: '' };
+        }
+
+        // El comprobante no muestra el CUIT de quien transfiere y nadie lo cargó
+        function faltaCuit(a) {
+            return a.sinCuit && !a.cuit;
         }
 
         function waClaveDe(pedido) {
@@ -1850,13 +1948,15 @@
             const r = waResumen(pedido);
             if (!r) return '<span class="badge-vacio" title="Sin comprobantes de WhatsApp asignados">—</span>';
             const nEnv = r.lista.filter(a => enviados[a.id]).length;
-            const texto = r.texto + (nEnv ? (nEnv === r.lista.length ? ' · enviado por WhatsApp' : ' · ' + nEnv + ' de ' + r.lista.length + ' enviados') : '');
+            const texto = r.texto + (nEnv ? (nEnv === r.lista.length ? ' · enviado por WhatsApp' : ' · ' + nEnv + ' de ' + r.lista.length + ' enviados') : '') +
+                (r.lista.some(faltaCuit) ? ' · falta el CUIT de quien transfiere' : '');
+            const sinCuit = r.lista.some(faltaCuit) ? '<span class="btn-comp-cuit" aria-hidden="true">CUIT</span>' : '';
             const tilde = nEnv === r.lista.length ? '<span class="comp-env-ok" aria-hidden="true">✓</span>' : '';
             const sel = filaSelEstado(pedido);
             return `<div class="comp-celda">
                 <input type="checkbox" class="comp-fila-sel" data-comp-sel="${escHtml(pedido.id)}"${sel.todos ? ' checked' : ''}${sel.lista.length ? '' : ' disabled'}
                        title="Seleccionar para enviar por WhatsApp" aria-label="Seleccionar los comprobantes de ${escHtml(pedido.cliente?.nombre || 'este pedido')} para enviar">
-                <button type="button" class="btn-comp is-${r.color}" data-comp-pedido="${escHtml(pedido.id)}" title="${escHtml(texto)}" aria-label="Ver ${r.lista.length} comprobante(s): ${escHtml(texto)}">${IC_COMP}<span>${r.lista.length}</span>${tilde}</button>
+                <button type="button" class="btn-comp is-${r.color}" data-comp-pedido="${escHtml(pedido.id)}" title="${escHtml(texto)}" aria-label="Ver ${r.lista.length} comprobante(s): ${escHtml(texto)}">${IC_COMP}<span>${r.lista.length}</span>${tilde}${sinCuit}</button>
             </div>`;
         }
 
@@ -1962,6 +2062,7 @@
             const lineas = WA_POR_PUNTO[puntoConsultado].map(l => Object.assign({}, l, {
                 ref: ruta => base.ref(l.raiz + ruta),   // dentro de lineas/<línea>/
                 rango: null, asig: null, extras: {}, buscados: new Set(),
+                cuits: undefined,                       // undefined = no llegó · null = sin acceso
                 conectada: l.caja ? null : true         // null = todavía no se sabe
             }));
             const pedidosIds = new Set();
@@ -1996,14 +2097,16 @@
             };
 
             const armar = () => {
-                if (esta !== waCargaVigente || lineas.some(l => l.rango === null || l.asig === null || l.conectada === null)) return;
+                if (esta !== waCargaVigente || lineas.some(l => l.rango === null || l.asig === null || l.cuits === undefined || l.conectada === null)) return;
                 // Sin ninguna línea conectada (Caseros, por ahora) no hay columna
                 const hay = lineas.some(l => l.conectada || Object.keys(l.rango).length);
                 waApp = hay ? app : null;
                 waPorPedido = waUnir(lineas);
                 waEstado = hay ? 'listo' : 'off';
+                selActualizar();
                 pintarComprobantes();
                 refiltrarPorComprobantes();
+                compVisorActualizar();
                 lineas.forEach(buscarFaltantes);
             };
 
@@ -2014,6 +2117,14 @@
             lineas.forEach(l => {
                 escuchar(l.ref('imgsIdx').orderByChild('t').startAt(desdeT), v => { l.rango = v || {}; });
                 escuchar(l.ref('asigManual'), v => { l.asig = v || {}; });
+                // Si sólo falla ésta (reglas sin publicar), lo demás se ve igual
+                const refCuit = l.ref('cuitManual');
+                waRefs.push(refCuit);
+                refCuit.on('value', s => { l.cuits = s.val() || {}; armar(); }, error => {
+                    console.warn('WhatsApp: no se pueden cargar los CUIT (¿faltan publicar las reglas?)', error && error.code);
+                    l.cuits = null;
+                    armar();
+                });
                 if (l.caja) escuchar(l.ref('info/numero'), v => { l.conectada = !!v; });
             });
 
@@ -2080,6 +2191,55 @@
                 .finally(() => waFotosPend.delete(a.id));
             waFotosPend.set(a.id, p);
             return p;
+        }
+
+        // ------------------------------------------ Imagen con el CUIT --
+        // A los comprobantes con CUIT cargado a mano se les agrega, sólo al enviarlos o
+        // descargarlos, una franja debajo de la foto con el dato. La imagen de
+        // Firebase no cambia. Los demás van tal cual.
+        const waConCuit = new Map();     // id -> { cuit, blob, url }
+
+        // Lo que se envía, si ya está listo: { blob, url } | null
+        function archivoListo(a) {
+            const f = waFotos.get(a.id);
+            if (!f || !a.cuit) return f || null;
+            const g = waConCuit.get(a.id);
+            return g && g.cuit === a.cuit ? g : null;
+        }
+
+        // Baja la foto y, si lleva CUIT, arma la versión con la franja. null = ya no está
+        async function prepararArchivo(a, app) {
+            const f = await waCargarFoto(a, app);
+            if (!f || !a.cuit || archivoListo(a)) return f;
+            const cuit = a.cuit;
+            const blob = await imagenConCuit(f.blob, cuit);
+            const anterior = waConCuit.get(a.id);
+            if (anterior) URL.revokeObjectURL(anterior.url);
+            waConCuit.set(a.id, { cuit, blob, url: URL.createObjectURL(blob) });
+            return waConCuit.get(a.id);
+        }
+
+        async function imagenConCuit(foto, cuit) {
+            const img = await createImageBitmap(foto);
+            const letra = Math.round(Math.min(56, Math.max(15, img.width * 0.044)));
+            const alto = Math.round(letra * 2.7);
+            const lienzo = document.createElement('canvas');
+            lienzo.width = img.width;
+            lienzo.height = img.height + alto;
+            const c = lienzo.getContext('2d');
+            c.fillStyle = '#ffffff';
+            c.fillRect(0, 0, lienzo.width, lienzo.height);
+            c.drawImage(img, 0, 0);
+            c.fillStyle = '#0f172a';
+            c.fillRect(0, img.height, img.width, Math.max(2, Math.round(letra / 10)));
+            const partes = [['CUIT del emisor:  ', '500'], [ComprobantesLogica.formatearCuit(cuit), '700']];
+            const fuente = peso => { c.font = peso + ' ' + letra + "px 'IBM Plex Sans', 'Segoe UI', Roboto, sans-serif"; };
+            const anchos = partes.map(([t, peso]) => { fuente(peso); return c.measureText(t).width; });
+            let x = (img.width - anchos[0] - anchos[1]) / 2;
+            c.textBaseline = 'middle';
+            partes.forEach(([t, peso], k) => { fuente(peso); c.fillText(t, x, img.height + alto / 2 + letra * 0.06); x += anchos[k]; });
+            img.close();
+            return new Promise((ok, mal) => lienzo.toBlob(b => b ? ok(b) : mal(new Error('No se pudo armar la imagen')), 'image/jpeg', 0.92));
         }
 
         // ------------------------------------ Enviados por WhatsApp (Firebase) --
@@ -2160,6 +2320,11 @@
         // marcado como enviado y sale de la selección.
         const seleccion = new Map();   // id -> { a, pedido, clave, n, base, app }
         let selPunto = null;
+        // Chrome no deja compartir más de 10 archivos por vez (tope fijo del
+        // navegador): si hay más, se mandan en tandas, un clic por tanda.
+        const MAX_COMPARTIR = 10;
+        let selEnTanda = false;        // ya salió una tanda y quedan más
+        let selCompartiendo = false;   // ventana de compartir abierta
 
         const archivoDePrueba = () => new File([new Blob(['x'], { type: 'image/jpeg' })], 'x.jpg', { type: 'image/jpeg' });
         const PUEDE_COMPARTIR = (() => {
@@ -2192,15 +2357,33 @@
             if (seleccion.has(item.a.id)) return;
             seleccion.set(item.a.id, item);
             pintarSeleccion();
-            // Se baja ya: al compartir los archivos tienen que estar listos
-            waCargarFoto(item.a, item.app).then(f => {
-                if (!f && seleccion.delete(item.a.id)) aviso('Esa imagen ya no está en Firebase (90 días): no se puede enviar desde acá.');
-            }).catch(() => {
-                if (seleccion.delete(item.a.id)) aviso('No se pudo bajar la imagen. Probá de nuevo.');
+            selPreparar(item);
+        }
+
+        // Se prepara ya: al compartir los archivos tienen que estar listos
+        function selPreparar(item) {
+            const a = item.a;
+            prepararArchivo(a, item.app).then(f => {
+                if (!f && seleccion.delete(a.id)) aviso('Esa imagen ya no está en Firebase (90 días): no se puede enviar desde acá.');
+            }).catch(error => {
+                console.error('No se pudo preparar la imagen:', error);
+                if (item.a === a && seleccion.delete(a.id)) aviso('No se pudo preparar la imagen. Probá de nuevo.');
             }).finally(() => {
                 pintarSeleccion();
                 if (compVisor.el && !compVisor.el.hidden) compVisorPintar();
             });
+        }
+
+        // Llegaron datos nuevos (por ejemplo, un CUIT): lo elegido se pone al día
+        function selActualizar() {
+            seleccion.forEach(it => {
+                const a = (waPorPedido.get(it.clave) || []).find(x => x.id === it.a.id);
+                if (!a) return;
+                const cambio = a.cuit !== it.a.cuit;
+                it.a = a;
+                if (cambio) selPreparar(it);
+            });
+            pintarSeleccion();
         }
 
         function selVaciar() {
@@ -2218,26 +2401,36 @@
             const n = seleccion.size;
             barra.hidden = n === 0;
             document.body.classList.toggle('con-seleccion', n > 0);
-            if (!n) return;
-            const cargando = selItems().filter(it => !waFotos.get(it.a.id)).length;
+            if (!n) { selEnTanda = false; return; }
+            const cargando = selItems().filter(it => !archivoListo(it.a)).length;
             document.getElementById('selTexto').textContent =
                 n + (n === 1 ? ' comprobante seleccionado' : ' comprobantes seleccionados') + (cargando ? ' · cargando ' + cargando + '…' : '');
             const compartir = document.getElementById('selCompartir');
             compartir.hidden = !PUEDE_COMPARTIR;
-            compartir.disabled = cargando > 0;
+            compartir.disabled = cargando > 0 || selCompartiendo;
+            compartir.textContent = selEnTanda
+                ? (n > MAX_COMPARTIR ? 'Compartir los ' + MAX_COMPARTIR + ' siguientes' : n === 1 ? 'Compartir el último' : 'Compartir los últimos ' + n)
+                : (n > MAX_COMPARTIR ? 'Compartir ' + MAX_COMPARTIR + ' de ' + n : 'Compartir por WhatsApp');
+            const faltan = selItems().filter(it => faltaCuit(it.a)).length;
+            const sinCuit = document.getElementById('selSinCuit');
+            sinCuit.hidden = !faltan;
+            sinCuit.textContent = faltan + ' sin CUIT';
             document.getElementById('selDescargar').disabled = cargando > 0;
         }
 
         // Comparte los archivos con la hoja de compartir del sistema (WhatsApp de
         // escritorio o del celular). Cada comprobante va como su propia imagen.
+        // Con más de MAX_COMPARTIR sale una tanda por clic, de la más vieja a la más nueva.
         async function selCompartir() {
-            const items = selItems().filter(it => waFotos.get(it.a.id));
-            if (!items.length) return;
-            const files = items.map(it => new File([waFotos.get(it.a.id).blob], nombreArchivo(it), { type: 'image/jpeg' }));
+            const items = selItems().filter(it => archivoListo(it.a)).slice(0, MAX_COMPARTIR);
+            if (!items.length || selCompartiendo) return;
+            const files = items.map(it => new File([archivoListo(it.a).blob], nombreArchivo(it), { type: 'image/jpeg' }));
             if (!navigator.canShare({ files })) {
                 aviso('Este navegador no puede compartir estas imágenes. Usá Descargar.');
                 return;
             }
+            selCompartiendo = true;
+            pintarSeleccion();
             try {
                 await navigator.share({ files });
             } catch (error) {
@@ -2246,21 +2439,29 @@
                     aviso('No se pudo compartir: ' + error.message);
                 }
                 return;
-            }
-            if (await marcarEnviados(items)) {
-                items.forEach(it => seleccion.delete(it.a.id));
+            } finally {
+                selCompartiendo = false;
                 pintarSeleccion();
-                aviso(items.length === 1 ? 'Compartido y marcado como enviado.' : items.length + ' comprobantes compartidos y marcados como enviados.');
+            }
+            // Ya salieron: se sacan de la selección aunque falle la marca (marcarEnviados
+            // lo avisa), para que la tanda siguiente no los repita.
+            items.forEach(it => seleccion.delete(it.a.id));
+            const quedan = seleccion.size;
+            selEnTanda = quedan > 0;
+            pintarSeleccion();
+            if (await marcarEnviados(items)) {
+                aviso((items.length === 1 ? 'Compartido y marcado como enviado.' : items.length + ' comprobantes compartidos y marcados como enviados.') +
+                    (quedan ? ' ' + (quedan === 1 ? 'Queda 1.' : 'Quedan ' + quedan + '.') : ''));
             }
         }
 
         // Descarga cada uno como archivo aparte. No marca: bajar no es enviar
         // (después de mandarlos, usar "Marcar enviados").
         async function selDescargar() {
-            const items = selItems().filter(it => waFotos.get(it.a.id));
+            const items = selItems().filter(it => archivoListo(it.a));
             for (const it of items) {
                 const link = document.createElement('a');
-                link.href = waFotos.get(it.a.id).url;
+                link.href = archivoListo(it.a).url;
                 link.download = nombreArchivo(it);
                 document.body.appendChild(link);
                 link.click();
@@ -2279,25 +2480,108 @@
 
         // ------------------------------------------------------ Visor --
         const compVisor = {
-            el: null, lista: [], i: 0, pedido: null, clave: '', foco: null, app: null
+            el: null, lista: [], i: 0, pedido: null, clave: '', foco: null, app: null,
+            cuit: {}   // lo que se está escribiendo, para no perderlo si llegan datos
         };
 
-        function compVisorAbrir(pedido) {
+        // Abre en el comprobante `id`, o en el último que llegó
+        function compVisorAbrir(pedido, id) {
             const r = waResumen(pedido);
             if (!r) return;
+            const pos = r.lista.findIndex(a => a.id === id);
+            const yaAbierto = compVisor.el && !compVisor.el.hidden;
             Object.assign(compVisor, {
-                el: document.getElementById('compVisor'), lista: r.lista.slice(), i: r.lista.length - 1,
-                pedido, clave: waClaveDe(pedido), foco: document.activeElement, app: waApp
+                el: document.getElementById('compVisor'), lista: r.lista.slice(), i: pos >= 0 ? pos : r.lista.length - 1,
+                pedido, clave: waClaveDe(pedido), foco: yaAbierto ? compVisor.foco : document.activeElement, app: waApp, cuit: {}
             });
             document.getElementById('compVisorTitulo').textContent = pedido.cliente?.nombre || 'Comprobantes';
             document.getElementById('compVisorSub').textContent =
                 'Pedido ' + codigoPedido(compVisor.clave) + (pedido.cliente?.telefono ? ' · ' + pedido.cliente.telefono : '');
+            compVisorResumen(r);
+            compVisor.el.hidden = false;
+            compVisorPintar();
+            // Si lo único pendiente es el CUIT (o se vino a eso), queda listo para escribirlo
+            const directo = (id || r.lista.length === 1) && faltaCuit(compVisor.lista[compVisor.i]);
+            document.getElementById(directo ? 'compCuit' : 'compVisorCerrar').focus();
+        }
+
+        function compVisorResumen(r) {
             const resumen = document.getElementById('compVisorResumen');
             resumen.className = 'comp-visor-resumen is-' + r.color;
             resumen.textContent = r.texto;
-            compVisor.el.hidden = false;
+        }
+
+        // Cambió algo en la base con el visor abierto: sigue en el mismo comprobante
+        function compVisorActualizar() {
+            if (!compVisor.el || compVisor.el.hidden) return;
+            const actual = compVisor.lista[compVisor.i];
+            const lista = waPorPedido.get(compVisor.clave) || [];
+            const pos = lista.findIndex(a => a.id === actual.id);
+            if (!lista.length) { compVisorCerrar(); return; }
+            compVisor.lista = lista.slice();
+            compVisor.i = pos >= 0 ? pos : lista.length - 1;
+            compVisorResumen(waResumen(compVisor.pedido));
             compVisorPintar();
-            document.getElementById('compVisorCerrar').focus();
+        }
+
+        // CUIT de quien transfiere: sólo en los comprobantes donde no se pudo leer
+        function compVisorCuit(a) {
+            const caja = document.getElementById('compVisorCuit');
+            caja.hidden = !a.sinCuit;
+            if (compVisor.cuit.id !== a.id) compVisor.cuit = { id: a.id, texto: '', error: '', editando: false, guardando: false };
+            const e = compVisor.cuit;
+            const cargado = a.cuit && !e.editando && !e.guardando;
+            // Sólo se rearma si cambió, para no molestar a quien está escribiendo
+            const firma = [a.id, a.sinCuit, a.cuit, e.error, e.editando, e.guardando].join('|');
+            if (caja.dataset.firma === firma) return;
+            caja.dataset.firma = firma;
+            const tenia = caja.contains(document.activeElement);
+            const cursor = document.activeElement.id === 'compCuit' ? document.activeElement.selectionStart : e.texto.length;
+            caja.classList.toggle('is-ok', !!cargado);
+            if (cargado) {
+                caja.innerHTML = `<span class="comp-cuit-titulo">CUIT de quien transfiere</span>
+                    <b>${escHtml(ComprobantesLogica.formatearCuit(a.cuit))}</b>
+                    <button type="button" class="clear-filters" data-cuit="cambiar">Cambiar</button>`;
+            } else {
+                caja.innerHTML = `<label for="compCuit">CUIT de quien transfiere</label>
+                    <input type="text" id="compCuit" inputmode="numeric" autocomplete="off" placeholder="00-00000000-0" value="${escHtml(e.texto)}" aria-describedby="compCuitError"${e.error ? ' aria-invalid="true"' : ''}>
+                    <button type="submit" class="clear-filters is-accent"${e.guardando ? ' disabled' : ''}>${e.guardando ? 'Guardando…' : 'Guardar'}</button>
+                    ${e.editando ? '<button type="button" class="clear-filters" data-cuit="quitar">Quitar</button><button type="button" class="clear-filters" data-cuit="cancelar">Cancelar</button>' : ''}
+                    <span id="compCuitError" class="comp-cuit-error" role="alert">${escHtml(e.error)}</span>`;
+            }
+            if (!tenia || compVisor.el.hidden) return;
+            const campo = document.getElementById('compCuit');
+            (campo || caja.querySelector('button')).focus();
+            if (campo) campo.setSelectionRange(cursor, cursor);
+        }
+
+        // cuit = 11 números, o null para quitarlo
+        async function compVisorGuardarCuit(cuit) {
+            const a = compVisor.lista[compVisor.i];
+            const e = compVisor.cuit;
+            if (!a || e.guardando) return;
+            e.error = cuit === null ? '' : ComprobantesLogica.errorCuit(cuit);
+            if (!e.error) {
+                e.guardando = true;
+                compVisorCuit(a);
+                const usuario = firebase.auth().currentUser || compVisor.app.auth().currentUser;
+                try {
+                    await a.linea.ref('cuitManual/' + a.id).set(cuit ? { cuit, t: Date.now(), por: (usuario && usuario.email) || '' } : null);
+                    Object.assign(e, { texto: '', editando: false });
+                    aviso(cuit ? 'CUIT guardado. Va a ir escrito debajo de la imagen al compartirla.' : 'CUIT quitado.');
+                } catch (error) {
+                    console.error('WhatsApp: no se pudo guardar el CUIT', error);
+                    e.error = 'No se pudo guardar. Probá de nuevo.';
+                }
+                e.guardando = false;
+            }
+            if (!compVisor.el.hidden && compVisor.cuit === e) compVisorCuit(compVisor.lista[compVisor.i]);
+        }
+
+        // Desde "3 sin CUIT" de la barra: abre el primero que falta
+        function selIrSinCuit() {
+            const it = selItems().find(x => faltaCuit(x.a));
+            if (it) compVisorAbrir(it.pedido, it.a.id);
         }
 
         function compVisorCerrar() {
@@ -2325,6 +2609,7 @@
                     </button>
                     <input type="checkbox" class="comp-mini-sel" data-k="${k}" aria-label="Seleccionar comprobante ${k + 1}"${seleccion.has(a.id) ? ' checked' : ''}${f === null ? ' disabled' : ''}>
                     ${env ? '<span class="comp-mini-env" title="Enviado ' + escHtml(fechaCorta(env)) + '">Enviado</span>' : ''}
+                    ${faltaCuit(a) ? '<span class="comp-mini-cuit">CUIT</span>' : ''}
                 </div>`;
             }).join('');
             lista.forEach(a => {
@@ -2368,6 +2653,7 @@
             todos.textContent = lista.every(x => seleccion.has(x.id) || waFotos.get(x.id) === null)
                 ? 'Quitar todos' : 'Seleccionar todos (' + lista.length + ')';
 
+            compVisorCuit(a);
             compVisorTiras();
 
             const ph = texto => {
@@ -2446,6 +2732,30 @@
                 if (a) selPoner(selItem(a, compVisor.pedido, compVisor.clave), mini.checked);
                 compVisorPintar();
             });
+            const cuitForm = document.getElementById('compVisorCuit');
+            cuitForm.addEventListener('submit', e => {
+                e.preventDefault();
+                const campo = document.getElementById('compCuit');
+                if (campo) compVisorGuardarCuit(ComprobantesLogica.soloDigitos(campo.value));
+            });
+            cuitForm.addEventListener('input', e => {
+                ComprobantesLogica.mascaraCuit(e.target);
+                compVisor.cuit.texto = e.target.value;
+                if (!compVisor.cuit.error) return;
+                compVisor.cuit.error = '';
+                document.getElementById('compCuitError').textContent = '';
+                e.target.removeAttribute('aria-invalid');
+            });
+            cuitForm.addEventListener('click', e => {
+                const b = e.target.closest('[data-cuit]');
+                if (!b) return;
+                if (b.dataset.cuit === 'quitar') { compVisorGuardarCuit(null); return; }
+                const a = compVisor.lista[compVisor.i];
+                const editando = b.dataset.cuit === 'cambiar';
+                Object.assign(compVisor.cuit, { editando, error: '', texto: editando ? ComprobantesLogica.formatearCuit(a.cuit) : '' });
+                compVisorCuit(a);
+                if (editando) document.getElementById('compCuit').select();
+            });
             visor.addEventListener('keydown', e => {
                 if (e.target.matches('input')) { if (e.key === 'Escape') compVisorCerrar(); return; }
                 if (e.key === 'Escape') compVisorCerrar();
@@ -2482,6 +2792,7 @@
 
             // Barra de selección
             document.getElementById('selCompartir').addEventListener('click', selCompartir);
+            document.getElementById('selSinCuit').addEventListener('click', selIrSinCuit);
             document.getElementById('selDescargar').addEventListener('click', selDescargar);
             document.getElementById('selMarcar').addEventListener('click', selMarcar);
             document.getElementById('selLimpiar').addEventListener('click', () => {

@@ -5,6 +5,8 @@
 //                       índice liviano, sin la imagen
 //   imgs/{tel}/{id}/d = la imagen (JPG en base64); se baja sólo al abrirla
 //   asigManual/{id}   = { pedido?, t, por, descartado? } corrección a mano
+//   cuitManual/{id}   = { cuit, t, por } CUIT de quien transfiere, cargado a mano
+//                       cuando el índice trae sinCuitEmisor (no se pudo leer)
 //   info/estado       = { con, qr, desde, t, ult } latido de WhatsAppSync
 //
 // Este módulo muestra en cada pedido si llegó el comprobante, deja verlo y
@@ -24,7 +26,8 @@
   const SUGERENCIAS = 3;
 
   // A qué pedido corresponde cada comprobante: comprobantesLogica.js
-  const { esCancelado, llevaTransferencia, importesIguales, emparejar, resumir, avisoDe, haceCuanto } = global.ComprobantesLogica;
+  const { esCancelado, llevaTransferencia, importesIguales, emparejar, resumir, avisoDe, haceCuanto,
+    soloDigitos, formatearCuit, mascaraCuit, errorCuit } = global.ComprobantesLogica;
 
   // ------------------------------------------------------------- estado --
   const raiz = LINEAS[global.PuntoVenta ? PuntoVenta.actual() : ''] || '';
@@ -35,6 +38,7 @@
   const alConectar = [];
   let indice = null;
   let manual = null;
+  let cuits;                       // undefined = todavía no llegó · null = no se puede leer
   let info;                        // undefined = todavía no llegó
   let reparto = { porPedido: new Map(), sueltos: [] };
   let filtroSin = false;
@@ -104,7 +108,7 @@
 
   function suscribir() {
     soltar();
-    indice = null; manual = null; info = undefined;
+    indice = null; manual = null; cuits = undefined; info = undefined;
     firma = '';
     estado = 'cargando';
     const hoy = new Date();
@@ -122,11 +126,18 @@
     escuchar(ref('imgsIdx').orderByChild('t').startAt(hoy.getTime()), v => { indice = v || {}; });
     escuchar(ref('asigManual'), v => { manual = v || {}; });
     escuchar(ref('info/estado'), v => { info = v; });
+    // Si sólo falla ésta (reglas sin publicar), los comprobantes se ven igual
+    const rCuit = ref('cuitManual');
+    refs.push([rCuit, rCuit.on('value', s => { cuits = s.val() || {}; actualizarEstado(); }, err => {
+      console.warn('Comprobantes: no se pueden cargar los CUIT (¿faltan publicar las reglas?)', err && err.code);
+      cuits = null;
+      actualizarEstado();
+    })]);
   }
 
   let firma = '';
   function actualizarEstado() {
-    if (indice === null || manual === null || info === undefined) return;
+    if (indice === null || manual === null || cuits === undefined || info === undefined) return;
     estado = info || Object.keys(indice).length ? 'listo' : 'sinlinea';
     if (recienConectado) {
       recienConectado = false;
@@ -134,7 +145,7 @@
         : 'Conectado. Esta sucursal todavía no tiene su WhatsApp vinculado.');
     }
     // El latido llega cada 5 minutos: no hace falta redibujar la tabla por eso.
-    const nueva = estado + JSON.stringify([indice, manual]);
+    const nueva = estado + JSON.stringify([indice, manual, cuits]);
     if (nueva === firma) { pintarAviso(); return; }
     firma = nueva;
     repintar();
@@ -181,6 +192,25 @@
     }
   }
 
+  // El comprobante no muestra el CUIT de quien transfiere y nadie lo cargó
+  const faltaCuit = c => !!(c.sinCuit && cuits && !cuits[c.id]);
+
+  // cuit = 11 números, o null para quitarlo
+  async function guardarCuit(c, cuit) {
+    const anterior = (cuits || {})[c.id] || null;
+    const por = (global.UsuarioActivo && UsuarioActivo.actual()) || (app.auth().currentUser || {}).email || '';
+    const mensaje = cuit ? 'CUIT guardado' : 'CUIT quitado';
+    try {
+      await ref('cuitManual/' + c.id).set(cuit ? { cuit, t: Date.now(), por } : null);
+      if (typeof regHistorial === 'function') regHistorial('Comprobante: ' + mensaje);
+      avisar(mensaje, () => ref('cuitManual/' + c.id).set(anterior).catch(() => avisar('No se pudo deshacer')));
+      return true;
+    } catch (err) {
+      console.error('Comprobantes: no se pudo guardar el CUIT', err);
+      return false;
+    }
+  }
+
   // ------------------------------------------- enganches del historial --
   function sinComprobante(p, id) {
     return llevaTransferencia(p) && !esCancelado(p) && !reparto.porPedido.has(id);
@@ -217,8 +247,10 @@
       partes.push('A transferir ' + plata(aTransferir));
       if (r.falta) partes.push('Faltan ' + plata(-r.diferencia));
       lista.forEach(c => { const a = avisoDe(c).texto; if (a && !partes.includes(a)) partes.push(a); });
+      const sinCuit = lista.some(faltaCuit);
+      if (sinCuit) partes.push('Falta el CUIT de quien transfiere');
       const nuevo = lista.some(c => Date.now() - (nuevos.get(c.id) || 0) < 1500);
-      return `<button type="button" class="comp-ind comp-ind--ok${r.nivel ? ' comp-ind--' + r.nivel : ''}${nuevo ? ' comp-ind--nuevo' : ''}" data-comp-ver="${esc(id)}" title="${esc(partes.join('\n'))}" aria-label="Ver comprobante de ${esc(nombreDe(p))}. ${esc(partes.join('. '))}">${IC_RECIBO}${lista.length > 1 ? '<b>' + lista.length + '</b>' : ''}</button>`;
+      return `<button type="button" class="comp-ind comp-ind--ok${r.nivel ? ' comp-ind--' + r.nivel : ''}${nuevo ? ' comp-ind--nuevo' : ''}${sinCuit ? ' comp-ind--sincuit' : ''}" data-comp-ver="${esc(id)}" title="${esc(partes.join('\n'))}" aria-label="Ver comprobante de ${esc(nombreDe(p))}. ${esc(partes.join('. '))}">${IC_RECIBO}${lista.length > 1 ? '<b>' + lista.length + '</b>' : ''}${sinCuit ? '<i class="comp-ind-cuit">CUIT</i>' : ''}</button>`;
     }
     const enviado = Number(((p || {}).pagos || {}).aliasEnviado) || 0;
     if (!enviado || !llevaTransferencia(p) || esCancelado(p)) return '';
@@ -372,7 +404,8 @@
 
   // ------------------------------------------------------ ventana: visor --
   // modo 'pedido': los comprobantes de un pedido · 'sueltos': la bandeja
-  const visor = { el: null, abierto: false, modo: 'pedido', pedido: '', lista: [], i: 0 };
+  // cuit: lo que se está escribiendo, para no perderlo si la base se actualiza
+  const visor = { el: null, abierto: false, modo: 'pedido', pedido: '', lista: [], i: 0, cuit: {} };
 
   function visorCrear() {
     visor.el = crearModal('compVisorModal', 'Comprobante de pago', CABECERA('<span data-v="titulo"></span>') +
@@ -399,17 +432,29 @@
     visor.el.addEventListener('change', e => {
       if (e.target.matches('[data-v-otro]') && e.target.value) asignar(visor.lista[visor.i], e.target.value);
     });
+    visor.el.addEventListener('input', e => {
+      if (e.target.id !== 'compCuit') return;
+      mascaraCuit(e.target);
+      visor.cuit.texto = e.target.value;
+      if (visor.cuit.error) { visor.cuit.error = ''; $('compCuitError').textContent = ''; e.target.removeAttribute('aria-invalid'); }
+    });
+    visor.el.addEventListener('submit', e => {
+      e.preventDefault();
+      if (e.target.matches('[data-v-cuit]')) cuitEnviar(soloDigitos($('compCuit').value));
+    });
   }
 
   function visorAbrir(modo, pedido) {
     if (!visor.el) visorCrear();
-    Object.assign(visor, { abierto: true, modo, pedido: pedido || '', i: 0 });
+    Object.assign(visor, { abierto: true, modo, pedido: pedido || '', i: 0, cuit: {} });
     visor.lista = visorLista();
     if (!visor.lista.length) { visor.abierto = false; return; }
     // Con varios comprobantes del pedido, arranca en el último que llegó
     if (modo === 'pedido') visor.i = visor.lista.length - 1;
     abrirModal(visor.el, visor.el.querySelector('.modal-cerrar'));
     visorPintar();
+    // Si lo único pendiente es el CUIT, ya queda listo para escribirlo
+    if (visor.lista.length === 1 && faltaCuit(visor.lista[0])) $('compCuit').focus();
   }
 
   function visorLista() {
@@ -448,8 +493,52 @@
     v('cuenta').textContent = (visor.i + 1) + ' de ' + visor.lista.length;
     const aviso = avisoDe(c);
     const cartel = aviso.texto ? `<p class="comp-cartel comp-cartel--${aviso.nivel}">${esc(aviso.texto)}</p>` : '';
-    v('datos').innerHTML = cartel + (sueltos ? datosSuelto(c) : datosPedido(c, p));
+    const campo = document.activeElement && document.activeElement.id === 'compCuit' ? document.activeElement : null;
+    const cursor = campo && campo.selectionStart;
+    const mismo = visor.cuit.id === c.id;
+    v('datos').innerHTML = cartel + datosCuit(c) + (sueltos ? datosSuelto(c) : datosPedido(c, p));
+    if (campo && mismo && $('compCuit')) { $('compCuit').focus(); $('compCuit').setSelectionRange(cursor, cursor); }
     visorFoto(c);
+  }
+
+  // CUIT de quien transfiere: sólo en los comprobantes donde no se pudo leer
+  function datosCuit(c) {
+    if (!cuits || !c.sinCuit) return '';
+    if (visor.cuit.id !== c.id) visor.cuit = { id: c.id, texto: '', error: '', editando: false, guardando: false };
+    const e = visor.cuit;
+    const cargado = (cuits[c.id] || {}).cuit || '';
+    if (cargado && !e.editando && !e.guardando) {
+      return `<div class="comp-cuit is-ok"><div><span class="modal-label">CUIT de quien transfiere</span><b>${esc(formatearCuit(cargado))}</b></div>
+        <button type="button" class="secondary" data-v-acc="cuit-cambiar">Cambiar</button></div>`;
+    }
+    return `<form class="comp-cuit" data-v-cuit novalidate>
+        <label for="compCuit" class="modal-label">CUIT de quien transfiere</label>
+        <div class="comp-cuit-fila">
+          <input type="text" id="compCuit" class="modal-input" inputmode="numeric" autocomplete="off" placeholder="00-00000000-0" value="${esc(e.texto)}" aria-describedby="compCuitError"${e.error ? ' aria-invalid="true"' : ''}>
+          <button type="submit" class="primary"${e.guardando ? ' disabled' : ''}>${e.guardando ? 'Guardando…' : 'Guardar'}</button>
+        </div>
+        <p id="compCuitError" class="comp-error" role="alert">${esc(e.error)}</p>
+        ${e.editando ? '<div class="comp-cuit-pie"><button type="button" data-v-acc="cuit-cancelar">Cancelar</button><button type="button" data-v-acc="cuit-quitar">Quitar el CUIT</button></div>'
+          : '<p class="comp-cuit-nota">El comprobante no lo muestra. Si lo tenés, cargalo acá.</p>'}
+      </form>`;
+  }
+
+  async function cuitEnviar(cuit) {
+    const c = visor.lista[visor.i];
+    const e = visor.cuit;
+    if (e.guardando) return;
+    e.error = cuit === null ? '' : errorCuit(cuit);
+    if (!e.error) {
+      e.guardando = true;
+      visorPintar();
+      const ok = await guardarCuit(c, cuit);
+      e.guardando = false;
+      if (ok) { e.editando = false; e.texto = ''; } else e.error = 'No se pudo guardar. Probá de nuevo.';
+    }
+    if (!visor.abierto || visor.cuit !== e) return;
+    visorPintar();
+    const foco = e.error ? $('compCuit') : visor.el.querySelector('[data-v-acc="cuit-cambiar"]') || $('compCuit');
+    if (foco) foco.focus();
   }
 
   function datosPedido(c, p) {
@@ -505,8 +594,17 @@
 
   async function visorAccion(btn) {
     const c = visor.lista[visor.i];
-    btn.disabled = true;
     const acc = btn.dataset.vAcc;
+    if (acc === 'cuit-quitar') return cuitEnviar(null);
+    if (acc === 'cuit-cambiar' || acc === 'cuit-cancelar') {
+      const editando = acc === 'cuit-cambiar';
+      Object.assign(visor.cuit, { editando, error: '', texto: editando ? formatearCuit(cuits[c.id].cuit) : '' });
+      visorPintar();
+      if (editando) $('compCuit').select();
+      else visor.el.querySelector('[data-v-acc="cuit-cambiar"]').focus();
+      return;
+    }
+    btn.disabled = true;
     if (acc === 'asignar') await asignar(c, btn.dataset.pedido);
     else if (acc === 'quitar') await corregir(c.id, {}, 'Pasó a «Sin pedido»');
     else await corregir(c.id, { descartado: true }, 'Quitado de la bandeja');
@@ -555,7 +653,7 @@
       e.preventDefault();
       e.stopPropagation();
       if (zoomEl && !zoomEl.hidden) cerrarZoom(); else cerrarModal(ventana);
-    } else if (ventana === visor.el && !e.target.matches('select') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    } else if (ventana === visor.el && !e.target.matches('select, input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
       visorMover(e.key === 'ArrowLeft' ? -1 : 1);
     }

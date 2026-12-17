@@ -14,6 +14,10 @@ Qué se guarda:
   transferencia, CBU/CVU, operación, bancos, montos con `$`...). Las fotos de otras cosas
   (productos, lugares) no se guardan. Si es dudosa, se guarda igual para no perder un pago.
   Se marcan como **Comprobante de pago**.
+- **Un aviso si no se detecta el CUIT de quien hace la transferencia** (no figura, solo está el del receptor o no
+  dice de quién es): `lineas/<línea>/imgsIdx/{comprobante}/sinCuitEmisor: true`. Si se detecta, no se guarda nada:
+  ni el aviso ni el CUIT. Las reglas están en `cuitEmisor.js`. Desde el Historial de la caja o Control de
+  Transferencias se puede cargar a mano: queda en `lineas/<línea>/cuitManual/{comprobante}` y se borra junto con la foto.
 - **Tus remitos**: las fotos o documentos que mandás desde el 11 7646-0030 y que son remitos o
   comprobantes de envío (Vía Cargo, Flecha Carga, Andreani, Correo Argentino, encomiendas, despachos...).
   Se marcan como **Remito** y nunca cuentan como comprobante de pago. Tus otras fotos no se guardan,
@@ -149,7 +153,7 @@ El mismo instalador sirve para todas las líneas (hasta **3 por PC**). Las tres 
 
 ```
 lineas/
-  envios/    chats/  imgs/  imgsIdx/  asigManual/  despachos/  info/
+  envios/    chats/  imgs/  imgsIdx/  asigManual/  cuitManual/  despachos/  info/
   munro/     (igual, con aliasEnvios/ en vez de despachos/)
   caseros/   (igual que munro)
 actualizacion     aviso de versión nueva (común a todas las PCs)

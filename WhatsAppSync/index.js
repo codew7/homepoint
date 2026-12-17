@@ -44,6 +44,7 @@ const pino = require('pino');
 const sharp = require('sharp');
 const { initializeApp, cert } = require('firebase-admin/app');
 const { getDatabase } = require('firebase-admin/database');
+const { cuitDelEmisor } = require('./cuitEmisor');
 
 // Instalado, la app de bandeja (app/main.js) lanza un motor por cada linea de
 // WhatsApp, con WAS_DATOS apuntando a la carpeta de esa linea
@@ -1225,10 +1226,14 @@ async function textoDePdf(buffer) {
   // guarda solo si es un comprobante de pago del cliente o un remito mio:
   //   chats/{tel}/msgs/{id} { t, yo, tipo, tx, img:true, cat, comp? }
   //   imgs/{tel}/{id}       { t, d }   (d = JPEG en base64)
-  //   imgsIdx/{id}          { tel, t, doc, cat, comp?, yo?, rv } (indice
+  //   imgsIdx/{id}          { tel, t, doc, cat, comp?, monto?, sinCuitEmisor?, yo?, rv } (indice
   //                         liviano: borrar las viejas y el aviso de
   //                         comprobante en pendientes, que ignora los remitos)
   // cat = 'pago' (del cliente; comp = 'si' | 'duda') | 'remito' (mio).
+  // sinCuitEmisor = true si no se detecto el CUIT de quien transfiere (ver
+  // cuitEmisor.js). Si se detecto, el campo no existe y el CUIT no se guarda.
+  // El que se carga a mano (Historial de la caja o Control de Transferencias) va
+  // en cuitManual/{id} = { cuit, t, por }; aca solo se borra junto con la foto.
   // Las imagenes van separadas de los mensajes para que abrir un chat no las
   // descargue: el visor pide cada una cuando la muestra.
   // -------------------------------------------------------------------
@@ -1336,6 +1341,12 @@ async function textoDePdf(buffer) {
     if (cat === 'pago') {
       const monto = montoDeComprobante(texto);
       if (monto) { reg.monto = monto; indice.monto = monto; }
+      // Si no se detecta el CUIT de quien transfiere (no figura o hay dudas) se
+      // marca, para que otra aplicacion lo avise. El CUIT en si no se guarda.
+      // El texto propio de un PDF viene sin renglones, que hacen falta para
+      // saber de quien es cada CUIT: se lee de la imagen.
+      const cuit = cuitDelEmisor(a.clase === 'pdf' ? await textoDeImagen(fuente) : texto);
+      if (!cuit) indice.sinCuitEmisor = true;
     }
     if (paginas > 1) reg.paginas = paginas;
     const upd = {
@@ -1380,13 +1391,15 @@ async function textoDePdf(buffer) {
       const corte = Date.now() - CFG.DIAS_FOTOS * 86400000;
       const snap = await db.ref('imgsIdx').orderByChild('t').endAt(corte).limitToFirst(500).once('value');
       const upd = {};
+      let n = 0;
       snap.forEach(x => {
         const v = x.val() || {};
+        n++;
         upd['imgsIdx/' + x.key] = null;
+        upd['cuitManual/' + x.key] = null;   // el CUIT cargado a mano, si tenia
         if (v.tel) upd['imgs/' + v.tel + '/' + x.key] = null;
       });
-      const n = Object.keys(upd).length / 2;
-      if (n) { await db.ref().update(upd); log('Fotos viejas borradas:', Math.round(n)); }
+      if (n) { await db.ref().update(upd); log('Fotos viejas borradas:', n); }
     } catch (e) { log('Error borrando fotos viejas:', e.message); }
   }
   setTimeout(borrarFotosViejas, 60000);
