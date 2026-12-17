@@ -89,7 +89,7 @@
       if (!esComprobantePago(v)) continue;
       const c = {
         id, tel: String(v.tel), t: Number(v.t) || 0, monto: Number(v.monto) || 0,
-        comp: v.comp || '', verif: v.verif || null, conf: ''
+        comp: v.comp || '', verif: v.verif || null, conf: '', sinCuit: !!v.sinCuitEmisor
       };
       const m = (manual || {})[id];
       let pedido = null;
@@ -160,7 +160,46 @@
     return Math.floor(min / 60) + ' h';   // la hora exacta está en el título
   }
 
+  // ------------------------------------------------ CUIT del emisor --
+  // WhatsAppSync marca sinCuitEmisor cuando el comprobante no muestra el CUIT de
+  // quien transfiere; se carga a mano y va a cuitManual/{id} = { cuit, t, por }.
+
+  // 11 números y dígito verificador correcto (igual que WhatsAppSync/cuitEmisor.js)
+  function cuitValido(cuit) {
+    if (!/^(2[03-7]|3[034])\d{9}$/.test(cuit)) return false;
+    const resto = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2].reduce((s, p, i) => s + p * Number(cuit[i]), 0) % 11;
+    return resto !== 1 && Number(cuit[10]) === (resto === 0 ? 0 : 11 - resto);
+  }
+
+  function soloDigitos(s) { return String(s || '').replace(/\D/g, ''); }
+
+  // "27241492368" -> "27-24149236-8". Sirve también a medio escribir.
+  function formatearCuit(s) {
+    const d = soloDigitos(s).slice(0, 11);
+    if (d.length <= 2) return d;
+    return d.slice(0, 2) + '-' + d.slice(2, 10) + (d.length > 10 ? '-' + d.slice(10) : '');
+  }
+
+  // Pone los guiones mientras se escribe, sin mover el cursor de lugar
+  function mascaraCuit(input) {
+    const antes = soloDigitos(input.value.slice(0, input.selectionStart)).length;
+    const nuevo = formatearCuit(input.value);
+    if (nuevo === input.value) return;
+    input.value = nuevo;
+    let pos = 0;
+    for (let n = 0; pos < nuevo.length && n < antes; pos++) if (nuevo[pos] !== '-') n++;
+    input.setSelectionRange(pos, pos);
+  }
+
+  // Por qué no se puede guardar lo escrito ('' si está bien)
+  function errorCuit(s) {
+    const d = soloDigitos(s);
+    if (d.length !== 11) return d ? 'El CUIT tiene 11 números: hay ' + d.length + '.' : 'Escribí el CUIT.';
+    return cuitValido(d) ? '' : 'Ese CUIT no es válido: revisá los números.';
+  }
+
   const api = {
+    cuitValido, soloDigitos, formatearCuit, mascaraCuit, errorCuit,
     claveTelefono, esComprobantePago, esCancelado, llevaTransferencia, importesIguales,
     emparejar, resumir, avisoDe, haceCuanto
   };
