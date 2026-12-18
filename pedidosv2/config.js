@@ -13,3 +13,7 @@ const GOOGLE_SHEETS_CONFIG = {
   SPREADSHEET_ID: "1cD50d0-oSTogEe9tYo9ABUSP1ONCy3SAV92zsYYIG84",
   RANGO: "Lista!A2:Z"
 };
+
+// Direccion del Apps Script que envia el correo "no pudimos contactarte".
+// Como obtenerla: correoContacto/LEEME.md
+const CORREO_CONTACTO_URL = "https://script.google.com/macros/s/AKfycbxI2uwPfN47GxbjSkBYOujSdSmYMWrlyOcwBGOf81NZ40vEAhSp_9vu4lDob63J37FadA/exec";

@@ -7,7 +7,9 @@
 //   asigManual/{id}   = { pedido?, t, por, descartado? } corrección a mano
 //   cuitManual/{id}   = { cuit, t, por } CUIT de quien transfiere, cargado a mano
 //                       cuando el índice trae sinCuitEmisor (no se pudo leer)
-//   info/estado       = { con, qr, desde, t, ult } latido de WhatsAppSync
+//   info/estado       = { con, qr, desde, t, ult, ctl } latido de WhatsAppSync
+//   control/pedido    = { tipo: 'reiniciar', id, t, por } reinicia esa línea
+//   control/res       = { id, ok, msg } lo que contesta WhatsAppSync
 //
 // Este módulo muestra en cada pedido si llegó el comprobante, deja verlo y
 // junta los que no son de ningún pedido en la bandeja "Sin pedido". Lo carga
@@ -125,7 +127,7 @@
     };
     escuchar(ref('imgsIdx').orderByChild('t').startAt(hoy.getTime()), v => { indice = v || {}; });
     escuchar(ref('asigManual'), v => { manual = v || {}; });
-    escuchar(ref('info/estado'), v => { info = v; });
+    escuchar(ref('info/estado'), v => { info = v; revisarReinicio(); });
     // Si sólo falla ésta (reglas sin publicar), los comprobantes se ven igual
     const rCuit = ref('cuitManual');
     refs.push([rCuit, rCuit.on('value', s => { cuits = s.val() || {}; actualizarEstado(); }, err => {
@@ -280,6 +282,7 @@
     const con = $('compConectarBtn');
     con.hidden = estado !== 'login' && estado !== 'error';
     con.lastElementChild.textContent = estado === 'error' ? 'Reintentar comprobantes' : 'Conectar comprobantes';
+    $('compReiniciarBtn').hidden = !listo;
   }
 
   // "No llegó" no es lo mismo que "no está funcionando"
@@ -357,6 +360,139 @@
     avisoEl.classList.add('visible');
     clearTimeout(avisoTimer);
     avisoTimer = setTimeout(() => avisoEl.classList.remove('visible'), 6000);
+  }
+
+  // --------------------------------------------- reiniciar la conexión --
+  // Lo mismo que "Reiniciar conexión" de pedidosv2 (controlWhatsapp.js), pero
+  // sólo para la línea de esta sucursal. Renueva la conexión de esta pantalla
+  // y le pide a WhatsAppSync que se reinicie; la vinculación del celular no se
+  // toca. Las reglas lo permiten a los de cajas/<uid> (habilitar-alias.bat).
+  const REINICIO_MAX_MS = 90000;
+  let reiniciarEl = null;
+  let reinicio = null;             // en curso: { id, desdeAntes, vence, res, refRes, reloj }
+  let finReinicio = null;          // cómo terminó el último: { nivel, texto }
+
+  // Por qué no se puede pedir ahora ('' = se puede)
+  function trabaReinicio() {
+    if (!info || !info.t) return 'La PC con WhatsAppSync todavía no informó su estado.';
+    if (Date.now() - info.t > LATIDO_VIEJO_MS) {
+      return 'La PC con WhatsAppSync no responde desde las ' + horaDe(info.t) + '. Revisá que esté prendida, con internet y con el programa abierto: eso no se arregla desde acá.';
+    }
+    return info.ctl ? '' : 'WhatsAppSync está desactualizado y no acepta el reinicio. Avisale al administrador.';
+  }
+
+  function pintarReinicio() {
+    $('compReiniciarBtn').classList.toggle('is-curso', !!reinicio);
+    if (!reiniciarEl) return;
+    const traba = reinicio || finReinicio ? '' : trabaReinicio();
+    const cartel = reinicio ? { nivel: 'amarillo', texto: 'Reiniciando… Tarda unos 30 segundos. Podés cerrar esta ventana y seguir trabajando.' }
+      : finReinicio || (traba ? { nivel: 'rojo', texto: traba } : null);
+    const el = $('compReiniciarCartel');
+    el.hidden = !cartel;
+    el.className = 'comp-cartel comp-cartel--' + (cartel ? cartel.nivel : 'amarillo');
+    el.textContent = cartel ? cartel.texto : '';
+    const pregunta = !reinicio && !finReinicio && !traba;
+    const ok = $('compReiniciarOk');
+    ok.parentElement.hidden = !pregunta;
+    const btn = reiniciarEl.querySelector('.primary');
+    btn.hidden = !pregunta;
+    btn.disabled = !ok.checked;
+    reiniciarEl.querySelector('.btn-guardar').textContent = pregunta ? 'Cancelar' : 'Cerrar';
+  }
+
+  function pedirReinicio() {
+    if (!reiniciarEl) {
+      reiniciarEl = crearModal('compReiniciarModal', 'Reiniciar comprobantes', CABECERA('Reiniciar comprobantes') +
+        `<p class="comp-texto">Usá esta función <b>sólo si los comprobantes no se muestran o no se cargan solos</b> cuando los clientes los envían. Durante unos 30 segundos no van a entrar comprobantes nuevos en ninguna caja de esta sucursal. No se borra nada.</p>
+        <p id="compReiniciarCartel" class="comp-cartel" role="status" hidden></p>
+        <label class="comp-confirmo"><input type="checkbox" id="compReiniciarOk"><span>Confirmo que los comprobantes no se están mostrando o cargando.</span></label>
+        <div class="modal-acciones">
+          <button type="button" class="primary">Reiniciar conexión</button>
+          <button type="button" class="btn-guardar" data-comp-cerrar>Cancelar</button>
+        </div>`);
+      $('compReiniciarOk').addEventListener('change', pintarReinicio);
+      reiniciarEl.querySelector('.primary').addEventListener('click', reiniciar);
+    }
+    $('compReiniciarOk').checked = false;
+    finReinicio = null;
+    pintarReinicio();
+    abrirModal(reiniciarEl, reiniciarEl.querySelector('.btn-guardar'));
+  }
+
+  function terminarReinicio(nivel, texto) {
+    const r = reinicio;
+    if (!r) return;
+    reinicio = null;
+    clearInterval(r.reloj);
+    if (r.refRes) r.refRes.off();
+    finReinicio = { nivel, texto };
+    pintarReinicio();
+    if (!abierto(reiniciarEl)) avisar(texto);
+  }
+
+  // ¿Ya volvió? Se mira con cada dato que llega y con el reloj
+  function revisarReinicio() {
+    const r = reinicio;
+    if (!r) return;
+    if (r.res && !r.res.ok) { terminarReinicio('rojo', r.res.msg || 'No se pudo reiniciar. Probá de nuevo.'); return; }
+    if (r.res && info && info.desde !== r.desdeAntes && (info.con || info.qr)) {
+      if (info.con) terminarReinicio('verde', 'Listo: los comprobantes están conectados de nuevo.');
+      else terminarReinicio('rojo', 'Se reinició, pero hay que volver a vincular el WhatsApp. Avisale al administrador.');
+      return;
+    }
+    if (Date.now() > r.vence) {
+      terminarReinicio('rojo', r.res ? 'La PC recibió el pedido, pero todavía no volvió a conectarse. Esperá un minuto más.'
+        : 'La PC con WhatsAppSync no contestó. Revisá que esté prendida, con internet y con el programa abierto.');
+    }
+  }
+
+  // Corta y vuelve a abrir la conexión con la base de WhatsApp (la de la caja
+  // no se toca). Espera a estar en línea: un pedido sin conexión quedaría en
+  // cola y reiniciaría más tarde, cuando ya nadie lo espera.
+  function reconectarBase() {
+    const base = app.database();
+    base.goOffline();
+    base.goOnline();
+    return new Promise((bien, mal) => {
+      const r = base.ref('.info/connected');
+      const fin = f => { clearTimeout(tope); r.off('value', oir); f(); };
+      const oir = s => { if (s.val()) fin(bien); };
+      const tope = setTimeout(() => fin(() => mal({ code: 'sin-conexion' })), 12000);
+      r.on('value', oir);
+    });
+  }
+
+  async function reiniciar() {
+    if (reinicio || trabaReinicio() || !$('compReiniciarOk').checked) { pintarReinicio(); return; }
+    const r = reinicio = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      desdeAntes: info.desde, vence: Date.now() + REINICIO_MAX_MS, res: null, refRes: null,
+      reloj: setInterval(revisarReinicio, 2000)
+    };
+    pintarReinicio();
+    reiniciarEl.querySelector('.btn-guardar').focus();
+    try {
+      await reconectarBase();
+      if (reinicio !== r) return;
+      const por = (global.UsuarioActivo && UsuarioActivo.actual()) || (app.auth().currentUser || {}).email || '';
+      await ref('control/pedido').set({
+        tipo: 'reiniciar', id: r.id, t: firebase.database.ServerValue.TIMESTAMP, por: ('Caja · ' + por).slice(0, 120)
+      });
+      if (typeof regHistorial === 'function') regHistorial('Reinició la conexión de comprobantes');
+      if (reinicio !== r) return;
+      r.refRes = ref('control/res');
+      r.refRes.on('value', s => {
+        const v = s.val();
+        if (v && v.id === r.id) { r.res = v; revisarReinicio(); }
+      }, err => console.warn('Comprobantes: no se pudo leer la respuesta', err && err.code));
+    } catch (err) {
+      if (reinicio !== r) return;
+      console.error('Comprobantes: no se pudo reiniciar', err);
+      const code = err && err.code;
+      terminarReinicio('rojo', code === 'PERMISSION_DENIED' ? 'Este usuario todavía no está habilitado para reiniciar. Pedíselo al administrador.'
+        : code === 'sin-conexion' ? 'Esta PC no tiene conexión con WhatsApp. Revisá internet y probá de nuevo.'
+        : 'No se pudo reiniciar. Probá de nuevo.');
+    }
   }
 
   // ------------------------------------------------- ventana: contraseña --
@@ -647,7 +783,7 @@
 
   // En captura, para que Escape no llegue a otros atajos de la página
   document.addEventListener('keydown', e => {
-    const ventana = abierto(visor.el) ? visor.el : abierto(claveEl) ? claveEl : null;
+    const ventana = abierto(visor.el) ? visor.el : abierto(claveEl) ? claveEl : abierto(reiniciarEl) ? reiniciarEl : null;
     if (!ventana) return;
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -667,6 +803,7 @@
     });
     $('compSinBtn').addEventListener('click', () => { filtroSin = !filtroSin; aplicarFiltros(); });
     $('compSueltosBtn').addEventListener('click', () => visorAbrir('sueltos'));
+    $('compReiniciarBtn').addEventListener('click', pedirReinicio);
     $('compConectarBtn').addEventListener('click', () => {
       if (estado === 'error' && app.auth().currentUser) { suscribir(); repintar(); } else pedirClave();
     });

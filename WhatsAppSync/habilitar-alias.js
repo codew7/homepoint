@@ -1,7 +1,7 @@
 'use strict';
 // ---------------------------------------------------------------------
-// Elige que usuarios de la caja pueden mandar el alias por WhatsApp desde el
-// Historial (doble clic en habilitar-alias.bat):
+// Elige que usuarios de la caja pueden mandar el alias por WhatsApp y reiniciar
+// la conexion de comprobantes desde el Historial (doble clic en habilitar-alias.bat):
 //   1. Publica las reglas de database.rules.json, si cambiaron (antes guarda
 //      una copia de las que habia en reglas-anteriores.json).
 //   2. Muestra los usuarios del proyecto de WhatsApp y anota los elegidos en
@@ -64,7 +64,7 @@ function preguntar(texto) {
   usuarios.sort((a, b) => a.email.localeCompare(b.email));
   const permisos = (await db.ref('cajas').once('value')).val() || {};
 
-  console.log('\nUsuarios que entraron al WhatsApp del local ([x] = puede mandar el alias):\n');
+  console.log('\nUsuarios que entraron al WhatsApp del local ([x] = puede mandar el alias y reiniciar los comprobantes):\n');
   usuarios.forEach((u, i) => console.log(
     String(i + 1).padStart(3) + '. [' + (permisos[u.uid] ? 'x' : ' ') + '] ' + u.email +
     '   (creado ' + fecha(u.metadata.creationTime) + ', última vez ' + fecha(u.metadata.lastSignInTime) + ')'));

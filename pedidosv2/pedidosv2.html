@@ -1722,6 +1722,13 @@
     }
     .pv-opcional-btn:hover { background: var(--ok-soft); border-color: var(--ok-ring); color: var(--ok); }
 
+    /* Correo "no pudimos contactarte": boton directo y constancia de envio */
+    .pv-correo { margin-top: -10px; flex: none; }
+    .pv-correo[hidden] { display: none; }
+    .pv-correo .pv-opcional-btn { margin-top: 0; }
+    .pv-correo-enviado { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+    .pv-correo .pv-opcional-btn + .pv-correo-enviado { margin-top: 6px; }
+
     /* Comprobantes de pago asignados al pedido (WhatsAppSync) */
     .pv-comp { margin-top: -10px; flex: none; border: 1px solid var(--line); border-radius: var(--r2); padding: 8px; }
     .pv-comp[hidden] { display: none; }
@@ -7210,6 +7217,7 @@
             <div class="msg-dropdown" id="msgDropdown">
               <a class="msg-dropdown-item disabled" id="dockPeekWa" target="_blank" rel="noopener" title="Sin tel&eacute;fono"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.5 9.3 9.3 0 0 1-3.3-.6L3 21l1.7-5A8.3 8.3 0 0 1 4 11.5 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"></path></svg><span>Abrir chat</span></a>
               <div class="msg-dropdown-item" data-msg="1"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg><span>Saludo inicial</span></div>
+              <div class="msg-dropdown-item" data-msg="4" title="Le env&iacute;a al cliente un correo con el link a su pedido y nuestro WhatsApp"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2"></rect><polyline points="3.5 7 12 13 20.5 7"></polyline></svg><span>Correo: no pudimos contactarte</span></div>
               <div class="msg-dropdown-item" data-msg="2"><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="2" x2="12" y2="22"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg><span>Cotizaci&oacute;n</span></div>
               <div class="msg-dropdown-item msg-toggle" id="msgToggleValidez" role="switch" aria-checked="false" title="Agrega &quot;Cotizaci&oacute;n v&aacute;lida por 24 horas&quot; al final de la cotizaci&oacute;n. Vale para todos los vendedores."><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 7v5l3 2"></path></svg><span>Validez 24 h</span><span class="mt-sw" aria-hidden="true"></span></div>
               <div class="msg-dropdown-item msg-toggle" id="msgToggleFaltantes" role="switch" aria-checked="true" title="Agrega &quot;Si al preparar tu pedido alg&uacute;n art&iacute;culo no estuviera disponible...&quot; al final de la cotizaci&oacute;n (solo si quedan art&iacute;culos sin separar). Vale para todos los vendedores."><svg class="mi-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg><span>Aviso faltantes</span><span class="mt-sw" aria-hidden="true"></span></div>
@@ -9407,6 +9415,8 @@
         ? '<a class="cli-wa" href="' + whatsappLink + '" target="_blank" rel="noopener" title="Abrir WhatsApp">' + IC_CHAT + '</a>'
         : '<span class="cli-wa disabled" title="Sin teléfono">' + IC_CHAT + '</span>';
       panel += '</div>';
+      const correoHtml = pvCorreoContactoHtml(pedidoActual);
+      panel += '<div class="pv-correo" id="pvCorreoContacto"' + (correoHtml ? '' : ' hidden') + '>' + correoHtml + '</div>';
       panel += '<button type="button" class="pv-opcional-btn pv-opcional-btn--pegado" onclick="abrirPedidosCliente()">' + IC_LISTA + '<span>Pedidos de este cliente</span></button>';
       if (waDb && waClaveTelefono(cliente.telefono)) {
         panel += '<button type="button" class="pv-opcional-btn pv-opcional-btn--pegado" onclick="abrirChatWhatsapp()">' + IC_CHAT + '<span>Archivos de WhatsApp</span></button>';
@@ -20871,6 +20881,10 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         return;
       }
 
+      // Tambien antes de los guards de telefono: es justamente para cuando el
+      // telefono falta o no sirve.
+      if (tipo === '4') { pvEnviarCorreoContacto(); return; }
+
       const cliente = pedidoActual.cliente;
       const nombreCliente = cliente.nombre || 'Cliente';
       const telefono = cliente.telefono;
@@ -20897,6 +20911,107 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         msg = pvBuildCotizacionTexto();
       }
       window.open('https://api.whatsapp.com/send/?phone=' + tel + '&text=' + encodeURIComponent(msg), '_blank');
+    }
+
+    // ==========================================
+    // CORREO "NO PUDIMOS CONTACTARTE"
+    // ==========================================
+    // Lo envia un Google Apps Script desde la cuenta de Gmail de la empresa
+    // (correoContacto/Codigo.gs). Aca solo viajan el id del pedido y la sesion:
+    // el destinatario y el texto los resuelve el script.
+    const CORREO_TIMEOUT_MS = 30000;
+    let correoEnviando = false;
+
+    function pvCorreoValido(email) {
+      return /^[^\s@,;:<>()"]+@[^\s@,;:<>()"]+\.[^\s@,;:<>()"]+$/.test(email);
+    }
+
+    function pvCorreoFecha(ts) {
+      return new Date(ts).toLocaleString('es-AR', {
+        day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+      }).replace(',', '');
+    }
+
+    // El boton directo aparece solo si el telefono falta o esta incompleto (menos
+    // de 10 digitos); en el resto de los casos se envia desde el menu.
+    function pvCorreoContactoHtml(pedido) {
+      const c = pedido.cliente || {};
+      const enviado = pedido.correoContacto;
+      const telIncompleto = String(c.telefono || '').replace(/\D/g, '').length < 10;
+      let h = '';
+      if (telIncompleto && pvCorreoValido(String(c.email || '').trim())) {
+        h += '<button type="button" class="pv-opcional-btn" onclick="pvEnviarCorreoContacto()">' + IC_SOBRE + '<span>Avisar por correo</span></button>';
+      }
+      if (enviado && enviado.ts) {
+        h += '<div class="pv-correo-enviado" title="' + escapeHtml(enviado.email || '') + '">' + IC_SOBRE + '<span>Correo enviado el ' + pvCorreoFecha(enviado.ts) + '</span></div>';
+      }
+      return h;
+    }
+
+    async function pvEnviarCorreoContacto() {
+      if (correoEnviando || !pedidoId || !pedidoActual) return;
+      const url = typeof CORREO_CONTACTO_URL === 'string' ? CORREO_CONTACTO_URL : '';
+      if (!url) { showToast('Falta configurar el envío de correos'); return; }
+
+      // Se fija el pedido ahora: el operador puede abrir otro durante el envio.
+      const id = pedidoId;
+      const email = String((pedidoActual.cliente || {}).email || '').trim();
+      if (!pvCorreoValido(email)) { showToast('El pedido no tiene un correo válido'); return; }
+
+      const previo = pedidoActual.correoContacto;
+      const yaEnviado = !!(previo && previo.ts);
+      const si = await confirmarAccion({
+        tono: 'ok',
+        icono: IC_SOBRE,
+        titulo: yaEnviado ? '¿Volver a enviar el correo?' : '¿Enviar correo al cliente?',
+        texto: (yaEnviado ? 'Ya se envió el ' + pvCorreoFecha(previo.ts) + '. ' : '') +
+          'Se le avisa a ' + email + ' que no pudimos contactarlo, con el link a su pedido y nuestro WhatsApp.',
+        confirmar: yaEnviado ? 'Volver a enviar' : 'Enviar'
+      });
+      if (!si || correoEnviando) return;
+
+      correoEnviando = true;
+      showToast('Enviando correo...');
+      const corte = new AbortController();
+      const reloj = setTimeout(() => corte.abort(), CORREO_TIMEOUT_MS);
+      let pedidoALaRed = false;
+      try {
+        const user = firebase.auth().currentUser;
+        if (!user) { showToast('Volvé a iniciar sesión'); return; }
+        const token = await user.getIdToken();
+        pedidoALaRed = true;
+        // Sin Content-Type propio: como text/plain el navegador no hace la
+        // consulta previa de CORS, que Apps Script no sabe contestar.
+        const res = await fetch(url, {
+          method: 'POST',
+          body: JSON.stringify({ pedidoId: id, token }),
+          signal: corte.signal
+        });
+        const r = await res.json();
+        if (!r.ok) { showToast(r.error || 'No se pudo enviar el correo'); return; }
+
+        const registro = { ts: Date.now(), email: r.email || email };
+        showToast('Correo enviado a ' + registro.email);
+        if (pedidoId === id && pedidoActual) {
+          pedidoActual.correoContacto = registro;
+          const caja = document.getElementById('pvCorreoContacto');
+          if (caja) { caja.innerHTML = pvCorreoContactoHtml(pedidoActual); caja.hidden = false; }
+          marcarEsperandoRespuesta();
+        }
+        db.ref('pedidos/' + id + '/correoContacto').set(registro).catch(err => {
+          console.error('Correo enviado, pero no se pudo registrar:', err);
+          showToast('Correo enviado, pero no se pudo registrar en el pedido');
+        });
+      } catch (err) {
+        console.error('Error enviando el correo de contacto:', err);
+        // Si la solicitud ya habia salido, el correo pudo enviarse igual.
+        showToast(pedidoALaRed
+          ? 'Sin confirmación. Revisá "Enviados" en Gmail antes de repetir'
+          : 'No se pudo enviar el correo');
+      } finally {
+        clearTimeout(reloj);
+        correoEnviando = false;
+      }
     }
 
     // ==========================================

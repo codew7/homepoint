@@ -270,6 +270,11 @@ permiso al administrador y publica las reglas de `database.rules.json` (guarda l
 anteriores en `reglas-anteriores.json`). Para quitárselo a alguien:
 `node habilitar-control.js --quitar email`.
 
+**Desde la caja:** el Historial tiene, al final de la barra de filtros, un botón
+discreto (flecha circular) que hace solo el **Reiniciar** de la línea de esa sucursal.
+Lo pueden usar los usuarios habilitados con `habilitar-alias.bat`, que también
+publica las reglas. No sirve para la línea Envíos, ni para desvincular o ver el QR.
+
 El QR está en la base solo mientras esa ventana está abierta, y solo lo pueden leer
 los administradores.
 
