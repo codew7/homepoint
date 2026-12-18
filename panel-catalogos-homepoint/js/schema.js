@@ -20,7 +20,7 @@ export const CATALOGOS = {
         tieneOfertas: true,
         defaults: {
             minimo: { monto: 50000, unidades: 0 },
-            descuento: { habilitado: true, umbral: 100000, unidades: 5, porcentaje: 10 }
+            descuento: { habilitado: true, umbral: 200000, unidades: 5, porcentaje: 10 }
         },
         whatsapp: [
             { clave: 'munro', etiqueta: 'Atención al público · Munro', ayuda: 'Menú de WhatsApp, pie de página y pedidos de retiro en Munro.', original: '5491121891006' },
