@@ -13,25 +13,12 @@
 (function (global) {
   'use strict';
 
+  // Teléfono escrito de cualquier forma (11, 15, 011, +54 9…): comprobantesLogica.js
+  const { telefonoDe } = typeof module !== 'undefined' && module.exports ? require('./comprobantesLogica.js') : global.ComprobantesLogica;
+
   const RE_ALIAS_CBU = /^[A-Z0-9.-]{6,22}$/;   // igual que en las reglas y en envioAlias.js
   const SIN_RESPUESTA_MS = 30000;
   const LATIDO_VIEJO_MS = 15 * 60000;
-
-  // "011 15-2189-1006", "+54 9 11 2189 1006", "2189-1006" -> "1121891006".
-  // '' si no es un número argentino.
-  function telefonoDe(texto) {
-    let d = String(texto || '').replace(/\D/g, '').replace(/^00/, '');
-    if (d.length > 10 && d.startsWith('54')) d = d.slice(2);
-    if (d.length > 10 && d.startsWith('9')) d = d.slice(1);
-    d = d.replace(/^0/, '');
-    if (d.length === 12) {            // con el 15 después del código de área
-      const n = d.startsWith('1115') ? 2 : [3, 4].find(k => d.slice(k, k + 2) === '15');
-      if (n) d = d.slice(0, n) + d.slice(n + 2);
-    }
-    if (d.length === 10 && d.startsWith('15')) d = '11' + d.slice(2);
-    if (d.length === 8) d = '11' + d;
-    return /^(11\d{8}|[23]\d{9})$/.test(d) ? d : '';
-  }
 
   function telefonoVisible(d) {
     return d.startsWith('11') ? '11 ' + d.slice(2, 6) + '-' + d.slice(6) : d.slice(0, 3) + ' ' + d.slice(3, 6) + '-' + d.slice(6);
@@ -124,8 +111,9 @@
     });
   }
 
-  // El reloj "esperando comprobante" arranca cuando WhatsAppSync confirma. Lo
-  // anota cualquier Historial abierto, por si el que lo envió ya se cerró.
+  // Deja la hora del envío en el pedido: ayuda a reconocer el comprobante
+  // (comprobantesLogica.js). Lo anota cualquier Historial abierto, por si el que
+  // lo envió ya se cerró.
   function anotarEnviados() {
     Object.entries(envios).forEach(([id, e]) => {
       const p = pedidosCache[id];
@@ -322,5 +310,12 @@
     });
   });
 
-  global.AliasDirecto = { botonHtml };
+  // Cuándo salió el alias por este medio (0 si no salió). De acá arranca el
+  // reloj "esperando comprobante" del Historial; el envío a mano no lo muestra.
+  function enviadoEn(id) {
+    const e = envios[id];
+    return e && e.estado === 'enviado' ? Number(e.enviadoEn) || 0 : 0;
+  }
+
+  global.AliasDirecto = { botonHtml, enviadoEn };
 })(typeof window !== 'undefined' ? window : globalThis);

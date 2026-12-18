@@ -3,11 +3,13 @@
 // un proyecto de Firebase aparte, dentro del nodo de su línea:
 //   imgsIdx/{id}      = { tel, t, monto, comp, cat, yo, pedido, conf, metodo, verif }
 //                       índice liviano, sin la imagen
-//   imgs/{tel}/{id}/d = la imagen (JPG en base64); se baja sólo al abrirla
+//   imgs/{tel}/{id}/d = la imagen (JPG en base64); se baja apenas llega
 //   asigManual/{id}   = { pedido?, t, por, descartado? } corrección a mano
 //   cuitManual/{id}   = { cuit, t, por } CUIT de quien transfiere, cargado a mano
 //                       cuando el índice trae sinCuitEmisor (no se pudo leer)
-//   info/estado       = { con, qr, desde, t, ult } latido de WhatsAppSync
+//   info/estado       = { con, qr, desde, t, ult, ctl } latido de WhatsAppSync
+//   control/pedido    = { tipo: 'reiniciar', id, t, por } reinicia esa línea
+//   control/res       = { id, ok, msg } lo que contesta WhatsAppSync
 //
 // Este módulo muestra en cada pedido si llegó el comprobante, deja verlo y
 // junta los que no son de ningún pedido en la bandeja "Sin pedido". Lo carga
@@ -45,7 +47,7 @@
   let recienConectado = false;     // acaba de poner la contraseña: se le confirma
   let vistos = null;               // comprobantes ya mostrados (para animar sólo los nuevos)
   const nuevos = new Map();        // id -> hora en que apareció
-  const fotos = new Map();         // id -> url | null (ya no está)
+  const fotos = new Map();         // id -> url
   const fotosPend = new Map();
 
   const $ = id => document.getElementById(id);
@@ -125,7 +127,7 @@
     };
     escuchar(ref('imgsIdx').orderByChild('t').startAt(hoy.getTime()), v => { indice = v || {}; });
     escuchar(ref('asigManual'), v => { manual = v || {}; });
-    escuchar(ref('info/estado'), v => { info = v; });
+    escuchar(ref('info/estado'), v => { info = v; revisarReinicio(); });
     // Si sólo falla ésta (reglas sin publicar), los comprobantes se ven igual
     const rCuit = ref('cuitManual');
     refs.push([rCuit, rCuit.on('value', s => { cuits = s.val() || {}; actualizarEstado(); }, err => {
@@ -157,23 +159,97 @@
     if (visor.abierto) visorActualizar();
   }
 
+  // --------------------------------------------------------- imágenes --
+  // Se bajan solas apenas llega el comprobante, para que abran al instante, y
+  // quedan guardadas en esta PC (IndexedDB) unos días: al volver de Nuevo pedido
+  // no se bajan otra vez. Si IndexedDB falla, se bajan de Firebase y listo.
+  const GUARDADAS_MS = 2 * 86400000;
+  let almacen = null;
+  function abrirAlmacen() {
+    if (!almacen) almacen = new Promise(listo => {
+      try {
+        const r = indexedDB.open('hpComprobantes', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('fotos', { keyPath: 'id' });
+        r.onerror = () => listo(null);
+        r.onsuccess = () => { listo(r.result); limpiarAlmacen(r.result); };
+      } catch (_) { listo(null); }
+    });
+    return almacen;
+  }
+  function limpiarAlmacen(bd) {
+    try {
+      const r = bd.transaction('fotos', 'readwrite').objectStore('fotos').openCursor();
+      r.onsuccess = () => {
+        const cur = r.result;
+        if (!cur) return;
+        if (Date.now() - cur.value.t > GUARDADAS_MS) cur.delete();
+        cur.continue();
+      };
+    } catch (_) { /* se limpia la próxima vez */ }
+  }
+  function leerGuardada(id) {
+    const leer = abrirAlmacen().then(bd => bd && new Promise(listo => {
+      const r = bd.transaction('fotos').objectStore('fotos').get(id);
+      r.onsuccess = () => listo(r.result ? r.result.blob : null);
+      r.onerror = () => listo(null);
+    })).catch(() => null);
+    // Si el disco no contesta, no se espera: se baja
+    return Promise.race([leer, new Promise(listo => setTimeout(listo, 1500, null))]);
+  }
+  function guardarFoto(id, blob) {
+    abrirAlmacen().then(bd => {
+      if (bd) bd.transaction('fotos', 'readwrite').objectStore('fotos').put({ id, t: Date.now(), blob });
+    }).catch(() => {});
+  }
+
+  async function bajarFoto(c) {
+    const b64 = (await ref('imgs/' + c.tel + '/' + c.id + '/d').once('value')).val();
+    if (typeof b64 !== 'string' || !b64) return null;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: 'image/jpeg' });
+    guardarFoto(c.id, blob);
+    return blob;
+  }
+
+  // Dirección de la imagen, o null si ya no está (no se recuerda: al volver a
+  // abrirla se busca de nuevo)
   function cargarFoto(c) {
     if (fotos.has(c.id)) return Promise.resolve(fotos.get(c.id));
     if (fotosPend.has(c.id)) return fotosPend.get(c.id);
-    const p = ref('imgs/' + c.tel + '/' + c.id + '/d').once('value').then(s => {
-      const b64 = s.val();
-      let url = null;
-      if (typeof b64 === 'string' && b64) {
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-      }
-      fotos.set(c.id, url);
-      return url;
+    const p = leerGuardada(c.id).then(b => b || bajarFoto(c)).then(blob => {
+      if (!blob) return null;
+      fotos.set(c.id, URL.createObjectURL(blob));
+      return fotos.get(c.id);
     }).finally(() => fotosPend.delete(c.id));
     fotosPend.set(c.id, p);
     return p;
+  }
+
+  // Descarga por adelantado, de a pocas. La que se abre con un clic no espera
+  // esta fila: cargarFoto la pide en el momento.
+  const A_LA_VEZ = 3;
+  const INTENTOS = 3;
+  const intentos = new Map();      // id -> cuántas veces se buscó por adelantado
+  let filaFotos = [];
+  let bajando = 0;
+  function adelantarFotos() {
+    filaFotos = [...[...reparto.porPedido.values()].flat(), ...reparto.sueltos]
+      .filter(c => !fotos.has(c.id) && !fotosPend.has(c.id) && (intentos.get(c.id) || 0) < INTENTOS)
+      .sort((a, b) => b.t - a.t);
+    seguirFila();
+  }
+  function seguirFila() {
+    while (bajando < A_LA_VEZ && filaFotos.length) {
+      const c = filaFotos.shift();
+      if (fotos.has(c.id) || fotosPend.has(c.id)) continue;
+      intentos.set(c.id, (intentos.get(c.id) || 0) + 1);
+      bajando++;
+      cargarFoto(c)
+        .catch(err => console.warn('Comprobantes: no se pudo adelantar una imagen', err && err.code))
+        .finally(() => { bajando--; seguirFila(); });
+    }
   }
 
   // Guarda una corrección y ofrece deshacerla
@@ -225,6 +301,7 @@
       const ids = [...reparto.porPedido.values()].flat().map(c => c.id);
       if (vistos) ids.forEach(id => { if (!vistos.has(id)) nuevos.set(id, Date.now()); });
       vistos = new Set([...(vistos || []), ...ids]);
+      adelantarFotos();
     }
     const sin = estado === 'listo' ? keys.filter(id => sinComprobante(pedidosCache[id], id)) : [];
     pintarBarra(sin.length);
@@ -252,7 +329,9 @@
       const nuevo = lista.some(c => Date.now() - (nuevos.get(c.id) || 0) < 1500);
       return `<button type="button" class="comp-ind comp-ind--ok${r.nivel ? ' comp-ind--' + r.nivel : ''}${nuevo ? ' comp-ind--nuevo' : ''}${sinCuit ? ' comp-ind--sincuit' : ''}" data-comp-ver="${esc(id)}" title="${esc(partes.join('\n'))}" aria-label="Ver comprobante de ${esc(nombreDe(p))}. ${esc(partes.join('. '))}">${IC_RECIBO}${lista.length > 1 ? '<b>' + lista.length + '</b>' : ''}${sinCuit ? '<i class="comp-ind-cuit">CUIT</i>' : ''}</button>`;
     }
-    const enviado = Number(((p || {}).pagos || {}).aliasEnviado) || 0;
+    // Sólo si el alias salió con el envío directo: del envío a mano no se sabe
+    // si se mandó ni cuándo.
+    const enviado = global.AliasDirecto ? AliasDirecto.enviadoEn(id) : 0;
     if (!enviado || !llevaTransferencia(p) || esCancelado(p)) return '';
     return `<span class="comp-ind comp-ind--espera${estado === 'listo' ? '' : ' comp-ind--neutro'}" data-comp-desde="${enviado}" title="${esc(tituloEspera(enviado))}">${IC_RELOJ}<span>${haceCuanto(Date.now() - enviado)}</span></span>`;
   }
@@ -280,6 +359,7 @@
     const con = $('compConectarBtn');
     con.hidden = estado !== 'login' && estado !== 'error';
     con.lastElementChild.textContent = estado === 'error' ? 'Reintentar comprobantes' : 'Conectar comprobantes';
+    $('compReiniciarBtn').hidden = !listo;
   }
 
   // "No llegó" no es lo mismo que "no está funcionando"
@@ -357,6 +437,139 @@
     avisoEl.classList.add('visible');
     clearTimeout(avisoTimer);
     avisoTimer = setTimeout(() => avisoEl.classList.remove('visible'), 6000);
+  }
+
+  // --------------------------------------------- reiniciar la conexión --
+  // Lo mismo que "Reiniciar conexión" de pedidosv2 (controlWhatsapp.js), pero
+  // sólo para la línea de esta sucursal. Renueva la conexión de esta pantalla
+  // y le pide a WhatsAppSync que se reinicie; la vinculación del celular no se
+  // toca. Las reglas lo permiten a los de cajas/<uid> (habilitar-alias.bat).
+  const REINICIO_MAX_MS = 90000;
+  let reiniciarEl = null;
+  let reinicio = null;             // en curso: { id, desdeAntes, vence, res, refRes, reloj }
+  let finReinicio = null;          // cómo terminó el último: { nivel, texto }
+
+  // Por qué no se puede pedir ahora ('' = se puede)
+  function trabaReinicio() {
+    if (!info || !info.t) return 'La PC con WhatsAppSync todavía no informó su estado.';
+    if (Date.now() - info.t > LATIDO_VIEJO_MS) {
+      return 'La PC con WhatsAppSync no responde desde las ' + horaDe(info.t) + '. Revisá que esté prendida, con internet y con el programa abierto: eso no se arregla desde acá.';
+    }
+    return info.ctl ? '' : 'WhatsAppSync está desactualizado y no acepta el reinicio. Avisale al administrador.';
+  }
+
+  function pintarReinicio() {
+    $('compReiniciarBtn').classList.toggle('is-curso', !!reinicio);
+    if (!reiniciarEl) return;
+    const traba = reinicio || finReinicio ? '' : trabaReinicio();
+    const cartel = reinicio ? { nivel: 'amarillo', texto: 'Reiniciando… Tarda unos 30 segundos. Podés cerrar esta ventana y seguir trabajando.' }
+      : finReinicio || (traba ? { nivel: 'rojo', texto: traba } : null);
+    const el = $('compReiniciarCartel');
+    el.hidden = !cartel;
+    el.className = 'comp-cartel comp-cartel--' + (cartel ? cartel.nivel : 'amarillo');
+    el.textContent = cartel ? cartel.texto : '';
+    const pregunta = !reinicio && !finReinicio && !traba;
+    const ok = $('compReiniciarOk');
+    ok.parentElement.hidden = !pregunta;
+    const btn = reiniciarEl.querySelector('.primary');
+    btn.hidden = !pregunta;
+    btn.disabled = !ok.checked;
+    reiniciarEl.querySelector('.btn-guardar').textContent = pregunta ? 'Cancelar' : 'Cerrar';
+  }
+
+  function pedirReinicio() {
+    if (!reiniciarEl) {
+      reiniciarEl = crearModal('compReiniciarModal', 'Reiniciar comprobantes', CABECERA('Reiniciar comprobantes') +
+        `<p class="comp-texto">Usá esta función <b>sólo si los comprobantes no se muestran o no se cargan solos</b> cuando los clientes los envían. Durante unos 30 segundos no van a entrar comprobantes nuevos en ninguna caja de esta sucursal. No se borra nada.</p>
+        <p id="compReiniciarCartel" class="comp-cartel" role="status" hidden></p>
+        <label class="comp-confirmo"><input type="checkbox" id="compReiniciarOk"><span>Confirmo que los comprobantes no se están mostrando o cargando.</span></label>
+        <div class="modal-acciones">
+          <button type="button" class="primary">Reiniciar conexión</button>
+          <button type="button" class="btn-guardar" data-comp-cerrar>Cancelar</button>
+        </div>`);
+      $('compReiniciarOk').addEventListener('change', pintarReinicio);
+      reiniciarEl.querySelector('.primary').addEventListener('click', reiniciar);
+    }
+    $('compReiniciarOk').checked = false;
+    finReinicio = null;
+    pintarReinicio();
+    abrirModal(reiniciarEl, reiniciarEl.querySelector('.btn-guardar'));
+  }
+
+  function terminarReinicio(nivel, texto) {
+    const r = reinicio;
+    if (!r) return;
+    reinicio = null;
+    clearInterval(r.reloj);
+    if (r.refRes) r.refRes.off();
+    finReinicio = { nivel, texto };
+    pintarReinicio();
+    if (!abierto(reiniciarEl)) avisar(texto);
+  }
+
+  // ¿Ya volvió? Se mira con cada dato que llega y con el reloj
+  function revisarReinicio() {
+    const r = reinicio;
+    if (!r) return;
+    if (r.res && !r.res.ok) { terminarReinicio('rojo', r.res.msg || 'No se pudo reiniciar. Probá de nuevo.'); return; }
+    if (r.res && info && info.desde !== r.desdeAntes && (info.con || info.qr)) {
+      if (info.con) terminarReinicio('verde', 'Listo: los comprobantes están conectados de nuevo.');
+      else terminarReinicio('rojo', 'Se reinició, pero hay que volver a vincular el WhatsApp. Avisale al administrador.');
+      return;
+    }
+    if (Date.now() > r.vence) {
+      terminarReinicio('rojo', r.res ? 'La PC recibió el pedido, pero todavía no volvió a conectarse. Esperá un minuto más.'
+        : 'La PC con WhatsAppSync no contestó. Revisá que esté prendida, con internet y con el programa abierto.');
+    }
+  }
+
+  // Corta y vuelve a abrir la conexión con la base de WhatsApp (la de la caja
+  // no se toca). Espera a estar en línea: un pedido sin conexión quedaría en
+  // cola y reiniciaría más tarde, cuando ya nadie lo espera.
+  function reconectarBase() {
+    const base = app.database();
+    base.goOffline();
+    base.goOnline();
+    return new Promise((bien, mal) => {
+      const r = base.ref('.info/connected');
+      const fin = f => { clearTimeout(tope); r.off('value', oir); f(); };
+      const oir = s => { if (s.val()) fin(bien); };
+      const tope = setTimeout(() => fin(() => mal({ code: 'sin-conexion' })), 12000);
+      r.on('value', oir);
+    });
+  }
+
+  async function reiniciar() {
+    if (reinicio || trabaReinicio() || !$('compReiniciarOk').checked) { pintarReinicio(); return; }
+    const r = reinicio = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      desdeAntes: info.desde, vence: Date.now() + REINICIO_MAX_MS, res: null, refRes: null,
+      reloj: setInterval(revisarReinicio, 2000)
+    };
+    pintarReinicio();
+    reiniciarEl.querySelector('.btn-guardar').focus();
+    try {
+      await reconectarBase();
+      if (reinicio !== r) return;
+      const por = (global.UsuarioActivo && UsuarioActivo.actual()) || (app.auth().currentUser || {}).email || '';
+      await ref('control/pedido').set({
+        tipo: 'reiniciar', id: r.id, t: firebase.database.ServerValue.TIMESTAMP, por: ('Caja · ' + por).slice(0, 120)
+      });
+      if (typeof regHistorial === 'function') regHistorial('Reinició la conexión de comprobantes');
+      if (reinicio !== r) return;
+      r.refRes = ref('control/res');
+      r.refRes.on('value', s => {
+        const v = s.val();
+        if (v && v.id === r.id) { r.res = v; revisarReinicio(); }
+      }, err => console.warn('Comprobantes: no se pudo leer la respuesta', err && err.code));
+    } catch (err) {
+      if (reinicio !== r) return;
+      console.error('Comprobantes: no se pudo reiniciar', err);
+      const code = err && err.code;
+      terminarReinicio('rojo', code === 'PERMISSION_DENIED' ? 'Este usuario todavía no está habilitado para reiniciar. Pedíselo al administrador.'
+        : code === 'sin-conexion' ? 'Esta PC no tiene conexión con WhatsApp. Revisá internet y probá de nuevo.'
+        : 'No se pudo reiniciar. Probá de nuevo.');
+    }
   }
 
   // ------------------------------------------------- ventana: contraseña --
@@ -647,7 +860,7 @@
 
   // En captura, para que Escape no llegue a otros atajos de la página
   document.addEventListener('keydown', e => {
-    const ventana = abierto(visor.el) ? visor.el : abierto(claveEl) ? claveEl : null;
+    const ventana = abierto(visor.el) ? visor.el : abierto(claveEl) ? claveEl : abierto(reiniciarEl) ? reiniciarEl : null;
     if (!ventana) return;
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -667,6 +880,7 @@
     });
     $('compSinBtn').addEventListener('click', () => { filtroSin = !filtroSin; aplicarFiltros(); });
     $('compSueltosBtn').addEventListener('click', () => visorAbrir('sueltos'));
+    $('compReiniciarBtn').addEventListener('click', pedirReinicio);
     $('compConectarBtn').addEventListener('click', () => {
       if (estado === 'error' && app.auth().currentUser) { suscribir(); repintar(); } else pedirClave();
     });
