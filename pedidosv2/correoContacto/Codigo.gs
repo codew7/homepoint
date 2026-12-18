@@ -105,22 +105,21 @@ function armarCorreo(pedidoId, cliente) {
   var link = LINK_PEDIDO + pedidoId;
   var saludo = nombre ? 'Hola, ' + nombre + ':' : 'Hola:';
   var motivo = telefono
-    ? 'Intentamos comunicarnos con vos por teléfono y WhatsApp, pero no pudimos hacerlo con el número registrado.'
-    : 'Queremos comunicarnos con vos, pero en el pedido no quedó registrado un número de teléfono.';
-  var invitacion = 'Para continuar con tu pedido, escribinos por WhatsApp o llamanos al ' + TELEFONO_VISIBLE + '.';
+    ? 'Intentamos comunicarnos al teléfono indicado, pero no pudimos hacerlo con el número registrado.'
+    : 'Intentamos comunicarnos, pero en el pedido no quedó registrado un número de teléfono.';
+  var invitacion = 'Para continuar con tu pedido, escríbenos por WhatsApp ' + TELEFONO_VISIBLE + '.';
   var whatsapp = 'https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(
     'Hola' + (nombre ? ', soy ' + nombre : '') + '. Les escribo por mi pedido: ' + link);
 
   var texto = [
     saludo, '',
     '¡Recibimos tu pedido!', '',
-    motivo
-  ].concat(telefono ? ['Número que tenemos registrado: ' + telefono] : [], [
-    '', invitacion, '',
+    motivo, '',
+    invitacion, '',
     'WhatsApp: ' + whatsapp,
     'Ver mi pedido: ' + link, '',
     REMITENTE
-  ]).join('\n');
+  ].join('\n');
 
   var fuente = 'font-family:Arial,Helvetica,sans-serif;';
   var parrafo = '<p style="margin:0 0 16px;' + fuente + 'font-size:16px;line-height:24px;color:#333333;">';
@@ -142,11 +141,10 @@ function armarCorreo(pedidoId, cliente) {
     '<h1 style="margin:0 0 20px;' + fuente + 'font-size:22px;line-height:28px;color:#111111;">¡Recibimos tu pedido!</h1>' +
     parrafo + escapar(saludo) + '</p>' +
     parrafo + motivo + '</p>' +
-    (telefono ? parrafo + 'Número que tenemos registrado: <strong>' + escapar(telefono) + '</strong></p>' : '') +
-    parrafo + 'Para continuar con tu pedido, escribinos por WhatsApp o llamanos al ' +
-    '<a href="tel:+' + WHATSAPP + '" style="color:#111111;font-weight:bold;white-space:nowrap;">' + TELEFONO_VISIBLE + '</a>.</p>' +
+    parrafo + 'Para continuar con tu pedido, escríbenos por WhatsApp ' +
+    '<a href="' + escapar(whatsapp) + '" target="_blank" style="color:#111111;font-weight:bold;white-space:nowrap;">' + TELEFONO_VISIBLE + '</a>.</p>' +
     '<div style="height:8px;line-height:8px;">&nbsp;</div>' +
-    boton(whatsapp, 'Escribinos por WhatsApp', '#157347', '#ffffff', '#157347') +
+    boton(whatsapp, 'Escríbenos por WhatsApp', '#157347', '#ffffff', '#157347') +
     boton(link, 'Ver mi pedido', '#ffffff', '#111111', '#9ca3af') +
     '</td></tr>' +
     '<tr><td align="center" style="padding:16px 24px 24px;' + fuente + 'font-size:13px;line-height:18px;color:#6b7280;">' +

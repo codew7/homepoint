@@ -17,17 +17,22 @@
 // Necesita un token de GitHub (se pide la primera vez y queda en
 // .token-github, que no se sube a git).
 //
+// Si se corta la conexion, reintenta solo y despues ofrece probar con Enter.
+// Si igual no se pudo, la proxima corrida detecta que el instalador ya esta
+// armado y sin publicar, y sigue desde la subida (salvo que el programa haya
+// cambiado despues: ahi arma una version nueva).
+//
 //   node publicar.js                     pregunta que cambio
 //   node publicar.js "texto de cambios"  sin preguntas
-//   node publicar.js --solo-subir "..."  no arma nada: sube el instalador ya
-//                                        armado de la version actual (si la
-//                                        subida fallo la vez anterior)
+//   node publicar.js --solo-subir "..."  obliga a subir el instalador ya armado
+//                                        de la version actual, sin armar nada
 // =====================================================================
 
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { spawnSync } = require('child_process');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
 
 const REPO = 'codew7/homepoint';
 const ETIQUETA = 'whatsappsync';
@@ -35,6 +40,7 @@ const DIR = __dirname;
 const ARCHIVO_TOKEN = path.join(DIR, '.token-github');
 const ARCHIVO_PAQUETE = path.join(DIR, 'package.json');
 const API = 'https://api.github.com/repos/' + REPO;
+const SEGUIR = '\n\nQUÉ HACER: volvé a abrir publicar-actualizacion.bat. Si el instalador ya se armó, sigue desde la subida.';
 
 function preguntar(texto) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -50,7 +56,35 @@ function fallar(texto) {
 // GitHub
 // ---------------------------------------------------------------------
 let TOKEN = '';
-async function gh(metodo, url, cuerpo, extra = {}) {
+const ESPERAS = [2, 10, 30];   // segundos entre los reintentos automaticos
+
+// "fetch failed" no dice nada: la causa real (DNS, conexion cortada...) va en e.cause
+function causaDe(e) {
+  return String((e && e.cause && (e.cause.code || e.cause.message)) || (e && e.message) || e);
+}
+
+// Repite fn mientras falle la conexion. Agotadas las esperas, pregunta.
+async function conReintentos(fn) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); } catch (e) {
+      if (i < ESPERAS.length) {
+        console.log('   Se cortó la conexión (' + causaDe(e) + '). Reintento solo en ' + ESPERAS[i] + ' segundos...');
+        await new Promise(r => setTimeout(r, ESPERAS[i] * 1000));
+        continue;
+      }
+      if (!process.stdin.isTTY) throw e;
+      console.log('\n   No hay conexión con GitHub (' + causaDe(e) + ').');
+      await preguntar('   Revisá que haya internet y apretá Enter para volver a probar: ');
+      i = -1;
+    }
+  }
+}
+
+function gh(metodo, url, cuerpo, extra) {
+  return conReintentos(() => ghUnaVez(metodo, url, cuerpo, extra));
+}
+
+async function ghUnaVez(metodo, url, cuerpo, extra = {}) {
   const r = await fetch(url.startsWith('http') ? url : API + url, {
     method: metodo,
     headers: Object.assign({
@@ -85,29 +119,47 @@ Cómo sacarlo:
 }
 
 async function subirArchivo(release, archivo, nombre, tipo) {
-  // Si ya hay uno con ese nombre (por ejemplo latest.yml), se reemplaza
-  const viejo = (release.assets || []).find(a => a.name === nombre);
   const datos = fs.readFileSync(archivo);
+  const huella = 'sha256:' + crypto.createHash('sha256').update(datos).digest('hex');
   const url = release.upload_url.replace(/\{.*\}$/, '') + '?name=' + encodeURIComponent(nombre);
+  console.log('   Subiendo ' + nombre + ' (' + Math.max(1, Math.round(datos.length / 1048576)) + ' MB)...');
   for (let intento = 1; intento <= 3; intento++) {
-    if (viejo && intento === 1) {
-      const b = await gh('DELETE', '/releases/assets/' + viejo.id);
-      if (!b.ok && b.status !== 404) fallar('no se pudo reemplazar ' + nombre + ' (HTTP ' + b.status + ').');
-    }
-    try {
-      const r = await gh('POST', url, datos, { headers: { 'Content-Type': tipo } });
-      if (r.ok) return r.datos;
-      if (r.status === 422) {   // quedo uno a medias con ese nombre: se borra y se reintenta
-        const lista = await gh('GET', '/releases/' + release.id + '/assets?per_page=100');
-        const resto = (lista.datos || []).find(a => a.name === nombre);
-        if (resto) await gh('DELETE', '/releases/assets/' + resto.id);
+    // Cada vuelta mira que hay en GitHub: puede haber quedado uno a medias, el
+    // de una version anterior (latest.yml) o este mismo, ya completo.
+    const r = await conReintentos(async () => {
+      const lista = await ghUnaVez('GET', '/releases/' + release.id + '/assets?per_page=100');
+      if (!lista.ok) return lista;
+      const viejo = lista.datos.find(a => a.name === nombre);
+      if (viejo && viejo.state === 'uploaded' && viejo.digest === huella) return { ok: true, datos: viejo };
+      if (viejo) {
+        const b = await ghUnaVez('DELETE', '/releases/assets/' + viejo.id);
+        if (!b.ok && b.status !== 404) return b;
       }
-      console.log('   reintentando ' + nombre + ' (HTTP ' + r.status + ')...');
-    } catch (e) {
-      console.log('   reintentando ' + nombre + ' (' + e.message + ')...');
-    }
+      return ghUnaVez('POST', url, datos, { headers: { 'Content-Type': tipo } });
+    });
+    if (r.ok) return r.datos;
+    console.log('   GitHub no aceptó ' + nombre + ' (HTTP ' + r.status + ')' + (intento < 3 ? ': reintentando...' : '.'));
+    if (intento < 3) await new Promise(s => setTimeout(s, ESPERAS[intento - 1] * 1000));
   }
-  fallar('no se pudo subir ' + nombre + '. Revisá la conexión y volvé a correr el publicador.');
+  fallar('GitHub rechazó ' + nombre + '.' + SEGUIR);
+}
+
+// ¿La version actual ya esta armada y completa, y el programa no cambio desde
+// que se empezo a armar? (builder-effective-config.yaml se escribe al empezar)
+function armadoVigente(paquete, exe, yml) {
+  try {
+    const datosYml = fs.readFileSync(yml, 'utf8');
+    if (!datosYml.includes('version: ' + paquete.version + '\n') || !datosYml.includes('size: ' + fs.statSync(exe).size + '\n')) return false;
+    const inicio = fs.statSync(path.join(DIR, 'dist', 'builder-effective-config.yaml')).mtimeMs;
+    const fuentes = ['package-lock.json'];
+    for (const f of paquete.build.files) {
+      if (!f.endsWith('/**')) { fuentes.push(f); continue; }
+      const carpeta = f.slice(0, -3);
+      fuentes.push(carpeta);
+      for (const x of fs.readdirSync(path.join(DIR, carpeta), { recursive: true })) fuentes.push(path.join(carpeta, x));
+    }
+    return fuentes.every(f => fs.statSync(path.join(DIR, f)).mtimeMs <= inicio);
+  } catch (_) { return false; }
 }
 
 // ---------------------------------------------------------------------
@@ -151,23 +203,33 @@ async function avisarPorFirebase(version, notas) {
 
   TOKEN = await conseguirToken();
   const prueba = await gh('GET', '');
+  if (prueba.status >= 500 || prueba.status === 429) fallar('GitHub no está respondiendo bien (HTTP ' + prueba.status + '). Probá en unos minutos.');
   if (!prueba.ok) {
     try { fs.unlinkSync(ARCHIVO_TOKEN); } catch (_) { /* no estaba */ }
     fallar('el token no sirve (HTTP ' + prueba.status + '). Volvé a correr el publicador y pegá uno nuevo.');
   }
   if (!process.env.GH_TOKEN) fs.writeFileSync(ARCHIVO_TOKEN, TOKEN);
 
-  const SOLO_SUBIR = process.argv.includes('--solo-subir');
+  // Que version esta publicada (el titulo se cambia recien al terminar de subir)
+  let r = await gh('GET', '/releases/tags/' + ETIQUETA);
+  if (!r.ok && r.status !== 404) fallar('no se pudo leer lo publicado en GitHub (HTTP ' + r.status + ').' + SEGUIR);
+  let release = r.ok ? r.datos : null;
+  const publicada = ((release && /^WhatsAppSync (\d+\.\d+\.\d+)/.exec(release.name || '')) || [])[1] || '';
+
+  const crudo = fs.readFileSync(ARCHIVO_PAQUETE, 'utf8');
+  const paquete = JSON.parse(crudo);
+  const yml = path.join(DIR, 'dist', 'latest.yml');
+  const exeDe = v => path.join(DIR, 'dist', 'WhatsAppSync-Setup-' + v + '.exe');
+  const pendiente = paquete.version !== publicada && armadoVigente(paquete, exeDe(paquete.version), yml);
+  const SOLO_SUBIR = process.argv.includes('--solo-subir') || pendiente;
+  if (pendiente) console.log('\nLa versión ' + paquete.version + ' ya está armada y quedó sin publicar: se sigue desde la subida.');
   const notas = process.argv.slice(2).filter(a => a !== '--solo-subir').join(' ').trim() || await preguntar('\n¿Qué cambió en esta versión? (opcional, Enter para seguir): ');
 
   // 1. Version nueva
-  const crudo = fs.readFileSync(ARCHIVO_PAQUETE, 'utf8');
-  const paquete = JSON.parse(crudo);
-  let anterior = paquete.version;
+  const anterior = paquete.version;
   let version;
   if (SOLO_SUBIR) {
     version = paquete.version;
-    anterior = '';   // no se borran instaladores viejos del release
     paso('Solo subir la versión ' + version + ' (ya armada)');
   } else {
     const p = anterior.split('.').map(n => parseInt(n, 10) || 0);
@@ -178,15 +240,20 @@ async function avisarPorFirebase(version, notas) {
   }
 
   // 2. Instalador
-  const exe = path.join(DIR, 'dist', 'WhatsAppSync-Setup-' + version + '.exe');
+  const exe = exeDe(version);
   const mapa = exe + '.blockmap';
-  const yml = path.join(DIR, 'dist', 'latest.yml');
-  let armado = { status: 0 };
+  let armado = 0;
   if (!SOLO_SUBIR) {
     paso('Armando el instalador (tarda un par de minutos)...');
-    armado = spawnSync('npm', ['run', 'instalador'], { cwd: DIR, stdio: 'inherit', shell: true });
+    // Sin bloquear el programa (no spawnSync): si GitHub cierra la conexion
+    // mientras se arma, Node se entera y abre otra para subir.
+    armado = await new Promise(listo => {
+      const npm = spawn('npm run instalador', { cwd: DIR, stdio: 'inherit', shell: true });
+      npm.on('error', () => listo(1));
+      npm.on('close', listo);
+    });
   }
-  if (armado.status !== 0 || !fs.existsSync(exe) || !fs.existsSync(yml)) {
+  if (armado !== 0 || !fs.existsSync(exe) || !fs.existsSync(yml)) {
     if (SOLO_SUBIR) fallar('no está armado el instalador de la versión ' + version + ' (dist). Corré el publicador sin --solo-subir.');
     fs.writeFileSync(ARCHIVO_PAQUETE, crudo);   // se vuelve a la version anterior
     fallar('falló el armado del instalador (mirá los mensajes de arriba). La versión quedó en ' + anterior + '.');
@@ -198,34 +265,31 @@ async function avisarPorFirebase(version, notas) {
 
   // 3. Subir a GitHub
   paso('Subiendo a GitHub (puede tardar unos minutos)...');
-  let r = await gh('GET', '/releases/tags/' + ETIQUETA);
-  let release = r.datos;
   const titulo = 'WhatsAppSync ' + version + ' (actualizaciones automáticas)';
   const cuerpo = 'Versión ' + version + '.' + (notas ? '\n\n' + notas : '') +
     '\n\nLas PCs con WhatsAppSync instalado la descargan solas. No hace falta bajar nada a mano.';
-  if (r.status === 404) {
+  if (!release) {
     r = await gh('POST', '/releases', {
       tag_name: ETIQUETA, target_commitish: 'main', name: titulo, body: cuerpo,
       prerelease: true, make_latest: 'false'
     });
     if (!r.ok) fallar('no se pudo crear el release (HTTP ' + r.status + ': ' + JSON.stringify(r.datos).slice(0, 200) + ').');
     release = r.datos;
-  } else if (!r.ok) {
-    fallar('no se pudo leer el release (HTTP ' + r.status + ').');
   }
   // El instalador primero y latest.yml al final: asi ninguna PC ve la
   // version nueva antes de que su instalador este completo.
   await subirArchivo(release, exe, path.basename(exe), 'application/octet-stream');
   if (fs.existsSync(mapa)) await subirArchivo(release, mapa, path.basename(mapa), 'application/octet-stream');
   await subirArchivo(release, yml, 'latest.yml', 'text/yaml');
-  await gh('PATCH', '/releases/' + release.id, { name: titulo, body: cuerpo, prerelease: true, make_latest: 'false' });
+  r = await gh('PATCH', '/releases/' + release.id, { name: titulo, body: cuerpo, prerelease: true, make_latest: 'false' });
+  if (!r.ok) fallar('no se pudo terminar de publicar (HTTP ' + r.status + ').' + SEGUIR);
   console.log('   Subido.');
 
-  // Se borran los instaladores viejos (queda el anterior, por si alguna PC lo esta bajando)
+  // Se borran los instaladores viejos (queda el que estaba publicado, por si alguna PC lo esta bajando)
   const lista = await gh('GET', '/releases/' + release.id + '/assets?per_page=100');
   for (const a of lista.datos || []) {
     const m = /^WhatsAppSync-Setup-(\d+\.\d+\.\d+)\.exe(\.blockmap)?$/.exec(a.name);
-    if (anterior && m && m[1] !== version && m[1] !== anterior) await gh('DELETE', '/releases/assets/' + a.id);
+    if (publicada && m && m[1] !== version && m[1] !== publicada) await gh('DELETE', '/releases/assets/' + a.id);
   }
 
   // 4. Aviso
@@ -238,8 +302,5 @@ async function avisarPorFirebase(version, notas) {
   console.log('Cada PC con WhatsAppSync la descarga, se cierra y se vuelve a abrir sola.');
   process.exit(0);
 })().catch(e => {
-  // "fetch failed" no dice nada: la causa real (DNS, conexion cortada...) va en e.cause
-  const causa = e && e.cause ? ' (' + (e.cause.code || '') + ' ' + (e.cause.message || '') + ')' : '';
-  fallar((e && e.message ? e.message : String(e)) + causa +
-    '. Si el instalador ya se armó, para no armarlo de nuevo: node publicar.js --solo-subir');
+  fallar(causaDe(e) + '.' + SEGUIR);
 });

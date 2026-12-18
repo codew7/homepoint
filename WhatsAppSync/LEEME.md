@@ -237,6 +237,10 @@ así que no hace falta volver a escanear el QR.
 4. Las PCs prendidas se actualizan **en segundos**. Las que estaban apagadas o sin internet,
    al prenderse o en 10 minutos como mucho.
 
+**Si se corta la conexión al publicar:** el publicador reintenta solo. Si no alcanza, pide revisar internet y
+apretar **Enter**. Si cerraste la ventana, abrí de nuevo `publicar-actualizacion.bat`: sigue desde la subida,
+sin volver a armar el instalador.
+
 **Una sola vez, para que el aviso sea al instante:** publicar de nuevo `database.rules.json` en la base
 de **Envíos** (Firebase → Realtime Database → Reglas → pegar y **Publicar**). Sin eso igual se actualizan,
 pero revisando cada 10 minutos.
