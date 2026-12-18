@@ -12,8 +12,28 @@
   const MARGEN_RELOJ_MS = 2 * 60000;      // diferencia de hora entre la PC y WhatsApp
   const DIAS_ATRAS = 30;                  // igual que DIAS_ASIGNAR de WhatsAppSync
 
-  // Últimos 10 dígitos, igual que claveTelefono en WhatsAppSync/index.js
+  // "011 15-2189-1006", "+54 9 11 2189 1006", "2189-1006" -> "1121891006".
+  // '' si no es un número argentino.
+  function telefonoDe(texto) {
+    let d = String(texto || '').replace(/\D/g, '').replace(/^00/, '');
+    if (d.length > 10 && d.startsWith('54')) d = d.slice(2);
+    if (d.length > 10 && d.startsWith('9')) d = d.slice(1);
+    d = d.replace(/^0/, '');
+    if (d.length === 12) {            // con el 15 después del código de área
+      const n = d.startsWith('1115') ? 2 : [3, 4].find(k => d.slice(k, k + 2) === '15');
+      if (n) d = d.slice(0, n) + d.slice(n + 2);
+    }
+    if (d.length === 10 && d.startsWith('15')) d = '11' + d.slice(2);
+    if (d.length === 8) d = '11' + d;
+    return /^(11\d{8}|[23]\d{9})$/.test(d) ? d : '';
+  }
+
+  // Con qué se comparan los teléfonos. WhatsApp siempre da el número con código de
+  // área (11…), pero en la caja se escribe también con 15: son el mismo. Si no se
+  // reconoce, los últimos 10 dígitos, igual que claveTelefono en WhatsAppSync/index.js
   function claveTelefono(numero) {
+    const tel = telefonoDe(numero);
+    if (tel) return tel;
     let d = String(numero || '').replace(/\D/g, '');
     if (d.startsWith('0')) d = d.slice(1);
     return d.length >= 8 ? d.slice(-10) : '';
@@ -78,13 +98,36 @@
     return { pedido: elegido[0], conf: 'revisar', exacto: iguales.length > 0 };
   }
 
+  // El cliente pagó desde otro teléfono: si ese día un único pedido sin
+  // comprobante espera justo ese importe, es ése (se muestra para confirmar).
+  // Ante cualquier duda no se asigna. Map(pedidoId -> [comprobante])
+  function buscarPorImporte(sueltos, porPedido, pedidos, esperado) {
+    const libres = Object.entries(pedidos).filter(([id, p]) =>
+      p && p.createdby === 'admin' && llevaTransferencia(p) && !esCancelado(p) && !porPedido.has(id));
+    const elegidos = new Map();
+    for (const c of sueltos) {
+      if (c.conf === 'manual' || c.comp !== 'si' || !c.monto) continue;
+      const dia = new Date(c.t).toDateString();
+      const cand = libres.filter(([, p]) => p.timestamp && p.timestamp <= c.t + MARGEN_RELOJ_MS &&
+        new Date(p.timestamp).toDateString() === dia && importesIguales(esperado(p), c.monto));
+      if (cand.length !== 1) continue;
+      const id = cand[0][0];
+      if (!elegidos.has(id)) elegidos.set(id, []);
+      elegidos.get(id).push(c);
+    }
+    // Dos teléfonos para el mismo pedido: no se sabe cuál es
+    elegidos.forEach((l, id) => { if (l.some(c => c.tel !== l[0].tel)) elegidos.delete(id); });
+    return elegidos;
+  }
+
   // Reparte los comprobantes entre los pedidos recibidos (id -> pedido):
   //   porPedido: Map(pedidoId -> [comprobante]) · sueltos: sin ningún pedido
-  // Los que son de un pedido que no está en la lista (otro día) se omiten.
+  // Se omiten sólo los que con seguridad son de un pedido que no está en la lista
+  // (otro día). Los dudosos van a sueltos: ninguno recibido queda sin mostrarse.
   function emparejar(indice, manual, pedidos, esperado) {
     const porTelefono = agruparPorTelefono(pedidos);
     const porPedido = new Map();
-    const sueltos = [];
+    let sueltos = [];
     for (const [id, v] of Object.entries(indice || {})) {
       if (!esComprobantePago(v)) continue;
       const c = {
@@ -93,6 +136,7 @@
       };
       const m = (manual || {})[id];
       let pedido = null;
+      let firme = !!m;
       if (m) {
         if (m.descartado) continue;
         pedido = m.pedido || null;
@@ -103,6 +147,7 @@
         if (seguro && (pedidos[v.pedido] || !(propio && propio.exacto))) {
           pedido = v.pedido;
           c.conf = 'alta';
+          firme = true;
         } else if (propio) {
           pedido = propio.pedido;
           c.conf = propio.conf;
@@ -111,11 +156,22 @@
           c.conf = v.conf || '';
         }
       }
-      if (!pedido) { sueltos.push(c); continue; }
+      if (!pedido || (!pedidos[pedido] && !firme)) {
+        c.conf = m ? 'manual' : '';
+        sueltos.push(c);
+        continue;
+      }
       if (!pedidos[pedido]) continue;
       if (!porPedido.has(pedido)) porPedido.set(pedido, []);
       porPedido.get(pedido).push(c);
     }
+    const porMonto = buscarPorImporte(sueltos, porPedido, pedidos, esperado);
+    porMonto.forEach((lista, id) => {
+      lista.forEach(c => { c.conf = 'importe'; });
+      porPedido.set(id, lista);
+    });
+    const ubicados = new Set([...porMonto.values()].flat());
+    sueltos = sueltos.filter(c => !ubicados.has(c));
     porPedido.forEach(l => l.sort((a, b) => a.t - b.t));
     sueltos.sort((a, b) => b.t - a.t);
     return { porPedido, sueltos };
@@ -135,6 +191,7 @@
     if (c.comp === 'duda') return { nivel: 'rojo', texto: 'Puede no ser un comprobante' };
     if (v === 'amarillo') return { nivel: 'amarillo', texto: 'El verificador sugiere revisarlo' + motivo };
     if (!c.monto) return { nivel: 'amarillo', texto: 'No se pudo leer el importe: miralo en la imagen' };
+    if (c.conf === 'importe') return { nivel: 'amarillo', texto: 'Llegó desde otro teléfono: confirmá que sea de éste' };
     if (c.conf === 'revisar' || c.conf === 'media') return { nivel: 'amarillo', texto: 'Puede ser de otro pedido del cliente: confirmá que sea de éste' };
     return { nivel: '', texto: '' };
   }
@@ -200,7 +257,7 @@
 
   const api = {
     cuitValido, soloDigitos, formatearCuit, mascaraCuit, errorCuit,
-    claveTelefono, esComprobantePago, esCancelado, llevaTransferencia, importesIguales,
+    telefonoDe, claveTelefono, esComprobantePago, esCancelado, llevaTransferencia, importesIguales,
     emparejar, resumir, avisoDe, haceCuanto
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

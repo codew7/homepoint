@@ -3,7 +3,7 @@
 // un proyecto de Firebase aparte, dentro del nodo de su línea:
 //   imgsIdx/{id}      = { tel, t, monto, comp, cat, yo, pedido, conf, metodo, verif }
 //                       índice liviano, sin la imagen
-//   imgs/{tel}/{id}/d = la imagen (JPG en base64); se baja sólo al abrirla
+//   imgs/{tel}/{id}/d = la imagen (JPG en base64); se baja apenas llega
 //   asigManual/{id}   = { pedido?, t, por, descartado? } corrección a mano
 //   cuitManual/{id}   = { cuit, t, por } CUIT de quien transfiere, cargado a mano
 //                       cuando el índice trae sinCuitEmisor (no se pudo leer)
@@ -47,7 +47,7 @@
   let recienConectado = false;     // acaba de poner la contraseña: se le confirma
   let vistos = null;               // comprobantes ya mostrados (para animar sólo los nuevos)
   const nuevos = new Map();        // id -> hora en que apareció
-  const fotos = new Map();         // id -> url | null (ya no está)
+  const fotos = new Map();         // id -> url
   const fotosPend = new Map();
 
   const $ = id => document.getElementById(id);
@@ -159,23 +159,97 @@
     if (visor.abierto) visorActualizar();
   }
 
+  // --------------------------------------------------------- imágenes --
+  // Se bajan solas apenas llega el comprobante, para que abran al instante, y
+  // quedan guardadas en esta PC (IndexedDB) unos días: al volver de Nuevo pedido
+  // no se bajan otra vez. Si IndexedDB falla, se bajan de Firebase y listo.
+  const GUARDADAS_MS = 2 * 86400000;
+  let almacen = null;
+  function abrirAlmacen() {
+    if (!almacen) almacen = new Promise(listo => {
+      try {
+        const r = indexedDB.open('hpComprobantes', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('fotos', { keyPath: 'id' });
+        r.onerror = () => listo(null);
+        r.onsuccess = () => { listo(r.result); limpiarAlmacen(r.result); };
+      } catch (_) { listo(null); }
+    });
+    return almacen;
+  }
+  function limpiarAlmacen(bd) {
+    try {
+      const r = bd.transaction('fotos', 'readwrite').objectStore('fotos').openCursor();
+      r.onsuccess = () => {
+        const cur = r.result;
+        if (!cur) return;
+        if (Date.now() - cur.value.t > GUARDADAS_MS) cur.delete();
+        cur.continue();
+      };
+    } catch (_) { /* se limpia la próxima vez */ }
+  }
+  function leerGuardada(id) {
+    const leer = abrirAlmacen().then(bd => bd && new Promise(listo => {
+      const r = bd.transaction('fotos').objectStore('fotos').get(id);
+      r.onsuccess = () => listo(r.result ? r.result.blob : null);
+      r.onerror = () => listo(null);
+    })).catch(() => null);
+    // Si el disco no contesta, no se espera: se baja
+    return Promise.race([leer, new Promise(listo => setTimeout(listo, 1500, null))]);
+  }
+  function guardarFoto(id, blob) {
+    abrirAlmacen().then(bd => {
+      if (bd) bd.transaction('fotos', 'readwrite').objectStore('fotos').put({ id, t: Date.now(), blob });
+    }).catch(() => {});
+  }
+
+  async function bajarFoto(c) {
+    const b64 = (await ref('imgs/' + c.tel + '/' + c.id + '/d').once('value')).val();
+    if (typeof b64 !== 'string' || !b64) return null;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: 'image/jpeg' });
+    guardarFoto(c.id, blob);
+    return blob;
+  }
+
+  // Dirección de la imagen, o null si ya no está (no se recuerda: al volver a
+  // abrirla se busca de nuevo)
   function cargarFoto(c) {
     if (fotos.has(c.id)) return Promise.resolve(fotos.get(c.id));
     if (fotosPend.has(c.id)) return fotosPend.get(c.id);
-    const p = ref('imgs/' + c.tel + '/' + c.id + '/d').once('value').then(s => {
-      const b64 = s.val();
-      let url = null;
-      if (typeof b64 === 'string' && b64) {
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-      }
-      fotos.set(c.id, url);
-      return url;
+    const p = leerGuardada(c.id).then(b => b || bajarFoto(c)).then(blob => {
+      if (!blob) return null;
+      fotos.set(c.id, URL.createObjectURL(blob));
+      return fotos.get(c.id);
     }).finally(() => fotosPend.delete(c.id));
     fotosPend.set(c.id, p);
     return p;
+  }
+
+  // Descarga por adelantado, de a pocas. La que se abre con un clic no espera
+  // esta fila: cargarFoto la pide en el momento.
+  const A_LA_VEZ = 3;
+  const INTENTOS = 3;
+  const intentos = new Map();      // id -> cuántas veces se buscó por adelantado
+  let filaFotos = [];
+  let bajando = 0;
+  function adelantarFotos() {
+    filaFotos = [...[...reparto.porPedido.values()].flat(), ...reparto.sueltos]
+      .filter(c => !fotos.has(c.id) && !fotosPend.has(c.id) && (intentos.get(c.id) || 0) < INTENTOS)
+      .sort((a, b) => b.t - a.t);
+    seguirFila();
+  }
+  function seguirFila() {
+    while (bajando < A_LA_VEZ && filaFotos.length) {
+      const c = filaFotos.shift();
+      if (fotos.has(c.id) || fotosPend.has(c.id)) continue;
+      intentos.set(c.id, (intentos.get(c.id) || 0) + 1);
+      bajando++;
+      cargarFoto(c)
+        .catch(err => console.warn('Comprobantes: no se pudo adelantar una imagen', err && err.code))
+        .finally(() => { bajando--; seguirFila(); });
+    }
   }
 
   // Guarda una corrección y ofrece deshacerla
@@ -227,6 +301,7 @@
       const ids = [...reparto.porPedido.values()].flat().map(c => c.id);
       if (vistos) ids.forEach(id => { if (!vistos.has(id)) nuevos.set(id, Date.now()); });
       vistos = new Set([...(vistos || []), ...ids]);
+      adelantarFotos();
     }
     const sin = estado === 'listo' ? keys.filter(id => sinComprobante(pedidosCache[id], id)) : [];
     pintarBarra(sin.length);
@@ -254,7 +329,9 @@
       const nuevo = lista.some(c => Date.now() - (nuevos.get(c.id) || 0) < 1500);
       return `<button type="button" class="comp-ind comp-ind--ok${r.nivel ? ' comp-ind--' + r.nivel : ''}${nuevo ? ' comp-ind--nuevo' : ''}${sinCuit ? ' comp-ind--sincuit' : ''}" data-comp-ver="${esc(id)}" title="${esc(partes.join('\n'))}" aria-label="Ver comprobante de ${esc(nombreDe(p))}. ${esc(partes.join('. '))}">${IC_RECIBO}${lista.length > 1 ? '<b>' + lista.length + '</b>' : ''}${sinCuit ? '<i class="comp-ind-cuit">CUIT</i>' : ''}</button>`;
     }
-    const enviado = Number(((p || {}).pagos || {}).aliasEnviado) || 0;
+    // Sólo si el alias salió con el envío directo: del envío a mano no se sabe
+    // si se mandó ni cuándo.
+    const enviado = global.AliasDirecto ? AliasDirecto.enviadoEn(id) : 0;
     if (!enviado || !llevaTransferencia(p) || esCancelado(p)) return '';
     return `<span class="comp-ind comp-ind--espera${estado === 'listo' ? '' : ' comp-ind--neutro'}" data-comp-desde="${enviado}" title="${esc(tituloEspera(enviado))}">${IC_RELOJ}<span>${haceCuanto(Date.now() - enviado)}</span></span>`;
   }

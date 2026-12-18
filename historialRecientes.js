@@ -281,12 +281,20 @@
       whatsappPedidoId = null;
     }
 
+    // "15 2367-4133" y "11 2367-4133" son el mismo teléfono: se guarda siempre
+    // con código de área. '' si no se reconoce (o en la tablet y el colector, que
+    // no cargan comprobantesLogica.js): queda como se escribió.
+    function telefonoNormalizado(texto) {
+      return window.ComprobantesLogica ? ComprobantesLogica.telefonoDe(texto) : '';
+    }
+
     // Guarda alias y teléfono en Firebase + caché local. Devuelve true si OK.
     // `enviado`: además anota cuándo se mandó el alias (pagos.aliasEnviado), que
-    // es lo que muestra "esperando comprobante" (comprobantesCaja.js).
+    // ayuda a reconocer el comprobante (comprobantesLogica.js). No se muestra.
     // `id`: el pedido; sin él, el del modal abierto (lo pasa aliasDirecto.js).
     async function persistirDatosModal({ alias, telefono, enviado, id = whatsappPedidoId }) {
       if (!id) return false;
+      telefono = telefonoNormalizado(telefono) || telefono;
       const pedido = pedidosCache[id];
       if (!pedido) { alert('Pedido no encontrado'); return false; }
 
@@ -358,7 +366,7 @@
       if (!ok) return;
 
       // Formatear teléfono: asegurar prefijo 54 para Argentina
-      let tel = telefonoDigits;
+      let tel = telefonoNormalizado(telefonoInput) || telefonoDigits;
       if (!tel.startsWith('54')) tel = '54' + tel;
 
       regHistorial(`Pedido ${idCortoPedido(whatsappPedidoId)}: envió el alias ${aliasInput} por WhatsApp a ${tel}`);
