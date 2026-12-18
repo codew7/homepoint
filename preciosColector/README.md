@@ -16,8 +16,9 @@ no escribe en ninguna base.
 | La pantalla (`index.html`, `config.js`) | Solo, después de publicar la web. Se aplica al estar en el inicio. |
 | La app (carpeta `android/`, tipografía, logos) | Doble clic en `android/SUBIR APK.bat`. |
 
-**Orden:** publicar la web **antes** de usar `SUBIR APK.bat`. Si en la web hay una pantalla más vieja
-que la del APK, el colector se queda con la de la web.
+**Orden:** conviene publicar la web **antes** de usar `SUBIR APK.bat`. Si un cambio de `index.html` necesita
+algo nuevo de la app, subir el número de `consulta-precios:nivel` al final del archivo: así un APK nuevo no
+cambia su página por una publicada más vieja.
 
 ## Instalación
 
@@ -31,6 +32,13 @@ En la app del escáner del equipo, elegir **uno solo** de estos modos:
 
 - **Emulación de teclado** con sufijo **Enter** (recomendado; el mismo de Caja Colector).
 - **Difusión / Broadcast**: acción `ar.com.homepoint.precioscolector.ESCANEO`, dato `data`.
+
+## Leer con la cámara (opcional)
+
+Viene **apagado**. Se activa al final de la pantalla de inicio, en "Leer también con la cámara"; aparece
+un botón **Cámara** en la barra de abajo. La primera vez Android pide permiso. Funciona sin internet, tiene
+linterna y se cierra sola al minuto. La elección queda guardada en cada equipo. Sirve también para usar la
+app en un celular común.
 
 ## De dónde salen los datos
 

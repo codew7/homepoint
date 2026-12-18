@@ -30,8 +30,8 @@ $repo = 'codew7/homepoint'
 $tag  = 'precios-colector-android'
 # Firma de la app instalada en los telefonos (SHA-256 del certificado).
 $firmaEsperada = '67b13bb7a9b81ed835bf7647dbd7e7e39a72b6dede083e64f6bd4d72ad8ed878'
-# App nueva: arranca de 1.
-$pisoVersion = 0
+# Las versiones 1 y 2 se instalaron a mano: la primera publicada es la 3.
+$pisoVersion = 2
 
 function Titulo($t) { Write-Host ''; Write-Host "  $t" -ForegroundColor Cyan }
 function Ok($t)     { Write-Host "  [OK] $t" -ForegroundColor Green }

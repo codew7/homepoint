@@ -19,6 +19,8 @@ import android.webkit.WebViewClient;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
@@ -45,6 +47,15 @@ public class MainActivity extends AppCompatActivity {
     private EscanerIntegrado escaner;
     private ActualizadorApp actualizador;
 
+    /** Código leído con la cámara: se entrega recién cuando la pantalla volvió. */
+    private String leidoConCamara;
+    private final ActivityResultLauncher<Intent> camara = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), r -> {
+                if (r.getResultCode() == RESULT_OK && r.getData() != null) {
+                    leidoConCamara = r.getData().getStringExtra(CamaraActivity.EXTRA_CODIGO);
+                }
+            });
+
     private final Runnable revisar = new Runnable() {
         @Override
         public void run() {
@@ -61,8 +72,7 @@ public class MainActivity extends AppCompatActivity {
 
         pagina = new PaginaLocal(this);
         fotos = FotosLocales.de(this);
-        escaner = new EscanerIntegrado(this, codigo ->
-                js("window.__escaneoNativo && window.__escaneoNativo(" + JSONObject.quote(codigo) + ")"));
+        escaner = new EscanerIntegrado(this, this::entregarCodigo);
         actualizador = new ActualizadorApp(this);
 
         web = new WebView(this);
@@ -144,6 +154,10 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void entregarCodigo(String codigo) {
+        js("window.__escaneoNativo && window.__escaneoNativo(" + JSONObject.quote(codigo) + ")");
+    }
+
     private void js(String codigo) {
         runOnUiThread(() -> {
             if (!webMuerto && !isDestroyed()) web.evaluateJavascript(codigo, null);
@@ -155,6 +169,12 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void precargarFotos(String json) {
             fotos.precargar(json);
+        }
+
+        @JavascriptInterface
+        public void leerConCamara() {
+            runOnUiThread(() -> camara.launch(new Intent(MainActivity.this, CamaraActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)));
         }
 
         @JavascriptInterface
@@ -182,6 +202,10 @@ public class MainActivity extends AppCompatActivity {
             web.requestFocus();
         }
         fotos.alAvanzar((listas, total) -> js("window.__fotos && window.__fotos(" + listas + "," + total + ")"));
+        if (leidoConCamara != null) {
+            entregarCodigo(leidoConCamara);
+            leidoConCamara = null;
+        }
         escaner.escuchar();
         hilo.removeCallbacks(revisar);
         hilo.post(revisar);

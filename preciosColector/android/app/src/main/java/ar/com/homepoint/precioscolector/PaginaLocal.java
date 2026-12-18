@@ -22,6 +22,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * La página, servida desde el equipo.
@@ -38,6 +40,8 @@ class PaginaLocal {
 
     /** Está al final de index.html: si falta, la descarga vino cortada o no es la página. */
     private static final String MARCA_PAGINA = "<!-- consulta-precios:completa -->";
+    /** Sube cuando la página estrena algo que la app necesita: nunca se vuelve a un nivel menor. */
+    private static final Pattern NIVEL = Pattern.compile("<!-- consulta-precios:nivel=(\\d+) -->");
     private static final String MARCA_CONFIG = "GOOGLE_SHEETS_CONFIG";
 
     /** Ruta en el sitio -> { archivo en assets/pagina, tipo }. */
@@ -137,10 +141,13 @@ class PaginaLocal {
             if (c.getResponseCode() != 200) return false;
             byte[] nuevo;
             try (InputStream in = c.getInputStream()) { nuevo = leer(in); }
-            if (!new String(nuevo, StandardCharsets.UTF_8).contains(marca)) return false;
+            String texto = new String(nuevo, StandardCharsets.UTF_8);
+            if (!texto.contains(marca)) return false;
             byte[] actual;
             try (InputStream in = abrir(nombre)) { actual = leer(in); }
             if (Arrays.equals(nuevo, actual)) return false;
+            // La web puede estar atrasada respecto del APK: no se cambia por una página más vieja.
+            if (nivel(texto) < nivel(new String(actual, StandardCharsets.UTF_8))) return false;
 
             File tmp = new File(carpeta, nombre + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(nuevo); }
@@ -151,6 +158,11 @@ class PaginaLocal {
         } finally {
             if (c != null) c.disconnect();
         }
+    }
+
+    static int nivel(String pagina) {
+        Matcher m = NIVEL.matcher(pagina);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
     }
 
     static byte[] leer(InputStream in) throws IOException {
