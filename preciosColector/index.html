@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#e3e6ea">
+<title>Consulta Precios</title>
+<link rel="icon" href="../favicon.png">
+<link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Tema guardado antes de pintar, para que no parpadee
+  try { document.documentElement.dataset.theme = localStorage.getItem('preciosColector.tema') === 'dark' ? 'dark' : 'light'; } catch (_) {}
+</script>
+<script src="../config.js"></script>
+<style>
+  /* Estilo "Góndola" (el de pantallaPrecios) para el colector: 360 x ~650 pt, una mano.
+     Todo en rem: 1rem = 16 px en una pantalla de 360 de ancho y escala con ella. */
+  @font-face {
+    font-family: "Archivo"; src: url(archivo.woff2) format("woff2");
+    font-weight: 400 900; font-stretch: 62% 125%; font-display: block;
+  }
+  :root {
+    --wall: #e3e6ea; --ink: #111114; --muted: #59606a; --card: #fff;
+    --tag: #ffd60a; --tag-ink: #111114; --stop: #d92a25; --ok: #1aa35c;
+    --shade: rgba(0,0,0,.12); --line: rgba(0,0,0,.14);
+    --f: "Archivo", "sans-serif-condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+    --out: cubic-bezier(.22, 1, .36, 1);
+    color-scheme: light;
+    font-size: calc(min(100vw, 480px) / 22.5);
+  }
+  :root[data-theme="dark"] {
+    --wall: #121316; --ink: #f2f3f5; --muted: #9aa0aa; --card: #1d1f23; --ok: #2fd27a;
+    --shade: rgba(0,0,0,.45); --line: rgba(255,255,255,.16);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%; overflow: hidden; background: var(--wall); color: var(--ink); font-family: var(--f);
+    -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none;
+    touch-action: manipulation; overscroll-behavior: none;
+  }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; text-align: inherit; }
+  button:active { opacity: .65; }
+  button:focus { outline: none; }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  [hidden] { display: none !important; }
+
+  .app { max-width: 480px; height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; position: relative; }
+
+  /* Campo que recibe lo que "tipea" el lector, sin abrir el teclado */
+  #trampa { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; pointer-events: none; }
+
+  /* ---------- Barra superior ---------- */
+  .top { flex: none; height: 2.75rem; padding: 0 .25rem 0 1rem; display: flex; align-items: center; gap: .5rem; }
+  .logo { height: 1rem; width: auto; }
+  :root[data-theme="dark"] .logo-negro, :root[data-theme="light"] .logo-blanco { display: none; }
+  .hora { margin-left: auto; font-size: .75rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hora.mal { color: var(--stop); }
+  :root[data-theme="dark"] .hora.mal { color: #ff7b76; }
+  .tema { width: 3rem; height: 2.75rem; display: grid; place-items: center; color: var(--muted); }
+  .tema svg { width: 1.1rem; }
+  :root[data-theme="dark"] .i-luna, :root[data-theme="light"] .i-sol { display: none; }
+
+  /* ---------- Vista ---------- */
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 1rem 1rem; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar, .tira::-webkit-scrollbar { display: none; }
+  h1, h2 { font-weight: 900; font-stretch: 62%; text-transform: uppercase; line-height: .86; letter-spacing: -.01em; }
+  h3 { font-size: .75rem; font-weight: 700; color: var(--muted); }
+
+  .foto { position: relative; background: #fff; border-radius: .4rem; overflow: hidden; display: block; width: 100%; }
+  .foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+
+  /* ---------- Inicio ---------- */
+  .hero { padding: .75rem 0 1.5rem; }
+  .lector { position: relative; width: 6.5rem; margin-bottom: 1rem; }
+  .lector svg { width: 100%; height: 3.4rem; fill: currentColor; stroke: none; }
+  .lector i { position: absolute; left: -5%; right: -5%; top: 50%; height: .16rem; border-radius: 1rem; background: var(--stop); box-shadow: 0 0 .5rem var(--stop); }
+  .hero h1 { font-size: 3.5rem; white-space: nowrap; }
+  .etq { display: inline-block; position: relative; margin: .4rem 0 0 -.2rem; padding: .35rem .9rem .2rem 1.7rem; background: var(--tag); color: var(--tag-ink); border-radius: .25rem; transform: rotate(-2deg); transform-origin: left; box-shadow: 0 .25rem 0 var(--shade); }
+  .ojal { position: absolute; left: .6rem; top: 50%; width: .6rem; height: .6rem; margin-top: -.3rem; border-radius: 50%; background: var(--wall); box-shadow: inset 0 .1rem .15rem rgba(0,0,0,.3); }
+  .grilla { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-top: .6rem; }
+  .mini { min-width: 0; }
+  .mini .foto { aspect-ratio: 1; }
+  .mini b { display: block; margin-top: .3rem; font-weight: 900; font-stretch: 75%; font-size: 1.1rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mini > span:last-child { display: block; font-size: .7rem; line-height: 1.2; color: var(--muted); margin-top: .15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mini .sello-mini { position: absolute; left: .25rem; top: .25rem; font-style: normal; font-size: .62rem; font-weight: 800; color: #fff; background: var(--stop); border-radius: .15rem; padding: .1rem .25rem; }
+  .fotos-av { margin-top: 1.4rem; font-size: .75rem; color: var(--muted); }
+  .fotos-av i { display: block; height: .2rem; margin-top: .4rem; border-radius: 1rem; background: var(--shade); overflow: hidden; }
+  .fotos-av i::before { content: ""; display: block; height: 100%; width: 100%; background: var(--ok); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .2s; }
+
+  /* ---------- Ficha ---------- */
+  .ficha { flex: 1; min-height: 0; padding: 0 1rem .6rem; display: flex; flex-direction: column; gap: .75rem; overflow-y: auto; scrollbar-width: none; }
+  .ficha::-webkit-scrollbar { display: none; }
+  .ficha > .foto { flex: 1 1 0; min-height: 8rem; }
+  .ficha > .foto img { padding: 3%; }
+  .tag { position: relative; flex: none; background: var(--tag); color: var(--tag-ink); border-radius: .45rem; padding: .8rem .9rem .7rem 2rem; box-shadow: 0 .3rem 0 var(--shade); }
+  .tag .ojal { left: .7rem; top: 1.35rem; }
+  .nombre { font-size: .95rem; font-weight: 800; text-transform: uppercase; line-height: 1.15; text-wrap: balance; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .precio { font-weight: 900; font-stretch: 62%; font-size: 6.6rem; line-height: .8; letter-spacing: -.015em; margin: .6rem 0 .1rem -.15rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .precio small { font-size: .42em; vertical-align: .82em; margin-right: .04em; }
+  .precio.na { font-size: 3.4rem; line-height: .9; }
+  .of-cab { display: flex; align-items: center; gap: .5rem; margin-top: .55rem; font-size: .8rem; font-weight: 700; }
+  .sello { flex: none; background: var(--stop); color: #fff; font-weight: 900; font-stretch: 75%; font-size: 1.15rem; line-height: 1; text-transform: uppercase; padding: .28rem .5rem .22rem; border-radius: .2rem; transform: rotate(-2deg); }
+  .of-pie { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; margin-top: .5rem; padding-top: .5rem; border-top: 1px solid rgba(0,0,0,.25); font-size: .85rem; font-weight: 600; }
+  .of-pie b { font-weight: 900; font-stretch: 75%; font-size: 1.35rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .efectivo { font-size: .9rem; font-weight: 800; }
+  /* La oferta suma datos: se compacta para que la foto siga grande y todo entre sin desplazar */
+  .con-oferta { gap: .65rem; }
+  .con-oferta .precio { font-size: 5.6rem; }
+  .con-oferta .tira .mini > span:last-child { display: none; }
+
+  .fila-stock { flex: none; display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-top: .1rem; }
+  .stock { font-size: .85rem; color: var(--muted); display: flex; gap: .9rem; font-variant-numeric: tabular-nums; }
+  .stock b { color: var(--ink); font-weight: 700; margin-left: .2rem; }
+  .stock .cero b { color: var(--muted); font-weight: 500; }
+  .sumar { flex: none; height: 3rem; padding: 0 1.1rem; border-radius: .45rem; background: var(--ink); color: var(--wall); font-weight: 800; font-size: .95rem; display: flex; align-items: center; gap: .4rem; }
+  .sumar svg { width: 1.1rem; stroke-width: 2.6; }
+
+  .parecidos { flex: none; }
+  .tira { display: flex; gap: .6rem; overflow-x: auto; margin: .4rem -1rem 0; padding: 0 1rem; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .tira .mini { flex: none; width: 4.6rem; }
+  .sin-stock .parecidos h3 { color: var(--ink); font-size: .9rem; }
+  .sin-stock .tira .mini { width: 5.8rem; }
+
+  .entra .tag { animation: sube .2s var(--out); }
+  @keyframes sube { from { transform: translateY(1.2rem) rotate(1.5deg); } }
+
+  /* ---------- Listas: búsqueda, código compartido, suma ---------- */
+  .cab { flex: none; padding: .25rem 1rem .75rem; }
+  .cab h2 { font-size: 2.6rem; }
+  .cab p { margin-top: .4rem; font-size: .9rem; color: var(--muted); line-height: 1.35; }
+  .item { display: grid; grid-template-columns: 4.2rem minmax(0, 1fr); gap: .75rem; align-items: center; width: 100%; padding: .55rem 0; border-bottom: 1px solid var(--line); }
+  .item .foto { width: 4.2rem; height: 4.2rem; }
+  .item .n { font-size: .82rem; font-weight: 700; text-transform: uppercase; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .item .p { display: flex; align-items: baseline; gap: .5rem; margin-top: .25rem; white-space: nowrap; }
+  .item .p b { font-weight: 900; font-stretch: 75%; font-size: 1.5rem; line-height: 1; font-variant-numeric: tabular-nums; }
+  .item .p s { font-size: .8rem; color: var(--muted); }
+  .item .stock { font-size: .72rem; margin-top: .2rem; }
+  .chip { font-size: .68rem; font-weight: 800; color: #fff; background: var(--stop); border-radius: .15rem; padding: .12rem .3rem; align-self: center; }
+
+  /* El campo queda abajo, al alcance del pulgar y pegado al teclado */
+  .buscador { flex: none; order: 2; padding: .5rem 1rem; display: flex; align-items: center; position: relative; }
+  .buscador input { width: 100%; height: 3rem; border-radius: .45rem; border: 2px solid var(--ink); background: var(--card); color: var(--ink); font: 600 1.05rem var(--f); padding: 0 3rem 0 .9rem; outline: none; user-select: text; -webkit-user-select: text; }
+  .buscador input::placeholder { color: var(--muted); font-weight: 500; opacity: 1; }
+  .borrar { position: absolute; right: 1rem; width: 3rem; height: 3rem; display: grid; place-items: center; color: var(--muted); }
+  .borrar svg { width: 1.1rem; }
+  .vacio { padding: 1.5rem 0; color: var(--muted); font-size: .95rem; line-height: 1.4; }
+
+  .cant { display: flex; align-items: center; margin-left: auto; }
+  .cant button { width: 3rem; height: 3rem; display: grid; place-items: center; }
+  .cant button svg { width: 1.2rem; }
+  .cant span { min-width: 1.6rem; text-align: center; font-weight: 800; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+  .linea { display: flex; align-items: center; }
+  .total { flex: none; margin: .5rem 1rem .9rem; background: var(--tag); color: var(--tag-ink); border-radius: .45rem; padding: .8rem 1rem .7rem; box-shadow: 0 .3rem 0 var(--shade); }
+  .total .precio { font-size: 4.6rem; margin-top: .5rem; }
+  .cab-fila { display: flex; justify-content: space-between; align-items: center; padding-bottom: 0; }
+  .vaciar { height: 3rem; padding: 0 .25rem 0 1rem; font-weight: 700; font-size: .9rem; color: var(--muted); }
+
+  /* ---------- No encontrado ---------- */
+  .nf { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; padding: 1rem; }
+  .nf h2 { font-size: 3.6rem; }
+  .nf p { margin: .8rem 0 1.2rem; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+  .nf .sumar { height: 3.4rem; justify-content: center; }
+
+  /* ---------- Pie (zona del pulgar) ---------- */
+  .pie { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); background: var(--card); padding-bottom: env(safe-area-inset-bottom); }
+  .pie button { height: 3.6rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; font-size: .75rem; font-weight: 700; color: var(--muted); position: relative; }
+  .pie button.on { color: var(--ink); }
+  .pie button.on::before { content: ""; position: absolute; top: -1px; width: 2.4rem; height: .2rem; background: var(--ink); }
+  .pie svg { width: 1.35rem; }
+  .globo { position: absolute; top: .35rem; left: calc(50% + .5rem); min-width: 1.15rem; height: 1.15rem; padding: 0 .25rem; border-radius: 1rem; background: var(--tag); color: var(--tag-ink); font-size: .72rem; font-weight: 800; line-height: 1.15rem; text-align: center; }
+  /* Con el teclado abierto el pie sobra: ese lugar es para los resultados */
+  @media (max-height: 460px) { .pie, .top { display: none; } }
+
+  .zoom { position: fixed; inset: 0; z-index: 20; background: #fff; display: grid; }
+  .zoom img { width: 100%; height: 100dvh; object-fit: contain; }
+  .aviso { position: absolute; left: 1rem; right: 1rem; bottom: 4.4rem; z-index: 10; background: var(--ink); color: var(--wall); border-radius: .45rem; padding: .8rem 1rem; font-size: .9rem; font-weight: 600; pointer-events: none; opacity: 0; transform: translateY(.5rem); transition: opacity .16s, transform .16s var(--out); }
+  .aviso.ver { opacity: 1; transform: none; }
+
+  .carga { position: fixed; inset: 0; z-index: 50; background: var(--wall); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; padding: 2rem; text-align: center; color: var(--muted); line-height: 1.4; }
+  .gira { width: 2rem; height: 2rem; border-radius: 50%; border: 3px solid var(--shade); border-top-color: var(--ink); animation: gira .9s linear infinite; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+</style>
+</head>
+<body oncontextmenu="return false">
+
+<div class="app">
+  <input id="trampa" inputmode="none" autocomplete="off" tabindex="-1" aria-hidden="true">
+  <header class="top">
+    <img class="logo logo-negro" src="../logo.png" alt="HomePoint">
+    <img class="logo logo-blanco" src="../logoblanco.png" alt="HomePoint">
+    <span class="hora" id="hora"></span>
+    <button class="tema" id="tema" aria-label="Cambiar tema claro u oscuro">
+      <svg class="i-luna" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg>
+      <svg class="i-sol" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.5 12h-2M21.5 12h-2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+    </button>
+  </header>
+  <main id="vista" aria-live="polite"></main>
+  <nav class="pie">
+    <button data-ir="inicio"><svg viewBox="0 0 24 24"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M18 6v12M20.5 6v12"/></svg>Escanear</button>
+    <button data-ir="buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Buscar</button>
+    <button data-ir="suma"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/></svg>Suma<span class="globo" id="globo" hidden></span></button>
+  </nav>
+  <div class="aviso" id="aviso" role="status"></div>
+</div>
+
+<div class="carga" id="carga"><div class="gira" id="gira"></div><p id="cargaTxt">Cargando productos…</p><button class="sumar" id="reintentar" hidden>Reintentar</button></div>
+
+<script>
+'use strict';
+// ============================================================
+//  Configuración
+// ============================================================
+const REFRESH_MS = 5 * 60 * 1000;
+const GAP_LECTOR_MS = 120;   // más de esto entre teclas = empieza otro código
+const CIERRE_MS = 160;       // lectores sin Enter: el código se cierra al quedar en silencio
+const MIN_CODIGO = 4;
+const K = { cat: 'preciosColector.catalogo.v1', of: 'preciosColector.ofertas.v1', rec: 'preciosColector.recientes', suma: 'preciosColector.suma', tema: 'preciosColector.tema' };
+const SUCURSALES = { '1': 'Munro', '2': 'Caseros' };
+
+// A:G categoría, fotos, código, nombre, precio · L códigos de barras · R:S stock Munro y Caseros
+const SHEETS_URL = `https://sheets.googleapis.com/v4/spreadsheets/${GOOGLE_SHEETS_CONFIG.SPREADSHEET_ID}/values:batchGet`
+  + '?ranges=Lista!A2:G&ranges=Lista!L2:L&ranges=Lista!R2:S&majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE&fields=valueRanges.values'
+  + `&key=${GOOGLE_SHEETS_CONFIG.API_KEY}`;
+// Las ofertas viven siempre en la base principal y son de lectura pública (igual que en la caja)
+const OFERTAS_URL = 'https://pedidos-87064-default-rtdb.firebaseio.com/articulos.json?orderBy=%22OfertaHasta%22&startAt=';
+
+const SIN_FOTO = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect fill='%23f4f4f6' width='120' height='120'/%3E%3Cpath d='M38 78l14-18 10 13 12-16 16 21z' fill='%23d0d0d6'/%3E%3Ccircle cx='46' cy='46' r='7' fill='%23d0d0d6'/%3E%3C/svg%3E";
+
+const $ = id => document.getElementById(id);
+const app = window.AppPrecios || null;   // puente de la app Android
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const leer = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch (_) { return def; } };
+const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+
+// ============================================================
+//  Catálogo
+// ============================================================
+let catalogo = [];          // [{codigo, nombre, cat, precio, fotos[], barras[], s1, s2, busca, palabras}]
+let porCodigo = new Map();  // código interno -> artículo
+let indice = new Map();     // código de barras sin ceros iniciales -> [artículos]
+let ofertas = {};           // código interno -> {precio, desde, hasta, sucursal}
+let ultimaCarga = 0, cargando = null;
+
+function parsePrecio(raw) {
+  let s = String(raw || '').replace(/[^\d.,-]/g, '');
+  if (!s) return null;
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+  else if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else s = s.replace(',', '.');
+  const n = parseFloat(s);
+  return isFinite(n) && n > 0 ? n : null;
+}
+// Los negativos (errores de carga de stock) se muestran como 0
+const parseStock = raw => Math.max(0, parseInt(String(raw || '').replace(/[.,\s]/g, ''), 10) || 0);
+const normCodigo = c => String(c).trim().toUpperCase().replace(/^0+/, '');
+const normTexto = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+const VACIAS = new Set(['con', 'para', 'por', 'del', 'los', 'las', 'una', 'uno', 'sin', 'set']);
+const palabrasClave = s => new Set(normTexto(s).split(/[^a-z0-9]+/).filter(p => p.length > 2 && !VACIAS.has(p)));
+
+// Junta los tres rangos en filas cortas: es lo único que se guarda en el equipo
+function armarFilas(rangos) {
+  const [a, l, rs] = rangos.map(r => r.values || []);
+  const filas = [];
+  a.forEach((r, i) => {
+    const codigo = String(r[2] || '').trim(), nombre = String(r[3] || '').trim();
+    if (!codigo || !nombre) return;
+    const im = String(r[1] || '').split(',').map(s => s.trim());
+    const st = rs[i] || [];
+    filas.push([codigo, nombre, String(r[0] || '').trim(), parsePrecio(r[6]), im[0] || '', im[3] || '',
+      String((l[i] || [])[0] || ''), parseStock(st[0]), parseStock(st[1])]);
+  });
+  return filas;
+}
+
+function setCatalogo(filas) {
+  catalogo = filas.map(f => ({
+    codigo: f[0], nombre: f[1], cat: f[2], precio: f[3],
+    fotos: [f[4], f[5]].filter((v, i, x) => v && x.indexOf(v) === i),
+    barras: f[6].split(',').map(normCodigo).filter(Boolean), s1: f[7], s2: f[8],
+    busca: normTexto(f[1]), palabras: palabrasClave(f[1])
+  }));
+  porCodigo = new Map(catalogo.map(a => [normCodigo(a.codigo), a]));
+  indice = new Map();
+  for (const a of catalogo) for (const b of new Set(a.barras)) {
+    if (indice.has(b)) indice.get(b).push(a); else indice.set(b, [a]);
+  }
+}
+
+async function pedir(url, ms) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: c.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+async function cargarOfertas() {
+  const data = await pedir(OFERTAS_URL + Date.now(), 10000);
+  const mapa = {};
+  for (const [key, a] of Object.entries(data || {})) {
+    const precio = Math.round(Number(a && a.Oferta));
+    if (!(precio > 0)) continue;
+    mapa[normCodigo(a.Codigo || key)] = { precio, desde: Number(a.OfertaDesde) || 0, hasta: Number(a.OfertaHasta) || 0, sucursal: a.OfertaSucursal ? String(a.OfertaSucursal) : '' };
+  }
+  ofertas = mapa;
+  guardar(K.of, mapa);
+}
+
+function actualizar() {
+  if (cargando) return cargando;
+  cargando = (async () => {
+    // Si fallan las ofertas quedan las últimas guardadas: la vigencia se revisa al mostrarlas
+    const of = cargarOfertas().then(() => true, () => false);
+    let ok = false;
+    try {
+      const d = await pedir(SHEETS_URL, 25000);
+      const filas = armarFilas(d.valueRanges || []);
+      if (!filas.length) throw new Error('Catálogo vacío');
+      setCatalogo(filas);
+      ultimaCarga = Date.now();
+      guardar(K.cat, { t: ultimaCarga, filas });
+      ok = true;
+    } catch (e) { console.warn('Catálogo:', e && e.message); }
+    const ofOk = await of;
+    pintarHora(!ok ? 'Sin conexión' : !ofOk ? 'Ofertas sin actualizar' : '');
+    if (ok) precargarFotos();
+    if (catalogo.length) refrescarVista();
+    return ok;
+  })().finally(() => { cargando = null; });
+  return cargando;
+}
+
+function pintarHora(problema) {
+  if (!ultimaCarga) return;
+  const f = new Date(ultimaCarga), hoy = new Date().toDateString() === f.toDateString();
+  const h = (hoy ? '' : f.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) + ' ') + f.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  $('hora').textContent = problema ? `${problema} · ${h}` : `Precios ${h}`;
+  $('hora').classList.toggle('mal', !!problema);
+}
+
+// Oferta vigente AHORA (o null): una que vence con la app abierta deja de mostrarse
+function ofertaDe(a) {
+  const o = ofertas[normCodigo(a.codigo)], t = Date.now();
+  if (!o || (o.hasta && t > o.hasta) || (o.desde && t < o.desde)) return null;
+  return o;
+}
+
+// ============================================================
+//  Búsquedas (siempre en memoria, nunca esperan a internet)
+// ============================================================
+function buscarCodigo(raw) {
+  const c = normCodigo(raw);
+  if (!c) return [];
+  if (indice.has(c)) return indice.get(c);
+  if (porCodigo.has(c)) return [porCodigo.get(c)];
+  // Respaldo: el lector agrega o quita un dígito (UPC-A de 12 vs EAN-13)
+  if (c.length >= 8) return catalogo.filter(a => a.barras.some(n => n.length >= 8 && (n.endsWith(c) || c.endsWith(n))));
+  return [];
+}
+
+const hayStock = a => a.s1 + a.s2 > 0;
+
+function buscarTexto(q) {
+  const t = normTexto(q).split(/\s+/).filter(Boolean);
+  if (!t.length) return [];
+  const res = [];
+  for (const a of catalogo) {
+    let p = 0;
+    if (t.every(x => a.busca.includes(x))) {
+      p = 1 + t.filter(x => (' ' + a.busca).includes(' ' + x)).length * 2 + (a.busca.startsWith(t[0]) ? 2 : 0);
+    } else if (t.length === 1 && (a.codigo.toLowerCase().startsWith(t[0]) || (t[0].length >= 4 && a.barras.some(b => b.toLowerCase().includes(t[0]))))) p = 1;
+    if (p) res.push([p + (hayStock(a) ? 10 : 0), a]);
+  }
+  return res.sort((x, y) => y[0] - x[0] || x[1].nombre.localeCompare(y[1].nombre)).map(x => x[1]);
+}
+
+function parecidos(a) {
+  return catalogo.filter(b => b !== a && b.cat === a.cat && hayStock(b) && b.precio)
+    .map(b => {
+      let comunes = 0;
+      for (const p of a.palabras) if (b.palabras.has(p)) comunes++;
+      return [comunes * 3 - (a.precio ? Math.abs(Math.log(b.precio / a.precio)) : 0), b];
+    })
+    .sort((x, y) => y[0] - x[0]).slice(0, 10).map(x => x[1]);
+}
+
+// ============================================================
+//  Piezas
+// ============================================================
+const num = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+const plata = n => '$ ' + num.format(Math.round(n));
+const precioGrande = n => n == null ? '<div class="precio na">Consultar</div>' : `<div class="precio" data-ajustar><small>$</small>${num.format(Math.round(n))}</div>`;
+const fechaCorta = ms => new Date(ms).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' });
+
+const img = a => `<img alt="" data-f="${esc(a.fotos[1] || '')}" src="${esc(a.fotos[0] || SIN_FOTO)}">`;
+// Si la foto principal no existe se usa la de respaldo y después el dibujo genérico
+document.addEventListener('error', e => {
+  const i = e.target;
+  if (i.tagName !== 'IMG' || i.dataset.f === undefined) return;
+  const sig = i.dataset.f || SIN_FOTO;
+  if (sig === SIN_FOTO) delete i.dataset.f; else i.dataset.f = '';
+  i.src = sig;
+}, true);
+
+const stockHTML = a => `<div class="stock"><span class="${a.s1 ? '' : 'cero'}">Munro <b>${num.format(a.s1)}</b></span><span class="${a.s2 ? '' : 'cero'}">Caseros <b>${num.format(a.s2)}</b></span></div>`;
+
+function miniHTML(a) {
+  const o = ofertaDe(a), p = o ? o.precio : a.precio;
+  return `<button class="mini" data-art="${esc(a.codigo)}"><span class="foto">${img(a)}${o ? '<i class="sello-mini">Oferta</i>' : ''}</span><b>${p == null ? 'Consultar' : plata(p)}</b><span>${esc(a.nombre)}</span></button>`;
+}
+function itemHTML(a) {
+  const o = ofertaDe(a);
+  const p = o ? `<b>${plata(o.precio)}</b>${a.precio ? `<s>${plata(a.precio)}</s>` : ''}<span class="chip">Oferta</span>` : `<b>${a.precio == null ? 'Consultar' : plata(a.precio)}</b>`;
+  return `<button class="item" data-art="${esc(a.codigo)}"><span class="foto">${img(a)}</span><div><div class="n">${esc(a.nombre)}</div><div class="p">${p}</div>${stockHTML(a)}</div></button>`;
+}
+
+// ============================================================
+//  Vistas
+// ============================================================
+const BARRAS = '<svg viewBox="0 0 89 64" preserveAspectRatio="none"><path d="M0 0h1v64H0zM2 0h1v64H2zM5 0h2v58H5zM8 0h3v58H8zM12 0h1v58h-1zM14 0h2v58h-2zM17 0h1v58h-1zM19 0h1v58h-1zM23 0h3v58h-3zM27 0h1v58h-1zM29 0h3v58h-3zM33 0h1v58h-1zM35 0h1v58h-1zM39 0h1v58h-1zM41 0h1v64h-1zM43 0h1v64h-1zM46 0h1v58h-1zM48 0h2v58h-2zM53 0h1v58h-1zM55 0h2v58h-2zM58 0h1v58h-1zM60 0h2v58h-2zM63 0h1v58h-1zM65 0h1v58h-1zM69 0h3v58h-3zM74 0h3v58h-3zM80 0h2v58h-2zM84 0h1v58h-1zM86 0h1v64h-1zM88 0h1v64h-1z"/></svg>';
+const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const MAS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+const MENOS = '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>';
+
+const VISTAS = {
+  inicio() {
+    const rec = recientes.map(c => porCodigo.get(normCodigo(c))).filter(Boolean);
+    return `<div class="scroll">
+      <div class="hero"><div class="lector" aria-hidden="true">${BARRAS}<i></i></div><h1>Escaneá<br><span class="etq"><span class="ojal"></span>un producto</span></h1></div>
+      ${rec.length ? `<h3>Últimos consultados</h3><div class="grilla">${rec.map(miniHTML).join('')}</div>` : ''}
+      <div class="fotos-av" id="fotosAv" hidden><span></span><i></i></div>
+    </div>`;
+  },
+  ficha(a) {
+    const o = ofertaDe(a), par = parecidos(a), hay = hayStock(a);
+    const baja = o && a.precio ? Math.round((1 - o.precio / a.precio) * 100) : 0;
+    const detalle = o ? 'Pagando en efectivo' + (o.hasta ? `, hasta el ${fechaCorta(o.hasta)}` : '')
+      + (o.sucursal ? `. Solo ${SUCURSALES[o.sucursal] || 'sucursal ' + o.sucursal}` : '') : '';
+    return `<div class="ficha${hay ? '' : ' sin-stock'}${o ? ' con-oferta' : ''}">
+      <button class="foto" data-zoom aria-label="Ampliar la foto">${img(a)}</button>
+      <div class="tag"><span class="ojal"></span><div class="nombre">${esc(a.nombre)}</div>
+        ${o ? `<div class="of-cab"><span class="sello">Oferta${baja > 0 ? ` −${baja}%` : ''}</span><span>${esc(detalle)}</span></div>
+          ${precioGrande(o.precio)}
+          ${a.precio ? `<div class="of-pie"><span>Con otros medios de pago</span><b>${plata(a.precio)}</b></div>` : ''}`
+        : precioGrande(a.precio)}
+      </div>
+      <div class="fila-stock">${stockHTML(a)}<button class="sumar" data-sumar="${esc(a.codigo)}">${MAS}Sumar</button></div>
+      ${par.length ? `<div class="parecidos"><h3>${hay ? 'Parecidos' : 'Sin stock. Parecidos que sí hay:'}</h3><div class="tira">${par.map(miniHTML).join('')}</div></div>` : ''}
+    </div>`;
+  },
+  lista: arts => `<div class="cab"><h2>${arts.length} productos con este código</h2><p>Tocá el que tenés en la mano.</p></div><div class="scroll">${arts.map(itemHTML).join('')}</div>`,
+  noesta: cod => `<div class="nf"><h2>No encontramos este código</h2><p>${esc(cod)}<br>Probá escanearlo de nuevo o buscalo por nombre.</p><button class="sumar" data-ir="buscar">Buscar por nombre</button></div>`,
+  buscar: () => `<div class="buscador"><input id="q" type="text" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Nombre o código" aria-label="Buscar por nombre o código" value="${esc(consulta)}"><button class="borrar" id="borrar" aria-label="Borrar búsqueda">${X}</button></div><div class="scroll" id="resultados"></div>`,
+  suma() {
+    const l = lineasSuma();
+    if (!l.length) return `<div class="cab"><h2>Suma</h2><p>Escaneá productos acá para sumarlos, o tocá “Sumar” en la ficha de cada uno.</p></div>`;
+    const t = totales(l);
+    return `<div class="cab cab-fila"><h2>Suma</h2><button class="vaciar" id="vaciar">Vaciar</button></div>
+      <div class="scroll">${l.map(({ a, n }) => {
+        const o = ofertaDe(a), ap = o && !o.sucursal, p = ap ? o.precio : a.precio;
+        const nota = o && o.sucursal ? `<div class="stock">Oferta solo en ${esc(SUCURSALES[o.sucursal] || o.sucursal)}, no incluida</div>` : '';
+        return `<div class="item"><button class="foto" data-art="${esc(a.codigo)}" aria-label="Ver ${esc(a.nombre)}">${img(a)}</button><div><div class="n">${esc(a.nombre)}</div>${nota}
+          <div class="linea"><div class="p"><b>${p == null ? 'Consultar' : plata(Math.round(p) * n)}</b>${ap ? '<span class="chip">Oferta</span>' : ''}</div>
+          <div class="cant"><button data-mas="-1" data-cod="${esc(a.codigo)}" aria-label="Quitar uno">${MENOS}</button><span>${n}</span><button data-mas="1" data-cod="${esc(a.codigo)}" aria-label="Agregar uno">${MAS}</button></div></div></div></div>`;
+      }).join('')}</div>
+      <div class="total"><div class="efectivo">${t.unidades} ${t.unidades === 1 ? 'producto' : 'productos'}${t.hayOferta ? ', pagando en efectivo' : ''}${t.sinPrecio ? ` (${t.sinPrecio} sin precio)` : ''}</div>${precioGrande(t.efectivo)}
+        ${t.hayOferta ? `<div class="of-pie"><span>Con otros medios de pago</span><b>${plata(t.lista)}</b></div>` : ''}</div>`;
+  }
+};
+
+let pila = [{ v: 'inicio' }];   // recorrido, para volver con el botón Atrás
+let consulta = '';
+const actual = () => pila[pila.length - 1];
+
+function ir(v, d) {
+  cerrarZoom();
+  if (v === 'inicio') pila = [];
+  else if (pila.length && actual().v === v && (v !== 'ficha' || actual().d === d)) pila.pop();
+  pila.push({ v, d });
+  if (pila.length > 20) pila.splice(1, 1);
+  pintar(true);
+  if (v === 'inicio') recargarSiHayVersion();
+}
+function pintar(entra) {
+  const { v, d } = actual(), el = $('vista');
+  // La ficha guarda el código, no el artículo: así siempre muestra el dato más nuevo
+  const dato = v === 'ficha' ? porCodigo.get(normCodigo(d)) : v === 'lista' ? d.map(c => porCodigo.get(normCodigo(c))).filter(Boolean) : d;
+  if (v === 'ficha' && !dato) return ir('inicio');
+  el.innerHTML = VISTAS[v](dato);
+  el.classList.toggle('entra', !!entra);
+  el.querySelectorAll('[data-ajustar]').forEach(ajustarPrecio);
+  const pest = v === 'buscar' || v === 'suma' ? v : 'inicio';
+  document.querySelectorAll('.pie button').forEach(b => b.classList.toggle('on', b.dataset.ir === pest));
+  if (v === 'buscar') montarBuscador(entra);
+  if (v === 'inicio') pintarFotos();
+  pintarGlobo();
+  enfocar();
+}
+// Llegaron datos nuevos: se repinta sin animar y sin mover lo que se está mirando
+function refrescarVista() {
+  const sel = '.scroll,.tira,.ficha';
+  const s = [...$('vista').querySelectorAll(sel)].map(e => [e.scrollTop, e.scrollLeft]);
+  if (actual().v === 'buscar' && $('q')) pintarResultados(); else pintar(false);
+  $('vista').querySelectorAll(sel).forEach((e, i) => { if (s[i]) { e.scrollTop = s[i][0]; e.scrollLeft = s[i][1]; } });
+}
+// El precio va lo más grande posible, siempre entero dentro de la etiqueta
+function ajustarPrecio(el) {
+  el.style.fontSize = '';
+  const c = getComputedStyle(el.parentElement);
+  const ancho = el.parentElement.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight);
+  if (el.scrollWidth > ancho) el.style.fontSize = Math.floor(parseFloat(getComputedStyle(el).fontSize) * ancho / el.scrollWidth) + 'px';
+}
+
+// ---------- Buscador ----------
+function montarBuscador(abrirTeclado) {
+  const q = $('q');
+  q.addEventListener('input', () => {
+    // Lector que pega el código entero en el campo, sin teclas
+    const t = q.value.trim();
+    if (/^[0-9]{8,}$/.test(t) && indice.has(normCodigo(t))) { q.value = consulta; escaneo(t); return; }
+    consulta = q.value; pintarResultados();
+  });
+  $('borrar').addEventListener('click', () => { q.value = consulta = ''; pintarResultados(); q.focus(); });
+  pintarResultados();
+  if (abrirTeclado && !consulta) q.focus();
+}
+function pintarResultados() {
+  const r = consulta.trim() ? buscarTexto(consulta) : [];
+  $('borrar').hidden = !consulta;
+  $('resultados').innerHTML = !consulta.trim() ? '<p class="vacio">Escribí parte del nombre, por ejemplo “termo acero”. El lector también funciona desde acá.</p>'
+    : !r.length ? `<p class="vacio">No hay productos con “${esc(consulta.trim())}”. Probá con menos palabras.</p>`
+    : r.slice(0, 50).map(itemHTML).join('') + (r.length > 50 ? `<p class="vacio">Hay ${r.length - 50} más. Agregá otra palabra para achicar la lista.</p>` : '');
+  $('resultados').scrollTop = 0;
+}
+
+// ---------- Últimos consultados ----------
+let recientes = leer(K.rec, []);
+function verArticulo(a) {
+  recientes = [a.codigo, ...recientes.filter(c => c !== a.codigo)].slice(0, 12);
+  guardar(K.rec, recientes);
+  ir('ficha', a.codigo);
+}
+
+// ---------- Suma ----------
+let suma = leer(K.suma, []);    // [[código, cantidad]]
+const lineasSuma = () => suma.map(([c, n]) => ({ a: porCodigo.get(normCodigo(c)), n })).filter(x => x.a);
+function totales(lineas) {
+  const t = { unidades: 0, efectivo: 0, lista: 0, hayOferta: false, sinPrecio: 0 };
+  for (const { a, n } of lineas) {
+    const o = ofertaDe(a), ap = o && !o.sucursal;   // la de una sola sucursal no se da por segura
+    const lista = a.precio ?? (ap ? o.precio : null);
+    t.unidades += n;
+    if (lista == null) { t.sinPrecio += n; continue; }
+    if (ap) t.hayOferta = true;
+    t.efectivo += Math.round(ap ? o.precio : lista) * n;
+    t.lista += Math.round(lista) * n;
+  }
+  return t;
+}
+function sumar(cod, n) {
+  const l = suma.find(x => x[0] === cod);
+  if (l) l[1] += n; else if (n > 0) suma.unshift([cod, n]);
+  suma = suma.filter(x => x[1] > 0);
+  guardar(K.suma, suma);
+  pintarGlobo();
+}
+function pintarGlobo() {
+  const n = suma.reduce((s, x) => s + x[1], 0);
+  $('globo').hidden = !n; $('globo').textContent = n;
+}
+
+let avisoT;
+function avisar(t) { const e = $('aviso'); e.textContent = t; e.classList.add('ver'); clearTimeout(avisoT); avisoT = setTimeout(() => e.classList.remove('ver'), 1600); }
+function vibrar(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (_) {} }
+
+// ---------- Foto ampliada ----------
+function abrirZoom(src) {
+  const z = document.createElement('div');
+  z.className = 'zoom'; z.id = 'zoom';
+  z.innerHTML = `<img alt="" src="${esc(src)}">`;
+  z.addEventListener('click', cerrarZoom);
+  document.body.append(z);
+}
+function cerrarZoom() { const z = $('zoom'); if (z) z.remove(); return !!z; }
+
+// ---------- Toques ----------
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.ir) ir(d.ir);
+  else if (d.art) { const a = porCodigo.get(normCodigo(d.art)); if (a) verArticulo(a); }
+  else if (d.zoom !== undefined) abrirZoom(b.querySelector('img').src);
+  else if (d.sumar) { sumar(d.sumar, 1); vibrar(10); avisar(`Sumado. La suma va en ${plata(totales(lineasSuma()).efectivo)}`); }
+  else if (d.mas) { sumar(d.cod, +d.mas); refrescarVista(); }
+  else if (b.id === 'vaciar') { suma = []; guardar(K.suma, suma); ir('suma'); }
+});
+
+// Botón Atrás de Android. Devuelve true si cerró algo.
+window.__atras = () => {
+  if (cerrarZoom()) return true;
+  if (pila.length > 1) { pila.pop(); pintar(false); return true; }
+  if (actual().v !== 'inicio') { ir('inicio'); return true; }
+  return false;
+};
+
+// ============================================================
+//  Lector
+// ============================================================
+let ultimo = { c: '', t: -1e9 };
+function escaneo(code) {
+  const ahora = performance.now();
+  code = String(code).trim();
+  // El mismo código dos veces seguidas = el equipo lo mandó por dos vías
+  if (code === ultimo.c && ahora - ultimo.t < 400) return;
+  ultimo = { c: code, t: ahora };
+  if (!catalogo.length || code.length < MIN_CODIGO) return;
+  const r = buscarCodigo(code);
+  if (r.length === 1 && actual().v === 'suma') { sumar(r[0].codigo, 1); ir('suma'); }
+  else if (r.length === 1) verArticulo(r[0]);
+  else if (r.length) ir('lista', r.map(a => a.codigo));
+  else {
+    // El colector ya pita y vibra al leer bien: acá solo se avisa si no existe
+    ir('noesta', code); pitidoError(); vibrar([40, 70, 40]);
+  }
+}
+window.__escaneoNativo = escaneo;
+
+let audio;
+function pitidoError() {
+  try {
+    audio = audio || new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'square'; o.frequency.value = 180; g.gain.value = .12;
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + .22);
+  } catch (_) {}
+}
+
+let buffer = '', ultimaTecla = 0, cierre = null;
+function cerrarCodigo(min) {
+  clearTimeout(cierre);
+  const c = buffer; buffer = '';
+  if (c.length < min) return false;
+  if ($('q')) { consulta = ''; $('q').value = ''; }   // lo que tipeó el lector no es una búsqueda
+  escaneo(c);
+  return true;
+}
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const enBuscador = e.target.id === 'q', ahora = performance.now();
+  if (ahora - ultimaTecla > GAP_LECTOR_MS) buffer = '';
+  ultimaTecla = ahora;
+  if (e.key === 'Enter' || e.key === 'Tab') {
+    if (cerrarCodigo(enBuscador ? 6 : MIN_CODIGO)) e.preventDefault();
+    else if (enBuscador) e.target.blur();   // cierra el teclado y deja ver los resultados
+    return;
+  }
+  if (!/^[0-9A-Za-z]$/.test(e.key)) return;
+  buffer += e.key;
+  clearTimeout(cierre);
+  // En el buscador se escribe normal: cuenta como lector si termina en Enter o si es un código conocido
+  cierre = setTimeout(() => {
+    if (!enBuscador) cerrarCodigo(6);
+    else if (buffer.length >= 8 && indice.has(normCodigo(buffer))) cerrarCodigo(8);
+  }, CIERRE_MS);
+  if (!enBuscador) e.preventDefault();
+});
+// Equipos que escriben el texto directo en el campo, sin teclas
+let trampaT;
+$('trampa').addEventListener('input', () => {
+  clearTimeout(trampaT);
+  trampaT = setTimeout(() => { const c = $('trampa').value.trim(); $('trampa').value = ''; if (c.length >= MIN_CODIGO) escaneo(c); }, 80);
+});
+function enfocar() { const a = document.activeElement; if (!a || a.id !== 'q') $('trampa').focus({ preventScroll: true }); }
+document.addEventListener('pointerup', () => setTimeout(enfocar, 0));
+
+// ============================================================
+//  Fotos precargadas (las baja y guarda la app Android)
+// ============================================================
+let fotosEstado = null;
+function precargarFotos() {
+  if (!app) return;
+  const orden = [...catalogo].sort((a, b) => hayStock(b) - hayStock(a));
+  try { app.precargarFotos(JSON.stringify(orden.filter(a => a.fotos.length).map(a => a.fotos))); } catch (_) {}
+}
+window.__fotos = (listas, total) => { fotosEstado = { listas, total }; pintarFotos(); };
+function pintarFotos() {
+  const e = $('fotosAv'), f = fotosEstado;
+  if (!e) return;
+  e.hidden = !f || f.listas >= f.total;
+  if (e.hidden) return;
+  e.firstElementChild.textContent = `Guardando fotos en el equipo: ${num.format(f.listas)} de ${num.format(f.total)}`;
+  e.style.setProperty('--p', f.listas / f.total);
+}
+
+// Página nueva ya descargada por la app: se aplica en el inicio, sin interrumpir
+let hayVersion = false;
+window.__paginaNueva = () => { hayVersion = true; recargarSiHayVersion(); };
+function recargarSiHayVersion() { if (hayVersion && actual().v === 'inicio') location.reload(); }
+
+// ============================================================
+//  Tema y arranque
+// ============================================================
+function aplicarTema(t) {
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#121316' : '#e3e6ea';
+  try { localStorage.setItem(K.tema, t); } catch (_) {}
+  try { app && app.tema(t === 'dark'); } catch (_) {}
+}
+aplicarTema(document.documentElement.dataset.theme);
+$('tema').addEventListener('click', () => aplicarTema(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+
+async function iniciar() {
+  $('reintentar').hidden = true; $('gira').hidden = false;
+  $('cargaTxt').textContent = 'Cargando productos…';
+  ofertas = leer(K.of, {});
+  const c = leer(K.cat, null);
+  if (c && Array.isArray(c.filas) && c.filas.length) {
+    setCatalogo(c.filas); ultimaCarga = c.t;
+    listo(); pintarHora(); precargarFotos(); actualizar();
+    return;
+  }
+  if (await actualizar()) return listo();
+  $('gira').hidden = true; $('reintentar').hidden = false;
+  $('cargaTxt').textContent = 'No se pudo cargar la lista de productos. Revisá el wifi y tocá Reintentar.';
+}
+function listo() {
+  $('carga').hidden = true;
+  pintar(false);
+  // La tipografía del APK llega enseguida, pero si el precio se midió antes hay que repetirlo
+  document.fonts.ready.then(() => document.querySelectorAll('[data-ajustar]').forEach(ajustarPrecio));
+}
+$('reintentar').addEventListener('click', iniciar);
+
+setInterval(() => { if (!document.hidden) actualizar(); }, REFRESH_MS);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  enfocar();
+  if (Date.now() - ultimaCarga > 60000) actualizar();
+});
+iniciar();
+</script>
+</body>
+</html>
+<!-- consulta-precios:completa -->
