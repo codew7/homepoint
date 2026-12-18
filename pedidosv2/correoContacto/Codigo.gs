@@ -170,7 +170,8 @@ function leerPedido(pedidoId) {
   return pedido;
 }
 
-// Constancia que muestra pedidosv2. Si falla, el correo ya salió: solo se anota.
+// Marca en el pedido para no confirmarlo dos veces. No se muestra en pedidosv2.
+// Si falla, el correo ya salió: solo se anota.
 function registrarConfirmacion(pedidoId, email) {
   try {
     var r = UrlFetchApp.fetch(BASE_DATOS + 'pedidos/' + pedidoId + '/correoConfirmacion.json', {
@@ -179,7 +180,7 @@ function registrarConfirmacion(pedidoId, email) {
       payload: JSON.stringify({ ts: Date.now(), email: email }),
       muteHttpExceptions: true
     });
-    if (r.getResponseCode() !== 200) console.error('Constancia no registrada: ' + r.getResponseCode());
+    if (r.getResponseCode() !== 200) console.error('Marca no registrada: ' + r.getResponseCode());
   } catch (err) {
     console.error(err);
   }

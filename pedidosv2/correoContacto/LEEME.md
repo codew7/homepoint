@@ -7,9 +7,9 @@ Un mismo programa envía dos correos desde `distribuidorahomepoint@gmail.com`:
 
 ## Confirmación del pedido
 
-- Se envía una sola vez por pedido. En pedidosv2 queda la constancia **Confirmación enviada el…**.
+- Se envía una sola vez por pedido. Para no repetirlo, el programa guarda la fecha en el pedido (`correoConfirmacion`); no se muestra en pedidosv2.
 - No se envía en los pedidos de retiro, que se cierran por WhatsApp, ni al agregar artículos a un pedido existente.
-- Quedan 10 envíos diarios reservados para "no pudimos contactarte". Si se llega al límite, el pedido se registra igual, pero sin correo ni constancia.
+- Quedan 10 envíos diarios reservados para "no pudimos contactarte". Si se llega al límite, el pedido se registra igual, pero sin correo.
 - La dirección del programa está en `CORREO_PEDIDO_URL`, en `CatalogoWeb/config.js`. Es la misma que usa pedidosv2.
 - Para ver una muestra: elegí la función **probarConfirmacion** y tocá **Ejecutar**.
 
