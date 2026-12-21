@@ -324,7 +324,7 @@
   });
 
   // Búsqueda por nombre: la habilita el botón original (#manualSearchBtn),
-  // con su contraseña o directo en modo Admin / WhatsApp.
+  // sin contraseña y sólo para el próximo artículo.
   let busquedaManual = false;
   function textoBuscador(manual) {
     if (body.classList.contains('colector')) return manual ? 'Nombre del artículo' : 'Escaneá un código';

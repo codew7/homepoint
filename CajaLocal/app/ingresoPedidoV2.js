@@ -1542,13 +1542,13 @@ function getTipoCliente() {
   let resultadosMostrados = [];  // artículos del desplegable, en el orden de sus data-idx
   // Cuando es false (por defecto): la búsqueda es "barcode-first" (solo columna L),
   // y los artículos sin código de barras se hallan por nombre/código.
-  // Cuando es true (desbloqueado con contraseña): búsqueda manual completa por nombre.
+  // Cuando es true (botón "Búsqueda Manual"): búsqueda manual completa por nombre.
   let busquedaManualHabilitada = false;
   // Modo Whatsapp: la búsqueda manual queda habilitada de forma indefinida (no se
   // desactiva tras agregar cada artículo). Se desbloquea con la contraseña del modal.
   let busquedaManualPersistente = false;
   const WHATSAPP_MODE_KEY = 'hpModoWhatsapp';
-  // Referencias asignadas por el IIFE del modal de contraseña, para poder activar o
+  // Referencias asignadas por el IIFE del botón Búsqueda Manual, para poder activar o
   // desactivar la búsqueda manual desde otras partes.
   let desactivarBusquedaManual = null;
   let activarBusquedaManual = null;
@@ -1800,8 +1800,8 @@ function getTipoCliente() {
       searchInput.select();
     });
 
-    // El banner de "sin coincidencias" reutiliza el flujo del candado, que ya
-    // decide entre pedir la contraseña o activar directo en modo Whatsapp o Admin.
+    // El banner de "sin coincidencias" reutiliza el botón Búsqueda Manual, que
+    // la activa al instante para el próximo artículo.
     const scanNotFoundBtn = document.getElementById('scanNotFoundBtn');
     if (scanNotFoundBtn) {
       scanNotFoundBtn.addEventListener('click', function() {
@@ -1836,8 +1836,8 @@ function getTipoCliente() {
 
   // Nunca interceptar mientras haya un modal abierto ni sobre campos sensibles:
   // ahí las pulsaciones son contraseñas o montos, no códigos de artículo.
-  const OVERLAYS_BLOQUEANTES = ['loginOverlay', 'adminPassOverlay', 'manualPassOverlay', 'calcCobroOverlay', 'confirmarCambioOverlay'];
-  const CAMPOS_PROTEGIDOS = ['loginEmail', 'loginPassword', 'adminPassInput', 'manualPassInput', 'calcAbona', 'cambiosBuscarInput'];
+  const OVERLAYS_BLOQUEANTES = ['loginOverlay', 'adminPassOverlay', 'calcCobroOverlay', 'confirmarCambioOverlay'];
+  const CAMPOS_PROTEGIDOS = ['loginEmail', 'loginPassword', 'adminPassInput', 'calcAbona', 'cambiosBuscarInput'];
 
   // Los overlays se abren y cierran vía style.display inline, así que
   // alcanza con leer esa propiedad: se evita un getComputedStyle por pulsación.
@@ -5246,7 +5246,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       puede: () => items.length === 0 && !pedidoId &&
                    !procesoCriticoEnEjecucion && !enviandoPedido,
       limpiar: () => {
-        ['adminPassOverlay', 'manualPassOverlay', 'calcCobroOverlay'].forEach(id => {
+        ['adminPassOverlay', 'calcCobroOverlay'].forEach(id => {
           const el = document.getElementById(id);
           if (el) el.style.display = 'none';
         });
@@ -5352,35 +5352,19 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
 
   })();
 
-  // === MODAL CONTRASEÑA BÚSQUEDA MANUAL ===
+  // === BOTÓN BÚSQUEDA MANUAL ===
+  // La activa al instante, sin contraseña, y se apaga sola tras agregar el
+  // artículo. La tablet y el colector usan este mismo botón (oculto) por debajo.
   (function() {
-    const MANUAL_PASS = 'homepoint';
-    const overlay = document.getElementById('manualPassOverlay');
-    const input   = document.getElementById('manualPassInput');
-    const errDiv  = document.getElementById('manualPassError');
-    const btnConf = document.getElementById('manualPassConfirmBtn');
-    const btnCanc = document.getElementById('manualPassCancelBtn');
     const manualBtn   = document.getElementById('manualSearchBtn');
-    const manualIcon  = document.getElementById('manualSearchIcon');
     const manualLabel = document.getElementById('manualSearchLabel');
     const helpText    = document.getElementById('searchHelpText');
-    if (!overlay || !manualBtn) return;
+    if (!manualBtn) return;
 
     const PLACEHOLDER_BARCODE = 'Escanee o ingrese el código de barras...';
     const PLACEHOLDER_MANUAL  = 'Buscar por nombre o código...';
     const HELP_BARCODE = '💡 Dispare el lector: el artículo se agrega solo. Escanee otra vez para sumar una unidad, o cargue la cantidad antes de escanear.';
-    const HELP_MANUAL  = '🔓 <strong>Búsqueda manual activa:</strong> busque por nombre, elija con ↑ ↓ y confirme con Enter.';
-
-    function abrirModal() {
-      input.value = '';
-      errDiv.style.display = 'none';
-      overlay.style.display = 'flex';
-      setTimeout(() => input.focus(), 80);
-    }
-
-    function cerrarModal() {
-      overlay.style.display = 'none';
-    }
+    const HELP_MANUAL  = '🔎 <strong>Búsqueda manual activa:</strong> busque por nombre, elija con ↑ ↓ y confirme con Enter.';
 
     function activarModoManual() {
       if (!busquedaManualHabilitada) reg('MODO', 'Búsqueda manual habilitada' + (busquedaManualPersistente ? ' (modo WhatsApp)' : ''));
@@ -5389,7 +5373,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       manualBtn.style.color = '#fff';
       manualBtn.style.borderColor = '#28a745';
       manualBtn.title = 'Desactivar búsqueda manual';
-      if (manualIcon)  manualIcon.textContent = '🔓';
+      manualBtn.setAttribute('aria-pressed', 'true');
       if (manualLabel) manualLabel.textContent = 'Modo manual';
       if (searchInput) searchInput.placeholder = PLACEHOLDER_MANUAL;
       if (helpText)    helpText.innerHTML = HELP_MANUAL;
@@ -5401,8 +5385,8 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       manualBtn.style.background = '#fff';
       manualBtn.style.color = '#6c4eb6';
       manualBtn.style.borderColor = '#6c4eb6';
-      manualBtn.title = 'Habilitar búsqueda manual por nombre';
-      if (manualIcon)  manualIcon.textContent = '🔒';
+      manualBtn.title = 'Buscar un artículo por nombre (sólo para el próximo artículo)';
+      manualBtn.setAttribute('aria-pressed', 'false');
       if (manualLabel) manualLabel.textContent = 'Búsqueda Manual';
       if (searchInput) searchInput.placeholder = PLACEHOLDER_BARCODE;
       if (helpText)    helpText.innerHTML = HELP_BARCODE;
@@ -5413,31 +5397,15 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     // Exponer el activador para el modo Whatsapp (búsqueda manual indefinida)
     activarBusquedaManual = activarModoManual;
 
-    function confirmar() {
-      if (input.value === MANUAL_PASS) {
-        activarModoManual();
-        cerrarModal();
-      } else {
-        reg('MODO', 'Contraseña de búsqueda manual incorrecta');
-        errDiv.style.display = 'block';
-        input.value = '';
-        input.focus();
-      }
-    }
-
     manualBtn.addEventListener('click', function() {
-      // Toggle: si ya está activo, se desactiva sin pedir contraseña
-      if (busquedaManualHabilitada) {
-        desactivarModoManual();
-      } else if (busquedaManualPersistente) {
-        // En modo Whatsapp el usuario ya se autenticó: puede reactivarla libremente
-        activarModoManual();
-      } else if (mostrarClientesAdmin) {
-        // En modo Admin el usuario ya validó su clave personal: no se pide
-        // la contraseña de búsqueda manual.
-        activarModoManual();
-      } else {
-        abrirModal();
+      if (busquedaManualHabilitada) desactivarModoManual();
+      else activarModoManual();
+
+      // El cursor va solo al buscador, y si ya había un texto escrito se vuelve a
+      // buscar con el modo nuevo.
+      if (searchInput) {
+        searchInput.focus();
+        if (searchInput.value) searchInput.dispatchEvent(new Event('input', { bubbles: true }));
       }
     });
 
@@ -5445,17 +5413,6 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     // antes nunca aparecía porque #searchHelpText no existía en el markup.
     desactivarModoManual();
 
-    btnConf.addEventListener('click', confirmar);
-    btnCanc.addEventListener('click', cerrarModal);
-
-    overlay.addEventListener('click', function(e) {
-      if (e.target === overlay) cerrarModal();
-    });
-
-    input.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter') { e.preventDefault(); confirmar(); }
-      else if (e.key === 'Escape') cerrarModal();
-    });
   })();
 
   // === PANEL DE CAMBIOS Y DEVOLUCIONES ===
