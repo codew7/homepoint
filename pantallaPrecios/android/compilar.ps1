@@ -35,7 +35,7 @@ Copy-Item (Join-Path $proyecto 'app\build\outputs\apk\release\app-release.apk') 
 $json = [ordered]@{
     versionCode = $code
     versionName = $name
-    apk         = 'https://homepoint-admin.dev.ar/pantallaPrecios/app/HomePointPrecios.apk'
+    apk         = 'https://home-point-admin.dev.ar/pantallaPrecios/app/HomePointPrecios.apk'
 }
 # UTF-8 sin BOM (el BOM rompe el JSON en Android)
 [IO.File]::WriteAllText((Join-Path $destino 'version.json'), ($json | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))

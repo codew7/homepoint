@@ -150,7 +150,9 @@ public class MainActivity extends Activity {
         });
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
-        else web.loadUrl(BuildConfig.KIOSK_URL);
+        // Tras una actualización, el estado guardado puede traer la dirección anterior: ahí se abre la actual
+        String restaurada = web.getUrl();
+        if (restaurada == null || !restaurada.startsWith(BuildConfig.KIOSK_URL)) web.loadUrl(BuildConfig.KIOSK_URL);
 
         updater = new Updater(this, kiosco);
         handler.postDelayed(chequearApk, 20_000);
