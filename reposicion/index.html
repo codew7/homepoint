@@ -834,7 +834,7 @@ document.querySelectorAll('[data-ic]').forEach(el => { el.innerHTML = IC[el.data
 // ---------------------------------------------------------------- configuración
 // impresora: '' (se pregunta al imprimir por primera vez), 'bt', 'usb' o 'sistema'.
 const CFG_V = 2;
-const CFG_DEF = { v: CFG_V, ancho: 70, alto: 30, qr: 26, margen: 2, letra: 11, verCodigo: true, sonido: true, sucursal: 'auto',
+const CFG_DEF = { v: CFG_V, ancho: 70, alto: 30, qr: 26, margen: 2, letra: 11, verCodigo: true, verSimbolo: true, sonido: true, sucursal: 'auto',
   impresora: '', oscuridad: 8, separacion: 2, girar: false };
 const cfgGuardada = LS.get('repoConfig', {}) || {};
 // Equipos con la configuración vieja (50 mm / QR 20 mm): pasan a los valores nuevos.
@@ -1720,6 +1720,7 @@ function pintarConfig() {
   const modoTx = APP ? 'Térmica por Bluetooth' : MODO_IMP[CFG.impresora || ''];
   let h = '<div class="cfg-g"><h4>Etiqueta</h4>' + PASOS.map(filaPaso).join('') +
     '<div class="cfg-f"><label for="cfgCod">Mostrar el código<small>Debajo del nombre</small></label><span class="sw"><input type="checkbox" id="cfgCod"' + (CFG.verCodigo ? ' checked' : '') + '><span></span></span></div>' +
+    '<div class="cfg-f"><label for="cfgSim">Mostrar el símbolo<small>El mismo dibujo para cada producto</small></label><span class="sw"><input type="checkbox" id="cfgSim"' + (CFG.verSimbolo ? ' checked' : '') + '><span></span></span></div>' +
     '</div>' +
     '<div class="prev-cap">Vista previa: así sale impresa</div><div class="prev-wrap" id="cfgPrev"></div>' +
     '<div style="display:flex;gap:8px;margin:8px 0 18px"><button class="btn btn-soft" type="button" id="cfgProbar" style="flex:1">Imprimir prueba</button><button class="btn btn-soft" type="button" id="cfgReset" style="flex:1">Valores de fábrica</button></div>' +
@@ -1776,6 +1777,7 @@ $('cfgCont').addEventListener('click', e => {
 });
 $('cfgCont').addEventListener('change', e => {
   if (e.target.id === 'cfgCod') { CFG.verCodigo = e.target.checked; guardarCfg(); pintarPrevia(); }
+  if (e.target.id === 'cfgSim') { CFG.verSimbolo = e.target.checked; guardarCfg(); pintarPrevia(); }
   if (e.target.id === 'cfgGirar') { CFG.girar = e.target.checked; guardarCfg(); }
   if (e.target.id === 'cfgSon') { CFG.sonido = e.target.checked; guardarCfg(); revisarAudio(); if (CFG.sonido) { activarAudio(); sonar('ok'); } }
 });
@@ -2061,6 +2063,58 @@ function umbral(g, W, H) {
   }
   g.putImageData(im, 0, 0);
 }
+// Símbolo del producto: sale siempre del código (el resto de dividirlo por 31),
+// no se guarda en ningún lado. Códigos seguidos nunca repiten figura.
+// NO reordenar, quitar ni agregar figuras: cambiaría el símbolo de todas las
+// cajas que ya están etiquetadas. Grilla de 24×24: [relleno, trazo].
+const SIMBOLOS = [
+  ['M1 1H23V23H1z', ''],                                                    // cuadrado
+  ['', 'M12 1V23M1 12H23'],                                                 // cruz
+  ['M12 22C5 16 1 12 1 7.5A5.7 5.7 0 0 1 12 5A5.7 5.7 0 0 1 23 7.5C23 12 19 16 12 22z', ''], // corazón
+  ['', 'M12 3A9 9 0 1 1 12 21A9 9 0 1 1 12 3z'],                            // aro
+  ['M15 0L3 14H11L8 24L21 9H13z', ''],                                      // rayo
+  ['', 'M2 8H22M2 16H22'],                                                  // igual
+  ['M12 1L23.5 22H.5z', ''],                                                // triángulo
+  ['M12 0C15 6 20 10 20 16A8 8 0 0 1 4 16C4 10 9 6 12 0z', ''],             // gota
+  ['', 'M3 3L21 21M21 3L3 21'],                                             // equis
+  ['M12 0L24 12L12 24L0 12z', ''],                                          // rombo
+  ['', 'M8 1V23M16 1V23M1 8H23M1 16H23'],                                   // numeral
+  ['M16 1A11 11 0 1 0 23 17A9 9 0 0 1 16 1z', ''],                          // luna
+  ['M12 1L24 12H20V23H14V15H10V23H4V12H0z', ''],                            // casa
+  ['', 'M3 3H21V21H3z'],                                                    // cuadrado hueco
+  ['M1 5A4 4 0 1 1 9 5A4 4 0 1 1 1 5zM15 19A4 4 0 1 1 23 19A4 4 0 1 1 15 19z', 'M20 2L4 22'], // porcentaje
+  ['M12 0L15.1 8.2L23.9 8.6L17 14.1L19.4 22.6L12 17.7L4.6 22.6L7 14.1L.1 8.6L8.9 8.2z', ''], // estrella (10028)
+  ['M1 12A11 11 0 1 1 23 12A11 11 0 1 1 1 12z', ''],                        // círculo
+  ['M0 8.5H13V1.5L24 12L13 22.5V15.5H0z', ''],                              // flecha
+  ['', 'M12 5L20.5 20.5H3.5z'],                                             // triángulo hueco
+  ['M2 1H22V4L14 12L22 20V23H2V20L10 12L2 4z', ''],                         // reloj de arena
+  ['', 'M12 1V23M2.5 6.5L21.5 17.5M21.5 6.5L2.5 17.5'],                     // asterisco
+  ['M0 4L6.5 11L12 2L17.5 11L24 4L22 21H2z', ''],                           // corona
+  ['', 'M19 2L5 22'],                                                       // barra
+  ['M7 6A5 5 0 1 1 17 6A5 5 0 1 1 7 6zM1 14A5 5 0 1 1 11 14A5 5 0 1 1 1 14zM13 14A5 5 0 1 1 23 14A5 5 0 1 1 13 14zM10.5 10H13.5L16 24H8z', ''], // trébol
+  ['', 'M12 3L21 12L12 21L3 12z'],                                          // rombo hueco
+  ['M1 19A4.5 4 0 1 1 10 19A4.5 4 0 1 1 1 19zM13 17A4.5 4 0 1 1 22 17A4.5 4 0 1 1 13 17zM7 2L22 0V17H19V6L10 7V19H7z', ''], // nota musical
+  ['M6.5 2H17.5L23.5 12L17.5 22H6.5L.5 12z', ''],                           // hexágono
+  ['', 'M1 15C4 5 8 5 12 12S20 19 23 9'],                                   // onda
+  ['M12 0C15 6 23 9 23 14.5A5 5 0 0 1 14 17L16 24H8L10 17A5 5 0 0 1 1 14.5C1 9 9 6 12 0z', ''], // pica
+  ['M0 12A3.4 3.4 0 1 1 6.8 12A3.4 3.4 0 1 1 0 12zM8.6 12A3.4 3.4 0 1 1 15.4 12A3.4 3.4 0 1 1 8.6 12zM17.2 12A3.4 3.4 0 1 1 24 12A3.4 3.4 0 1 1 17.2 12z', ''], // tres puntos
+  ['M7 12A5 5 0 1 1 17 12A5 5 0 1 1 7 12zM10.5 0H13.5V5H10.5zM10.5 19H13.5V24H10.5zM0 10.5H5V13.5H0zM19 10.5H24V13.5H19zM2.5 4.6L4.6 2.5L8.1 6L6 8.1zM15.9 18L18 15.9L21.5 19.4L19.4 21.5zM19.4 2.5L21.5 4.6L18 8.1L15.9 6zM6 15.9L8.1 18L4.6 21.5L2.5 19.4z', ''] // sol
+];
+function simboloDe(codigo) {
+  const n = SIMBOLOS.length;
+  let h = 0;
+  for (const ch of String(codigo).trim().toUpperCase()) h = (((h * 10 + ch.charCodeAt(0) - 48) % n) + n) % n;
+  return h;
+}
+function dibujarSimbolo(g, codigo, x, y, lado) {
+  const [relleno, trazo] = SIMBOLOS[simboloDe(codigo)];
+  g.save();
+  g.translate(x, y); g.scale(lado / 24, lado / 24);
+  g.beginPath(); g.rect(0, 0, 24, 24); g.clip();
+  if (relleno) g.fill(new Path2D(relleno));
+  if (trazo) { g.strokeStyle = '#000'; g.lineWidth = 4; g.stroke(new Path2D(trazo)); }
+  g.restore();
+}
 function dibujarEtiqueta(a) {
   const W = Math.max(8, Math.round(CFG.ancho * PPMM / 8) * 8), H = Math.round(CFG.alto * PPMM), M = Math.round(CFG.margen * PPMM);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -2077,41 +2131,52 @@ function dibujarEtiqueta(a) {
 
   // Nombre y código a la derecha del QR.
   const tx = M + caja + Math.round(Math.max(1, CFG.margen * 0.75) * PPMM), tw = W - M - tx, th = H - 2 * M;
+  cv.corte = Math.min(W, tx); // dónde termina el QR y empieza el texto (ver tsplEtiqueta)
   if (tw >= PPMM * 4) {
     const fuente = v => '800 ' + v.toFixed(2) + 'px Figtree, Arial, sans-serif';
+    // Símbolo: 6 mm en la etiqueta de 30 mm de alto; en las más bajas, en proporción.
+    let sim = CFG.verSimbolo ? Math.round(Math.min(6, CFG.alto * 0.2) * PPMM) : 0;
+    if (sim > tw / 2) sim = 0;
+    const simY = H - M - sim, twSim = sim ? tw - sim - PPMM : tw; // ancho libre al lado del símbolo
     let codPx = 0, codSep = 0;
     if (CFG.verCodigo) {
       codPx = Math.max(6, CFG.letra * 0.62) * PT;
       codSep = (CFG.alto > 20 ? 1 : 0.5) * PPMM;
       g.font = '700 ' + codPx.toFixed(2) + 'px ui-monospace, Consolas, monospace';
-      while (codPx > 4 * PT && g.measureText(String(a.c)).width > tw) { codPx -= 0.5; g.font = '700 ' + codPx.toFixed(2) + 'px ui-monospace, Consolas, monospace'; }
+      while (codPx > 4 * PT && g.measureText(String(a.c)).width > twSim) { codPx -= 0.5; g.font = '700 ' + codPx.toFixed(2) + 'px ui-monospace, Consolas, monospace'; }
     }
     const codAlto = codPx ? codPx * 1.15 + codSep : 0;
     const libre = th - codAlto;
     const nombre = String(a.n || a.c).toUpperCase();
     const minPx = 5 * PT;
-    let px = CFG.letra * PT, lineas = null;
+    // ¿Algún renglón se encima con el símbolo si el texto empieza en y0?
+    const toca = (ls, lh, y0) => !!sim && ls.some((l, i) => y0 + (i + 1) * lh > simY - PPMM / 2 && g.measureText(l).width > twSim);
+    let px = CFG.letra * PT, lineas = null, y = M;
     // Achica la letra hasta que el nombre entre entero sin partir palabras.
     for (; px >= minPx; px -= 0.25 * PT) {
       g.font = fuente(px);
       const l = envolver(g, nombre, tw, false);
-      if (l && l.length * px * 1.08 <= libre) { lineas = l; break; }
+      if (!l || l.length * px * 1.08 > libre) continue;
+      // Centrado; si así toca el símbolo, arriba de todo; si tampoco, letra más chica.
+      const lh = px * 1.08, centro = M + Math.max(0, (th - (l.length * lh + codAlto)) / 2);
+      if (!toca(l, lh, centro)) y = centro; else if (!toca(l, lh, M)) y = M; else continue;
+      lineas = l; break;
     }
     // Ni con la letra mínima: se parten palabras y, si sobra, se corta con "…".
     if (!lineas) {
       px = minPx; g.font = fuente(px);
       lineas = envolver(g, nombre, tw, true);
-      const max = Math.max(1, Math.floor(libre / (px * 1.08)));
+      const max = Math.max(1, Math.floor((sim ? Math.min(libre, simY - PPMM / 2 - M) : libre) / (px * 1.08)));
       if (lineas.length > max) { lineas = lineas.slice(0, max); lineas[max - 1] = lineas[max - 1].slice(0, -1) + '…'; }
     }
     const lh = px * 1.08;
-    let y = M + Math.max(0, (th - (lineas.length * lh + codAlto)) / 2);
     g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = fuente(px);
     lineas.forEach(l => { g.fillText(l, tx, y + lh / 2); y += lh; });
     if (codPx) {
       g.font = '700 ' + codPx.toFixed(2) + 'px ui-monospace, Consolas, monospace';
       g.fillText(String(a.c), tx, y + codSep + codPx * 1.15 / 2);
     }
+    if (sim) dibujarSimbolo(g, a.c, W - M - sim, simY, sim);
   }
   umbral(g, W, H);
   return cv;
@@ -2123,6 +2188,18 @@ function dibujarEtiqueta(a) {
 // Desde Chrome hay dos caminos directos: Bluetooth y cable USB. En la PC con
 // el driver de Windows instalado, el cable queda tomado por el driver: ahí se
 // usa la ventana de impresión del navegador.
+// La configuración va una sola vez por envío (repetirla en cada etiqueta puede
+// frenar la impresora). De cada etiqueta se manda sólo lo que tiene tinta, en
+// dos imágenes (QR y texto con símbolo): menos datos, impresión más seguida.
+function unirBytes(partes) {
+  const out = new Uint8Array(partes.reduce((s, p) => s + p.length, 0));
+  let o = 0; partes.forEach(p => { out.set(p, o); o += p.length; });
+  return out;
+}
+function tsplCabecera() {
+  return new TextEncoder().encode('SIZE ' + CFG.ancho + ' mm,' + CFG.alto + ' mm\r\nGAP ' + CFG.separacion + ' mm,0 mm\r\nDIRECTION ' + (CFG.girar ? 0 : 1) + ',0\r\n' +
+    'REFERENCE 0,0\r\nDENSITY ' + CFG.oscuridad + '\r\n');
+}
 function tsplEtiqueta(cv, copias) {
   const W = cv.width, H = cv.height, wb = W >> 3;
   const px = cv.getContext('2d').getImageData(0, 0, W, H).data;
@@ -2131,12 +2208,23 @@ function tsplEtiqueta(cv, copias) {
     if (px[(y * W + x) * 4] < 128) bits[y * wb + (x >> 3)] &= ~(0x80 >> (x & 7));
   }
   const enc = s => new TextEncoder().encode(s);
-  const cab = enc('SIZE ' + CFG.ancho + ' mm,' + CFG.alto + ' mm\r\nGAP ' + CFG.separacion + ' mm,0 mm\r\nDIRECTION ' + (CFG.girar ? 0 : 1) + ',0\r\n' +
-    'REFERENCE 0,0\r\nDENSITY ' + CFG.oscuridad + '\r\nCLS\r\nBITMAP 0,0,' + wb + ',' + H + ',0,');
-  const pie = enc('\r\nPRINT 1,' + copias + '\r\n');
-  const out = new Uint8Array(cab.length + bits.length + pie.length);
-  out.set(cab); out.set(bits, cab.length); out.set(pie, cab.length + bits.length);
-  return out;
+  const partes = [enc('CLS\r\n')];
+  const corte = cv.corte >> 3;
+  [[0, corte], [corte, wb]].forEach(([desde, hasta]) => {
+    let x0 = hasta, x1 = -1, y0 = H, y1 = -1; // recorte a lo que tiene tinta, en bytes de ancho
+    for (let y = 0; y < H; y++) for (let b = desde; b < hasta; b++) if (bits[y * wb + b] !== 0xff) {
+      if (b < x0) x0 = b;
+      if (b > x1) x1 = b;
+      if (y < y0) y0 = y;
+      y1 = y;
+    }
+    if (x1 < 0) return;
+    partes.push(enc('BITMAP ' + x0 * 8 + ',' + y0 + ',' + (x1 - x0 + 1) + ',' + (y1 - y0 + 1) + ',0,'));
+    for (let y = y0; y <= y1; y++) partes.push(bits.subarray(y * wb + x0, y * wb + x1 + 1));
+    partes.push(enc('\r\n'));
+  });
+  partes.push(enc('PRINT 1,' + copias + '\r\n'));
+  return unirBytes(partes);
 }
 
 let IMP = null; // impresora conectada: { tipo, nombre, enviar(datos), cerrar() }
@@ -2295,26 +2383,26 @@ async function imprimir(items, cola, registrar) {
     await cargarFuentes();
     const total = items.reduce((s, x) => s + x.q, 0);
     if (APP) {
-      // Se juntan varias etiquetas por envío (cada envío abre la conexión una vez).
+      // Se juntan muchas etiquetas por envío: entre un envío y otro la app corta y
+      // vuelve a conectar el Bluetooth, y la impresora queda parada unos segundos.
       const tandas = [];
       let tanda = [], peso = 0;
       items.forEach(({ a, q }) => {
         const d = tsplEtiqueta(dibujarEtiqueta(a), q);
-        if (tanda.length && peso + d.length > 100000) { tandas.push(tanda); tanda = []; peso = 0; }
+        if (tanda.length && peso + d.length > 400000) { tandas.push(tanda); tanda = []; peso = 0; }
         tanda.push(d); peso += d.length;
       });
       if (tanda.length) tandas.push(tanda);
       for (let i = 0; i < tandas.length; i++) {
         toast(tandas.length > 1 ? 'Imprimiendo ' + (i + 1) + ' de ' + tandas.length + '…' : 'Imprimiendo…', 'info', null, 60000);
-        const partes = tandas[i], datos = new Uint8Array(partes.reduce((s, p) => s + p.length, 0));
-        let o = 0; partes.forEach(p => { datos.set(p, o); o += p.length; });
-        await enviarApp(datos);
+        await enviarApp(unirBytes([tsplCabecera(), ...tandas[i]]));
       }
     } else {
       for (let i = 0; i < items.length; i++) {
         if (items.length > 1) toast('Imprimiendo ' + (i + 1) + ' de ' + items.length + ' artículos…', 'info', null, 60000);
         else toast('Imprimiendo…', 'info', null, 60000);
-        await IMP.enviar(tsplEtiqueta(dibujarEtiqueta(items[i].a), items[i].q));
+        const d = tsplEtiqueta(dibujarEtiqueta(items[i].a), items[i].q);
+        await IMP.enviar(i ? d : unirBytes([tsplCabecera(), d]));
       }
     }
     toast(total === 1 ? 'Etiqueta enviada a la impresora' : total + ' etiquetas enviadas a la impresora', 'ok');
