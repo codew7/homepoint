@@ -46,7 +46,7 @@
   svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   [hidden] { display: none !important; }
 
-  .app { max-width: 480px; height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; position: relative; }
+  .app { max-width: 480px; height: 100%; height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; position: relative; }
 
   /* Campo que recibe lo que "tipea" el lector, sin abrir el teclado */
   #trampa { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; pointer-events: none; }
@@ -70,7 +70,7 @@
   h3 { font-size: .75rem; font-weight: 700; color: var(--muted); }
 
   .foto { position: relative; background: #fff; border-radius: .4rem; overflow: hidden; display: block; width: 100%; }
-  .foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .foto img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
 
   /* ---------- Inicio ---------- */
   .hero { padding: .75rem 0 1.5rem; }
@@ -83,6 +83,8 @@
   .grilla { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-top: .6rem; }
   .mini { min-width: 0; }
   .mini .foto { aspect-ratio: 1; }
+  /* Colectores con un WebView anterior al 88: sin esto las miniaturas quedan sin alto */
+  @supports not (aspect-ratio: 1) { .mini .foto::before { content: ""; display: block; padding-top: 100%; } }
   .mini b { display: block; margin-top: .3rem; font-weight: 900; font-stretch: 75%; font-size: 1.1rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mini > span:last-child { display: block; font-size: .7rem; line-height: 1.2; color: var(--muted); margin-top: .15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .mini .sello-mini { position: absolute; left: .25rem; top: .25rem; font-style: normal; font-size: .62rem; font-weight: 800; color: #fff; background: var(--stop); border-radius: .15rem; padding: .1rem .25rem; }
@@ -181,12 +183,12 @@
   /* Con el teclado abierto el pie sobra: ese lugar es para los resultados */
   @media (max-height: 460px) { .pie, .top { display: none; } }
 
-  .zoom { position: fixed; inset: 0; z-index: 20; background: #fff; display: grid; }
-  .zoom img { width: 100%; height: 100dvh; object-fit: contain; }
+  .zoom { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 20; background: #fff; display: grid; }
+  .zoom img { width: 100%; height: 100vh; height: 100dvh; object-fit: contain; }
   .aviso { position: absolute; left: 1rem; right: 1rem; bottom: 4.4rem; z-index: 10; background: var(--ink); color: var(--wall); border-radius: .45rem; padding: .8rem 1rem; font-size: .9rem; font-weight: 600; pointer-events: none; opacity: 0; transform: translateY(.5rem); transition: opacity .16s, transform .16s var(--out); }
   .aviso.ver { opacity: 1; transform: none; }
 
-  .carga { position: fixed; inset: 0; z-index: 50; background: var(--wall); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; padding: 2rem; text-align: center; color: var(--muted); line-height: 1.4; }
+  .carga { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; background: var(--wall); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; padding: 2rem; text-align: center; color: var(--muted); line-height: 1.4; }
   .gira { width: 2rem; height: 2rem; border-radius: 50%; border: 3px solid var(--shade); border-top-color: var(--ink); animation: gira .9s linear infinite; }
   @keyframes gira { to { transform: rotate(360deg); } }
 
@@ -252,7 +254,7 @@ let catalogo = [];          // [{codigo, nombre, cat, precio, fotos[], barras[],
 let porCodigo = new Map();  // código interno -> artículo
 let indice = new Map();     // código de barras sin ceros iniciales -> [artículos]
 let ofertas = {};           // código interno -> {precio, desde, hasta, sucursal}
-let ultimaCarga = 0, cargando = null;
+let ultimaCarga = 0, cargando = null, reintento;
 
 function parsePrecio(raw) {
   let s = String(raw || '').replace(/[^\d.,-]/g, '');
@@ -340,6 +342,9 @@ function actualizar() {
     pintarHora(!ok ? 'Sin conexión' : !ofOk ? 'Ofertas sin actualizar' : '');
     if (ok) precargarFotos();
     if (catalogo.length) refrescarVista();
+    // Al volver de minimizar el wifi puede tardar: no se esperan los 5 minutos
+    clearTimeout(reintento);
+    if (!ok || !ofOk) reintento = setTimeout(() => { if (!document.hidden) actualizar(); }, 30000);
     return ok;
   })().finally(() => { cargando = null; });
   return cargando;
@@ -407,7 +412,7 @@ const plata = n => '$ ' + num.format(Math.round(n));
 const precioGrande = n => n == null ? '<div class="precio na">Consultar</div>' : `<div class="precio" data-ajustar><small>$</small>${num.format(Math.round(n))}</div>`;
 const fechaCorta = ms => new Date(ms).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' });
 
-const img = a => `<img alt="" data-f="${esc(a.fotos[1] || '')}" src="${esc(a.fotos[0] || SIN_FOTO)}">`;
+const img = a => `<img alt="" decoding="async" data-p="${esc(a.fotos[0] || '')}" data-r="${esc(a.fotos[1] || '')}" data-f="${esc(a.fotos[1] || '')}" src="${esc(a.fotos[0] || SIN_FOTO)}">`;
 // Si la foto principal no existe se usa la de respaldo y después el dibujo genérico
 document.addEventListener('error', e => {
   const i = e.target;
@@ -416,6 +421,15 @@ document.addEventListener('error', e => {
   if (sig === SIN_FOTO) delete i.dataset.f; else i.dataset.f = '';
   i.src = sig;
 }, true);
+
+// La app terminó de bajar una foto que faltaba: se pone donde se esté mostrando.
+// Va con otra dirección (la app ignora el agregado) para no reusar el intento que falló.
+const BAJADA = '?bajada';
+window.__fotoLista = url => document.querySelectorAll('img[data-p]').forEach(i => {
+  if (i.dataset.p === url) i.dataset.f = i.dataset.r;
+  else if (i.dataset.r !== url || i.getAttribute('src') === i.dataset.p + BAJADA) return;
+  i.src = url + BAJADA;
+});
 
 const stockHTML = a => `<div class="stock"><span class="${a.s1 ? '' : 'cero'}">Munro <b>${num.format(a.s1)}</b></span><span class="${a.s2 ? '' : 'cero'}">Caseros <b>${num.format(a.s2)}</b></span></div>`;
 
@@ -708,6 +722,12 @@ $('trampa').addEventListener('input', () => {
   trampaT = setTimeout(() => { const c = $('trampa').value.trim(); $('trampa').value = ''; if (c.length >= MIN_CODIGO) escaneo(c); }, 80);
 });
 function enfocar() { const a = document.activeElement; if (!a || a.id !== 'q') $('trampa').focus({ preventScroll: true }); }
+// La app volvió al frente: se toma el foco de nuevo para que Android reconecte el lector
+window.__volvio = () => {
+  buffer = '';
+  if (document.activeElement === $('trampa')) $('trampa').blur();
+  enfocar();
+};
 document.addEventListener('pointerup', () => setTimeout(enfocar, 0));
 
 // ============================================================
@@ -779,5 +799,5 @@ iniciar();
 </script>
 </body>
 </html>
-<!-- consulta-precios:nivel=2 -->
+<!-- consulta-precios:nivel=3 -->
 <!-- consulta-precios:completa -->

@@ -36,6 +36,8 @@ class PaginaLocal {
 
     private static final String TAG = "PaginaLocal";
     private static final String HOST = "homepoint-admin.dev.ar";
+    /** De donde se bajan las versiones nuevas: el mismo sitio que usan las demás apps. */
+    private static final String HOST_DESCARGA = "home-point-admin.dev.ar";
     static final String URL_APP = "https://" + HOST + "/preciosColector/";
 
     /** Está al final de index.html: si falta, la descarga vino cortada o no es la página. */
@@ -134,7 +136,7 @@ class PaginaLocal {
     private boolean bajar(String ruta, String nombre, String marca) {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL("https://" + HOST + ruta).openConnection();
+            c = (HttpURLConnection) new URL("https://" + HOST_DESCARGA + ruta).openConnection();
             c.setConnectTimeout(10000);
             c.setReadTimeout(20000);
             c.setUseCaches(false);

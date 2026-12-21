@@ -3,9 +3,12 @@ package ar.com.homepoint.precioscolector;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -15,6 +18,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewRenderProcess;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
@@ -35,7 +39,15 @@ import org.json.JSONObject;
  */
 public class MainActivity extends AppCompatActivity {
 
+    private static final String TAG = "ConsultaPrecios";
     private static final long REVISAR_MS = 60L * 60 * 1000;
+
+    /** Control de que la pantalla responde: una pregunta cada 2 s. */
+    private static final long PULSO_MS = 2000;
+    /** Pulsos sin respuesta para darla por trabada (12 s). */
+    private static final int PULSOS_TRABADA = 6;
+    /** Pulsos en que contesta pero la página no terminó de cargar (30 s). */
+    private static final int PULSOS_SIN_PAGINA = 15;
 
     private WebView web;
     private boolean webMuerto;
@@ -65,6 +77,52 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
+    private boolean esperandoPulso;
+    private int pulsosPerdidos;
+    private int pulsosSinPagina;
+    private boolean yaSeCorto;
+
+    private final Runnable pulso = new Runnable() {
+        @Override
+        public void run() {
+            if (webMuerto) return;
+            hilo.postDelayed(this, PULSO_MS);
+            // Se cuentan pulsos y no segundos: si se demoró el equipo entero, no es culpa de la página.
+            if (esperandoPulso) {
+                if (++pulsosPerdidos >= PULSOS_TRABADA) {
+                    pulsosPerdidos = 0;
+                    destrabar();
+                }
+                return;
+            }
+            esperandoPulso = true;
+            web.evaluateJavascript("!!window.__escaneoNativo", r -> {
+                esperandoPulso = false;
+                pulsosPerdidos = 0;
+                yaSeCorto = false;
+                if ("true".equals(r)) {
+                    pulsosSinPagina = 0;
+                } else if (++pulsosSinPagina >= PULSOS_SIN_PAGINA && !webMuerto) {
+                    pulsosSinPagina = 0;
+                    Log.w(TAG, "La página no cargó: se abre de nuevo");
+                    web.loadUrl(PaginaLocal.URL_APP);
+                }
+            });
+        }
+    };
+
+    /** Lo mismo que cerrar y volver a abrir la app a mano. La suma y los últimos consultados quedan guardados. */
+    private void destrabar() {
+        Log.w(TAG, "La pantalla no responde: se reinicia");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !yaSeCorto) {
+            WebViewRenderProcess p = web.getWebViewRenderProcess();
+            yaSeCorto = true;
+            if (p != null && p.terminate()) return; // sigue en onRenderProcessGone
+        }
+        startActivity(Intent.makeRestartActivityTask(getComponentName()));
+        Process.killProcess(Process.myPid());
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -83,6 +141,7 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (webMuerto) return;
                 // La página cierra primero lo que tenga abierto (foto, ficha, búsqueda).
                 web.evaluateJavascript("!!(window.__atras && window.__atras())", r -> {
                     if (!"true".equals(r)) salir();
@@ -201,7 +260,17 @@ public class MainActivity extends AppCompatActivity {
             web.onResume();
             web.requestFocus();
         }
-        fotos.alAvanzar((listas, total) -> js("window.__fotos && window.__fotos(" + listas + "," + total + ")"));
+        fotos.alAvanzar(new FotosLocales.AlAvanzar() {
+            @Override
+            public void avance(int listas, int total) {
+                js("window.__fotos && window.__fotos(" + listas + "," + total + ")");
+            }
+
+            @Override
+            public void fotoLista(String url) {
+                js("window.__fotoLista && window.__fotoLista(" + JSONObject.quote(url) + ")");
+            }
+        });
         if (leidoConCamara != null) {
             entregarCodigo(leidoConCamara);
             leidoConCamara = null;
@@ -209,6 +278,20 @@ public class MainActivity extends AppCompatActivity {
         escaner.escuchar();
         hilo.removeCallbacks(revisar);
         hilo.post(revisar);
+        esperandoPulso = false;
+        pulsosPerdidos = pulsosSinPagina = 0;
+        hilo.removeCallbacks(pulso);
+        hilo.postDelayed(pulso, PULSO_MS);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean conFoco) {
+        super.onWindowFocusChanged(conFoco);
+        // Recién acá la ventana recibe teclas (en onResume todavía no): se le
+        // devuelve el lector a la página después de minimizar o de un cartel.
+        if (!conFoco || webMuerto) return;
+        web.requestFocus();
+        js("window.__volvio && window.__volvio()");
     }
 
     @Override
@@ -216,6 +299,7 @@ public class MainActivity extends AppCompatActivity {
         escaner.dejarDeEscuchar();
         fotos.alAvanzar(null);
         hilo.removeCallbacks(revisar);
+        hilo.removeCallbacks(pulso);
         if (!webMuerto) web.onPause();
         super.onPause();
     }

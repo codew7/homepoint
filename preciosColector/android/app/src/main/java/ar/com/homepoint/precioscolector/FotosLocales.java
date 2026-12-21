@@ -2,6 +2,7 @@ package ar.com.homepoint.precioscolector;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.util.Log;
 import android.webkit.WebResourceResponse;
 
@@ -16,18 +17,25 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Fotos de los productos guardadas en el equipo.
  *
- * - La página manda la lista completa (con stock primero) y se bajan de a 4.
+ * - La página manda la lista completa (con stock primero) y se bajan de a 2,
+ *   con respiro y frenando mientras se usa la app, para no cargar el procesador.
  * - Cuando la pantalla necesita una foto se entrega la guardada; si todavía no
- *   está, se baja en ese momento, sin esperar a la fila.
+ *   está, se contesta enseguida que falta, se baja aparte y se avisa al tenerla.
+ *   Nunca se baja mientras el WebView espera: con mal wifi, las fotos demorarían
+ *   sus otros pedidos (precios incluidos).
  * - Cada foto se revisa a los 7 días (si no cambió, no se vuelve a bajar).
  * - De las que no existen en el sitio queda una marca, para ir directo al respaldo.
  *
@@ -37,15 +45,22 @@ class FotosLocales {
 
     interface AlAvanzar {
         void avance(int listas, int total);
+        /** Terminó de bajar una foto que la pantalla había pedido. */
+        void fotoLista(String url);
     }
 
     private static final String TAG = "FotosLocales";
     private static final String HOST = "homepoint.uno";
     private static final long VIGENCIA_MS = 7L * 24 * 60 * 60 * 1000;
-    private static final int EN_PARALELO = 4;
+    private static final int EN_PARALELO = 2;
+    /** Descanso después de cada foto bajada y tiempo que se frena tras cada consulta. */
+    private static final long RESPIRO_MS = 150;
+    private static final long FRENO_MS = 4000;
     /** Con tantos fallos de red seguidos se corta; la página vuelve a pedirlo a los minutos. */
     private static final int FALLOS_MAX = 8;
     private static final int CANDADOS = 64;
+    /** Fotos pedidas por la pantalla en espera; las más viejas ya no se están mirando. */
+    private static final int COLA_MAX = 40;
 
     private static FotosLocales unica;
 
@@ -62,6 +77,11 @@ class FotosLocales {
     private volatile AlAvanzar oyente;
     private volatile int listas;
     private volatile int total;
+    private volatile long ultimaConsulta;
+
+    /** Lo que pide la pantalla: lo último pedido se baja primero. */
+    private final Deque<String> cola = new ArrayDeque<>();
+    private final ExecutorService paraPantalla = Executors.newFixedThreadPool(3);
 
     private boolean trabajando;        // protegidos por "this"
     private String pendiente;
@@ -84,20 +104,42 @@ class FotosLocales {
 
     // ---------------------------------------------------------------- pantalla
 
-    /** Respuesta para una foto, o null si el pedido no es de una foto de productos. */
+    /** Respuesta inmediata para una foto, o null si el pedido no es de una foto de productos. */
     WebResourceResponse responder(Uri u) {
         if (!"https".equals(u.getScheme()) || !HOST.equals(u.getHost())) return null;
         String url = u.toString();
-        Estado e = asegurar(url, false);
-        if (e == Estado.NO_EXISTE) return PaginaLocal.vacia(404, "Not Found");
-        if (e == Estado.SIN_RED) return PaginaLocal.vacia(503, "Sin conexion");
+        // Agregado de la página al mostrar una recién bajada (ver __fotoLista en index.html).
+        if (url.endsWith("?bajada")) url = url.substring(0, url.length() - "?bajada".length());
+        ultimaConsulta = SystemClock.elapsedRealtime();
+        File f = archivo(url);
+        if (!f.exists()) {
+            File no = new File(carpeta, f.getName() + ".no");
+            if (no.exists() && vigente(no)) return PaginaLocal.vacia(404, "Not Found");
+            pedirYa(url);
+            return PaginaLocal.vacia(503, "Bajando");
+        }
         try {
             Map<String, String> cab = new HashMap<>();
             cab.put("Cache-Control", "max-age=3600");
-            return new WebResourceResponse(tipo(url), null, 200, "OK", cab, new FileInputStream(archivo(url)));
+            return new WebResourceResponse(tipo(url), null, 200, "OK", cab, new FileInputStream(f));
         } catch (IOException ex) {
             return PaginaLocal.vacia(404, "Not Found");
         }
+    }
+
+    private void pedirYa(String url) {
+        synchronized (cola) {
+            cola.remove(url);
+            cola.addFirst(url);
+            if (cola.size() > COLA_MAX) cola.removeLast();
+        }
+        paraPantalla.execute(() -> {
+            String u;
+            synchronized (cola) { u = cola.pollFirst(); }
+            if (u == null || asegurar(u, false) != Estado.LISTA) return;
+            AlAvanzar o = oyente;
+            if (o != null) o.fotoLista(u);
+        });
     }
 
     private static String tipo(String url) {
@@ -219,6 +261,7 @@ class FotosLocales {
         if (f.exists() && (!renovar || vigente(f))) return Estado.LISTA;
         if (!f.exists() && no.exists() && vigente(no)) return Estado.NO_EXISTE;
 
+        if (renovar) cederPaso(); // antes del candado, para no hacer esperar a la pantalla
         // Un candado por foto: si la pantalla pide la que se está bajando, la espera.
         synchronized (candados[(f.getName().hashCode() & 0x7fffffff) % CANDADOS]) {
             if (f.exists() && (!renovar || vigente(f))) return Estado.LISTA;
@@ -226,6 +269,14 @@ class FotosLocales {
             Estado e = bajar(url, f, no, renovar);
             // Sin red, la guardada sigue sirviendo aunque esté vencida.
             return e == Estado.SIN_RED && f.exists() ? Estado.LISTA : e;
+        }
+    }
+
+    private void cederPaso() {
+        long espera = RESPIRO_MS;
+        while (espera > 0) {
+            SystemClock.sleep(espera);
+            espera = ultimaConsulta == 0 ? 0 : ultimaConsulta + FRENO_MS - SystemClock.elapsedRealtime();
         }
     }
 
