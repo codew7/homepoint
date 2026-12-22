@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="googlebot" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Panel de Envíos</title>
+  <meta name="theme-color" content="#1b1d21">
+  <link rel="icon" href="favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <script>
+    // Antes de pintar, para que no parpadee el otro tema.
+    try { var t = localStorage.getItem('panelEnvios.tema'); if (t) document.documentElement.dataset.tema = t; } catch (e) {}
+  </script>
+  <style>
+    /* =========================================================================
+       PANEL DE ENVIOS
+       Mismo sistema visual que pedidosv2.html (piedra, grafito y naranja).
+       --s1 y --s2 son las dos series de los graficos: naranja = despachado /
+       importe, azul = recibido. Contraste y daltonismo verificados en los dos temas.
+       ========================================================================= */
+    :root {
+      --font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+      --bg: #f5f5f2; --surface: #ffffff; --surface-2: #fafaf7; --surface-3: #efefea;
+      --line: #e2e2dc; --line-2: #edede7;
+      --ink: #17181a; --ink-2: #4b4d51; --ink-3: #6a6c72;
+      --accent: #c2620f; --accent-2: #a35009; --accent-soft: #fbf1e6; --accent-ring: rgba(194, 98, 15, .28);
+      --ok: #2e7d5b; --ok-soft: #eaf3ee;
+      --warn: #8f600a; --warn-soft: #faf2e2;
+      --bad: #b3453f; --bad-soft: #fbeeec;
+      --s1: #c2620f; --s2: #1f6f9e;
+      --graphite: #1b1d21; --graphite-2: #26292e; --graphite-line: #34373d;
+      --on-g: #f3f3f1; --on-g-2: #a5a8ae; --on-g-3: #8b8e94; --accent-g: #e58f45;
+      --inverso-bg: #1b1d21; --inverso-fg: #f3f3f1;
+      --t-correo: #1f3a6e; --t-viacargo: #2f6b34; --t-moto: #d9a300; --t-flecha: #c0392b;
+      --sh1: 0 1px 2px rgba(20,20,18,.05), 0 0 0 1px rgba(20,20,18,.05);
+      --sh3: 0 24px 64px rgba(20,20,18,.18), 0 0 0 1px rgba(20,20,18,.06);
+      --r1: 8px; --r2: 12px; --r3: 16px; --r4: 22px;
+      --ease-out: cubic-bezier(.22, 1, .36, 1);
+      color-scheme: light;
+    }
+    :root[data-tema="dark"] {
+      --bg: #111214; --surface: #191b1e; --surface-2: #202327; --surface-3: #292c31;
+      --line: #2d3036; --line-2: #232629;
+      --ink: #f0f0ee; --ink-2: #c0c2c7; --ink-3: #969aa1;
+      --accent: #dd8438; --accent-2: #c96e26; --accent-soft: rgba(221,132,56,.13); --accent-ring: rgba(221,132,56,.34);
+      --ok: #4aa47c; --ok-soft: rgba(74,164,124,.13);
+      --warn: #cc9b3f; --warn-soft: rgba(204,155,63,.13);
+      --bad: #d97d77; --bad-soft: rgba(209,112,106,.13);
+      --s1: #c96e26; --s2: #3f93c4;
+      --graphite: #1e2126; --graphite-2: #282c32; --graphite-line: #363a41;
+      --inverso-bg: #f0f0ee; --inverso-fg: #17181a;
+      --t-correo: #7f9fe0; --t-viacargo: #6dbb72; --t-moto: #f2c230; --t-flecha: #ef7a6c;
+      --sh1: 0 1px 2px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.05);
+      --sh3: 0 28px 70px rgba(0,0,0,.62), 0 0 0 1px rgba(255,255,255,.08);
+      color-scheme: dark;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { scroll-padding-top: 76px; }
+    body { font-family: var(--font-ui); background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+    input, select, button { font: inherit; color: inherit; }
+    button { background: none; border: 0; cursor: pointer; }
+    a { color: inherit; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    svg.ic { width: 18px; height: 18px; flex: none; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .num { font-variant-numeric: tabular-nums; }
+    .marco { width: 100%; max-width: 1440px; margin: 0 auto; padding: 0 28px; }
+
+    /* --- Cabecera y franja "ahora" --------------------------------------- */
+    .cab { background: var(--graphite); color: var(--on-g); }
+    .cab-fila { height: 60px; display: flex; align-items: center; gap: 14px; }
+    .cab-logo { height: 17px; width: auto; display: block; }
+    .cab-tit { font-weight: 700; font-size: 14px; padding-left: 14px; border-left: 1px solid var(--graphite-line); white-space: nowrap; }
+    .cab-der { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+    .cab-estado { font-size: 12.5px; color: var(--on-g-2); margin-right: 8px; white-space: nowrap; }
+    .cab-btn { height: 36px; min-width: 36px; padding: 0 9px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; color: var(--on-g-2); text-decoration: none; font-weight: 600; font-size: 13px; transition: background .14s, color .14s; }
+    .cab-btn:hover { background: var(--graphite-2); color: var(--on-g); }
+    .cab-btn:disabled { opacity: .5; cursor: default; }
+    .cab-btn--pedidos { border: 1px solid var(--graphite-line); padding: 0 13px; color: var(--on-g); margin-left: 6px; }
+    .girando svg { animation: girar .9s linear infinite; }
+    @keyframes girar { to { transform: rotate(360deg); } }
+
+    .ahora { padding: 18px 0 24px; border-top: 1px solid var(--graphite-line); }
+    .ahora-cab { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .ahora-cab h2 { font-size: 17px; font-weight: 800; letter-spacing: -.3px; }
+    .ahora-cab p { color: var(--on-g-2); font-size: 13.5px; }
+    .riel { display: grid; grid-template-columns: repeat(5, 1fr); }
+    .paso { position: relative; text-align: left; padding: 20px 14px 12px 0; color: var(--on-g); border-radius: 0 0 var(--r2) var(--r2); transition: background .14s; }
+    .paso::before { content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 2px; background: var(--graphite-line); }
+    .paso:last-child::before { right: 100%; }
+    .paso::after { content: ''; position: absolute; left: 0; top: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--graphite); border: 2px solid var(--on-g-3); }
+    .paso.con::after { background: var(--accent-g); border-color: var(--accent-g); }
+    .paso:disabled { cursor: default; }
+    .paso-nom { display: block; font-size: 13px; font-weight: 600; color: var(--on-g-2); }
+    .paso-n { display: inline-block; font-size: 32px; font-weight: 800; letter-spacing: -1.2px; line-height: 1.15; }
+    .paso:disabled .paso-n { color: var(--on-g-3); }
+    .paso:not(:disabled):hover .paso-nom, .paso[aria-expanded="true"] .paso-nom { color: var(--on-g); text-decoration: underline; text-decoration-color: var(--accent-g); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+    .paso-det { display: block; font-size: 12.5px; color: var(--on-g-2); }
+    .paso-det .tarde { color: #f0a29c; font-weight: 700; }
+    .paso-lista { margin-top: 12px; background: var(--graphite-2); border: 1px solid var(--graphite-line); border-radius: var(--r2); max-height: 330px; overflow: auto; }
+    .paso-lista a { display: grid; grid-template-columns: minmax(150px, 1.5fr) minmax(110px, 1fr) minmax(120px, 1fr) 110px 90px; gap: 14px; padding: 11px 16px; text-decoration: none; font-size: 13.5px; align-items: center; }
+    .paso-lista a + a { border-top: 1px solid var(--graphite-line); }
+    .paso-lista a:hover { background: var(--graphite-line); }
+    .paso-lista b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .paso-lista span { color: var(--on-g-2); }
+    .paso-lista .der { text-align: right; }
+    .paso-lista .tarde { color: #f0a29c; font-weight: 700; }
+
+    /* --- Filtros ---------------------------------------------------------- */
+    .filtros { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
+    .filtros-fila { display: flex; align-items: center; gap: 10px; padding-top: 11px; padding-bottom: 11px; flex-wrap: wrap; }
+    .seg { display: inline-flex; background: var(--surface-3); border-radius: 11px; padding: 3px; gap: 2px; }
+    .seg button { padding: 6px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; color: var(--ink-2); white-space: nowrap; transition: background .14s, color .14s; }
+    .seg button:hover { color: var(--ink); }
+    .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--sh1); font-weight: 700; }
+    .campo { height: 38px; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 0 11px; font-weight: 600; font-size: 13px; }
+    .campo:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+    .fechas { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-3); font-size: 13px; }
+    .filtros-rango { margin-left: auto; color: var(--ink-3); font-size: 13px; }
+
+    /* --- Cuerpo ----------------------------------------------------------- */
+    main { padding: 24px 0 60px; }
+    .grilla { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; }
+    .tarj { background: var(--surface); border-radius: var(--r3); box-shadow: var(--sh1); padding: 20px 22px; min-width: 0; }
+    .pila { display: flex; flex-direction: column; gap: 18px; min-width: 0; } .pila > :last-child { flex: 1; }
+    .c12 { grid-column: span 12; } .c8 { grid-column: span 8; } .c7 { grid-column: span 7; }
+    .c6 { grid-column: span 6; } .c5 { grid-column: span 5; } .c4 { grid-column: span 4; }
+    .tarj-cab { display: flex; align-items: flex-start; gap: 12px 16px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tarj-cab > div:first-child { flex: 1 1 200px; min-width: 0; }
+    .tarj h2 { font-size: 16px; font-weight: 800; letter-spacing: -.3px; }
+    .sub { color: var(--ink-3); font-size: 13px; }
+    .vacio { color: var(--ink-3); padding: 26px 0; text-align: center; }
+
+    .resumen { display: grid; grid-template-columns: minmax(270px, 1fr) minmax(0, 2.5fr); padding: 0; overflow: hidden; }
+    .heroe { padding: 24px 24px 22px; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+    .heroe-rot { font-weight: 700; color: var(--ink-2); }
+    .heroe-n { font-size: clamp(32px, 3vw, 44px); font-weight: 800; letter-spacing: -1.8px; line-height: 1.12; margin: 4px 0 6px; white-space: nowrap; }
+    .heroe dl { margin-top: auto; padding-top: 18px; display: grid; gap: 7px; font-size: 13.5px; }
+    .heroe dl div { display: flex; justify-content: space-between; gap: 12px; }
+    .heroe dt { color: var(--ink-3); } .heroe dd { font-weight: 700; }
+    .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line-2); }
+    .kpi { background: var(--surface); padding: 18px 18px 16px; min-width: 0; }
+    .kpi-rot { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+    .kpi-n { font-size: 25px; font-weight: 800; letter-spacing: -.9px; line-height: 1.25; white-space: nowrap; }
+    .kpi-n small { font-size: 14px; font-weight: 700; letter-spacing: 0; color: var(--ink-3); }
+    .kpi-pie { font-size: 12.5px; color: var(--ink-3); }
+    .delta { font-weight: 700; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+    .delta.bien { color: var(--ok); } .delta.mal { color: var(--bad); }
+
+    /* Avisos */
+    .avisos { list-style: none; }
+    .avisos li + li { border-top: 1px solid var(--line-2); }
+    .aviso { display: grid; grid-template-columns: 32px 1fr; gap: 12px; padding: 12px 0; width: 100%; text-align: left; }
+    .avisos li:first-child .aviso { padding-top: 0; }
+    .aviso-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); }
+    .aviso-ic svg.ic { width: 16px; height: 16px; }
+    .aviso-ic.mal { background: var(--bad-soft); color: var(--bad); }
+    .aviso-ic.ojo { background: var(--warn-soft); color: var(--warn); }
+    .aviso-ic.bien { background: var(--ok-soft); color: var(--ok); }
+    .aviso b { display: block; font-weight: 700; }
+    .aviso span.txt { color: var(--ink-3); font-size: 13px; }
+    button.aviso:hover b { color: var(--accent); }
+
+    /* Graficos */
+    #evoLey, #semLey { margin-bottom: 12px; } #pedBuscar { width: 250px; max-width: 100%; }
+    .leyenda { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); flex-wrap: wrap; }
+    .leyenda i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; }
+    .graf { position: relative; width: 100%; }
+    .graf svg { display: block; width: 100%; overflow: visible; }
+    .graf text { font-family: var(--font-ui); font-size: 11.5px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+    .graf .reja { stroke: var(--line-2); } .graf .base { stroke: var(--line); }
+    .graf .zona { fill: transparent; } .graf .zona:hover, .graf .zona:focus { fill: var(--ink); fill-opacity: .045; outline: 0; }
+    .graf .curso { opacity: .5; }
+    .crece rect.barra { transform-box: fill-box; transform-origin: bottom; animation: crecer .6s var(--ease-out) both; }
+    @keyframes crecer { from { transform: scaleY(0); } }
+    .tip { position: fixed; z-index: 90; pointer-events: none; background: var(--inverso-bg); color: var(--inverso-fg); border-radius: 10px; padding: 9px 12px; font-size: 12.5px; box-shadow: var(--sh3); max-width: 270px; }
+    .tip b { display: block; margin-bottom: 2px; } .tip div { display: flex; justify-content: space-between; gap: 16px; font-variant-numeric: tabular-nums; }
+
+    /* Tablas y barras en fila */
+    .tabla-caja { overflow-x: auto; margin: 0 -22px; padding: 0 22px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--ink-3); padding: 0 12px 9px 0; white-space: nowrap; border-bottom: 1px solid var(--line); }
+    td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+    tr:last-child td { border-bottom: 0; }
+    th.r, td.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    th:last-child, td:last-child { padding-right: 0; }
+    td .prin { font-weight: 700; } td .sec { display: block; color: var(--ink-3); font-size: 12.5px; }
+    td.pos { color: var(--ink-3); font-variant-numeric: tabular-nums; width: 30px; }
+    .corta { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .medida { height: 6px; border-radius: 0 3px 3px 0; background: var(--s1); margin-top: 6px; min-width: 2px; }
+    .pt { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .pt::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--pt, var(--ink-3)); flex: none; }
+    .enl { font-weight: 700; text-decoration: none; }
+    .enl:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; font-size: 13px; text-decoration: none; white-space: nowrap; transition: background .14s; }
+    .btn:hover { background: var(--surface-3); }
+    .btn--chico { height: 30px; padding: 0 10px; font-size: 12.5px; }
+    .mas { margin: 14px auto 0; display: flex; }
+    .est { font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+    .est.ok { color: var(--ok); } .est.mal { color: var(--bad); } .est.cur { color: var(--warn); }
+
+    .filas { list-style: none; display: grid; gap: 12px; }
+    .filas .lin { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; }
+    .filas .lin b { font-weight: 700; } .filas .lin span { color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+    .tramos { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line-2); margin-top: 18px; padding-top: 16px; gap: 14px; }
+    .tramos b { display: block; font-size: 19px; font-weight: 800; letter-spacing: -.5px; }
+    .partes { display: flex; gap: 2px; height: 14px; margin: 4px 0 12px; }
+    .partes i { display: block; min-width: 3px; } .partes i:first-child { border-radius: 4px 0 0 4px; } .partes i:last-child { border-radius: 0 4px 4px 0; }
+    .partes i:only-child { border-radius: 4px; }
+    .dato-par { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; }
+    .dato-par b { font-size: 19px; font-weight: 800; letter-spacing: -.5px; display: block; }
+    .nota-pie { color: var(--ink-3); font-size: 12.5px; margin-top: 14px; }
+    .pie { color: var(--ink-3); font-size: 12.5px; margin-top: 26px; max-width: 95ch; }
+
+    /* Cargando, error e ingreso */
+    .estado { padding: 90px 20px; text-align: center; color: var(--ink-3); }
+    .estado .btn { margin-top: 16px; color: var(--ink); }
+    .giro { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); margin: 0 auto 16px; animation: girar .8s linear infinite; }
+    .banda-error { background: var(--bad-soft); color: var(--bad); font-weight: 600; padding: 10px 14px; border-radius: var(--r2); margin-bottom: 18px; }
+    .ingreso { position: fixed; inset: 0; z-index: 100; background: var(--graphite); display: grid; place-items: center; padding: 24px; }
+    .ingreso form { width: 100%; max-width: 380px; padding: 34px 30px 30px; background: var(--graphite-2); border: 1px solid var(--graphite-line); border-radius: var(--r4); color: var(--on-g); }
+    .ingreso-logo { width: 54px; height: 54px; border-radius: 16px; background: #c2620f; display: grid; place-items: center; margin: 0 auto 18px; }
+    .ingreso h1 { font-size: 21px; font-weight: 800; letter-spacing: -.5px; text-align: center; }
+    .ingreso p { text-align: center; color: var(--on-g-2); margin: 4px 0 24px; }
+    .ingreso label { display: block; font-size: 13px; font-weight: 600; color: var(--on-g-2); margin-bottom: 13px; }
+    .ingreso input { display: block; margin-top: 6px; width: 100%; height: 46px; padding: 0 14px; border-radius: var(--r2); border: 1px solid var(--graphite-line); background: var(--graphite); color: var(--on-g); font-weight: 600; }
+    .ingreso input:focus { outline: 0; border-color: var(--accent-g); box-shadow: 0 0 0 3px var(--accent-ring); }
+    .ingreso-error { min-height: 20px; color: #f0a29c; font-weight: 600; font-size: 13px; text-align: center; margin-bottom: 8px; }
+    .ingreso form button { width: 100%; height: 50px; border-radius: var(--r2); background: #b85a0b; color: #fff; font-weight: 800; }
+    .ingreso form button:hover { background: #a35009; } .ingreso form button:disabled { opacity: .55; }
+
+    @media (max-width: 1180px) {
+      .resumen { grid-template-columns: 1fr; }
+      .heroe { border-right: 0; border-bottom: 1px solid var(--line); }
+      .heroe dl { padding-top: 14px; }
+      .c8, .c7, .c5, .c4 { grid-column: span 12; }
+    }
+    @media (max-width: 860px) {
+      .c6 { grid-column: span 12; }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .filtros { position: static; }
+      .filtros-rango { margin-left: 0; width: 100%; }
+      .riel { grid-template-columns: 1fr; }
+      .paso { padding: 9px 0 9px 28px; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; border-radius: 0; }
+      .paso::before { left: 5px; right: auto; top: 0; bottom: 0; height: auto; width: 2px; }
+      .paso:first-child::before { top: 50%; } .paso:last-child::before { right: auto; bottom: 50%; }
+      .paso::after { top: calc(50% - 6px); }
+      .paso-n { font-size: 24px; grid-column: 2; grid-row: 1 / span 2; }
+      .paso-lista a { grid-template-columns: 1fr auto; gap: 2px 12px; }
+      .paso-lista .opc { display: none; }
+    }
+    @media (max-width: 600px) {
+      .marco { padding: 0 14px; }
+      .cab-tit, .cab-btn--pedidos span { display: none; }
+      .cab-estado { font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+      .cab-der { min-width: 0; }
+      .tarj { padding: 18px 16px; } .resumen { padding: 0; }
+      .tabla-caja { margin: 0 -16px; padding: 0 16px; }
+      .kpi { padding: 14px; } .kpi-n { font-size: 21px; }
+      .seg { max-width: 100%; overflow-x: auto; }
+      .corta { max-width: 170px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; } }
+    @media print {
+      .filtros .seg, .filtros .campo, .cab-der, .btn, .mas { display: none !important; }
+      .filtros { position: static; } .tarj { break-inside: avoid; box-shadow: none; border: 1px solid #ddd; }
+      * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ingreso" id="ingreso" hidden>
+    <form id="ingresoForm">
+      <div class="ingreso-logo"><img src="faviconblanco.png" alt="" width="30" height="30"></div>
+      <h1>Panel de envíos</h1>
+      <p>Ingresá con el mismo usuario de Pedidos</p>
+      <label>Email<input type="email" id="ingEmail" autocomplete="email" required></label>
+      <label>Contraseña<input type="password" id="ingPass" autocomplete="current-password" required></label>
+      <div class="ingreso-error" id="ingError" role="alert"></div>
+      <button id="ingBtn">Ingresar</button>
+    </form>
+  </div>
+
+  <header class="cab">
+    <div class="marco">
+      <div class="cab-fila">
+        <img class="cab-logo" src="../logoblanco.png" alt="HomePoint" width="98" height="17">
+        <h1 class="cab-tit">Panel de envíos</h1>
+        <div class="cab-der">
+          <span class="cab-estado" id="cabEstado" role="status"></span>
+          <button class="cab-btn" id="btnActualizar" title="Volver a descargar todo el historial" aria-label="Volver a descargar todo el historial"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg></button>
+          <button class="cab-btn" id="btnTema" title="Cambiar entre claro y oscuro" aria-label="Cambiar entre claro y oscuro"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/></svg></button>
+          <button class="cab-btn" id="btnSalir" title="Cerrar sesión" aria-label="Cerrar sesión"><svg class="ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
+          <a class="cab-btn cab-btn--pedidos" href="pedidosv2.html" target="_blank" rel="noopener" aria-label="Ir a Pedidos"><svg class="ic" viewBox="0 0 24 24"><path d="M21 16V8l-9-5-9 5v8l9 5z"/><path d="M3.3 7.5L12 12.5l8.7-5"/><path d="M12 21v-8.5"/></svg><span>Ir a Pedidos</span></a>
+        </div>
+      </div>
+      <section class="ahora" id="ahora" hidden aria-label="Pedidos en curso"></section>
+    </div>
+  </header>
+
+  <div class="filtros" id="filtros" hidden>
+    <div class="marco filtros-fila">
+      <div class="seg" id="segPeriodo" role="group" aria-label="Período"></div>
+      <span class="fechas" id="fechas" hidden>
+        <input class="campo" type="date" id="fDesde" aria-label="Desde"> a <input class="campo" type="date" id="fHasta" aria-label="Hasta">
+      </span>
+      <select class="campo" id="fTransporte" aria-label="Transporte"></select>
+      <span class="filtros-rango" id="rangoTxt"></span>
+    </div>
+  </div>
+
+  <main><div class="marco">
+    <div class="estado" id="estado"><div class="giro"></div><span id="estadoTxt">Cargando…</span></div>
+    <div id="cuerpo" hidden>
+      <div class="banda-error" id="bandaError" role="alert" hidden></div>
+      <div class="grilla">
+        <section class="tarj resumen c12" id="sResumen" aria-label="Resumen del período"></section>
+        <section class="tarj c8">
+          <div class="tarj-cab"><div><h2>Evolución</h2><span class="sub" id="evoSub"></span></div>
+            <div class="seg" id="segEvo" role="group" aria-label="Qué mostrar"></div></div>
+          <div class="leyenda" id="evoLey"></div>
+          <div class="graf" id="gEvo"></div>
+        </section>
+        <section class="tarj c4"><div class="tarj-cab"><div><h2>Para mirar</h2><span class="sub">Lo que conviene revisar hoy</span></div></div><ul class="avisos" id="avisos"></ul></section>
+
+        <section class="tarj c7" id="sTransporte"></section>
+        <section class="tarj c5" id="sTiempos"></section>
+
+        <section class="tarj c8" id="sClientes">
+          <div class="tarj-cab"><div><h2>Clientes</h2><span class="sub" id="cliSub"></span></div><div class="seg" id="segCli" role="group" aria-label="Lista de clientes"></div></div>
+          <div id="cliCuerpo"></div>
+        </section>
+        <div class="pila c4">
+          <section class="tarj" id="sCartera"></section>
+          <section class="tarj" id="sSemana"><div class="tarj-cab"><div><h2>Días de la semana</h2><span class="sub">Cuándo entran y cuándo salen</span></div></div><div class="leyenda" id="semLey"></div><div class="graf" id="gSem"></div></section>
+        </div>
+
+        <section class="tarj c7">
+          <div class="tarj-cab"><div><h2>Qué se vende</h2><span class="sub" id="prodSub"></span></div><div class="seg" id="segProd" role="group" aria-label="Agrupar por"></div></div>
+          <div id="prodCuerpo"></div>
+        </section>
+        <div class="pila c5">
+          <section class="tarj" id="sProvincias"></section>
+          <section class="tarj" id="sCancel"></section>
+        </div>
+
+
+        <section class="tarj c12" id="sPedidos">
+          <div class="tarj-cab"><div><h2>Pedidos del período</h2><span class="sub" id="pedSub"></span></div>
+            <input class="campo" type="search" id="pedBuscar" placeholder="Buscar cliente o localidad" aria-label="Buscar cliente o localidad">
+            <div class="seg" id="segPed" role="group" aria-label="Estado"></div>
+            <button class="btn" id="btnCsv"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></svg>Bajar a Excel</button></div>
+          <div id="pedCuerpo"></div>
+        </section>
+      </div>
+      <p class="pie" id="pie"></p>
+    </div>
+  </div></main>
+  <div class="tip" id="tip" hidden></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+  <script src="config.js"></script>
+  <script>
+  (() => {
+    'use strict';
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const $ = id => document.getElementById(id);
+    const DIA = 86400000;
+    const ENTREGADO = 'DESPACHADO/ENTREGADO';
+
+    // Hasta junio de 2026 los pedidos cancelados se borraban: antes de esta
+    // fecha no se puede calcular cancelacion ni comparar pedidos recibidos.
+    const CANCEL_DESDE = new Date(2026, 5, 1).getTime();
+    // Dias de creacion que se vuelven a pedir en cada apertura, por si un pedido
+    // ya guardado cambio (faltante abonado, entrega anulada).
+    const REPASO_DIAS = 15;
+    const COPIA_MAX_DIAS = 7;       // pasado esto se descarga todo de nuevo
+    const PAGO_DEMORADO_DIAS = 2;   // pagado y sin salir
+    const PEDIDO_VIEJO_DIAS = 7;    // igual que PEDIDO_VIEJO_DIAS en pedidosv2.html
+
+    // ---------- Utilidades ----------
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+    const n1 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+    const ent = v => n0.format(v || 0);
+    const pesos = v => (v < 0 ? '−$' : '$') + n0.format(Math.abs(Math.round(v || 0)));
+    const corto = v => {
+      const a = Math.abs(v || 0), s = v < 0 ? '−$' : '$';
+      return a >= 1e6 ? s + n1.format(a / 1e6) + ' M' : a >= 1e4 ? s + n0.format(a / 1e3) + ' mil' : s + n0.format(a);
+    };
+    const pct = v => n1.format(v * 100) + '%';
+    const plural = (n, uno, varios) => ent(n) + ' ' + (n === 1 ? uno : varios);
+    const num = v => { const x = Number(v); return isFinite(x) ? x : 0; };
+    const suma = (l, f) => l.reduce((s, x) => s + f(x), 0);
+    const mediana = l => { if (!l.length) return null; const a = l.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+    const plano = s => String(s == null ? '' : s).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const dia0 = ms => new Date(ms).setHours(0, 0, 0, 0);
+    // Suma dias de calendario (no 24 h exactas).
+    const masDias = (ms, n) => { const d = new Date(ms); d.setDate(d.getDate() + n); return d.getTime(); };
+    const fechaCorta = ms => new Date(ms).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
+    const fechaLarga = ms => new Date(ms).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' });
+    const fechaNum = ms => new Date(ms).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' });
+    const durar = d => d == null ? 'Sin datos' : d < 1 / 24 ? 'menos de 1 h' : d < 1 ? n0.format(d * 24) + ' h' : n1.format(d) + (n1.format(d) === '1' ? ' día' : ' días');
+    const isoDia = ms => { const d = new Date(ms), p = x => String(x).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+    const urlPedido = id => 'pedidosv2.html?id=' + encodeURIComponent(id);
+    const linkWa = tel => { // mismo criterio que linkWhatsapp() de pedidosv2.html
+      let t = String(tel || '').replace(/\D/g, '');
+      if (!t) return '';
+      if (t[0] === '0') t = t.slice(1);
+      return 'https://api.whatsapp.com/send/?phone=' + (t.startsWith('54') ? t : '54' + t);
+    };
+    const ic = d => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
+    const IC = {
+      reloj: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+      gente: ic('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4"/><path d="M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>'),
+      cruz: ic('<path d="M6 6l12 12"/><path d="M18 6L6 18"/>'),
+      ok: ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+      plata: ic('<path d="M12 2.5v19"/><path d="M16.5 6.5h-6a3 3 0 0 0 0 6h3a3 3 0 0 1 0 6H7"/>'),
+      baja: ic('<path d="M3 7l6 6 4-4 8 8"/><path d="M21 11v6h-6"/>')
+    };
+
+    const TRANSP = {
+      'Via Cargo': ['Vía Cargo', '--t-viacargo'], 'Correo Argentino': ['Correo Argentino', '--t-correo'],
+      'Motomensajeria': ['Motomensajería', '--t-moto'], 'Flecha Carga': ['Flecha Carga', '--t-flecha'],
+      'Retiro en local': ['Retiro en local', '--ink-3'], '': ['Sin definir', '--ink-3']
+    };
+    const trNom = t => (TRANSP[t] || [t])[0];
+    const trHtml = t => '<span class="pt" style="--pt:var(' + (TRANSP[t] || ['', '--ink-3'])[1] + ')">' + esc(trNom(t)) + '</span>';
+
+    // La misma provincia llega escrita con y sin acento.
+    const PROVS = ['CABA', 'Gran Buenos Aires', 'Buenos Aires', 'Catamarca', 'Chaco', 'Chubut', 'Córdoba', 'Corrientes', 'Entre Ríos', 'Formosa', 'Jujuy', 'La Pampa', 'La Rioja', 'Mendoza', 'Misiones', 'Neuquén', 'Río Negro', 'Salta', 'San Juan', 'San Luis', 'Santa Cruz', 'Santa Fe', 'Santiago del Estero', 'Tierra del Fuego', 'Tucumán'];
+    const PROV = new Map(PROVS.map(p => [plano(p), p]));
+    ['capital federal', 'ciudad autonoma de buenos aires', 'ciudad de buenos aires'].forEach(k => PROV.set(k, 'CABA'));
+    PROV.set('gba', 'Gran Buenos Aires');
+    const provincia = v => PROV.get(plano(v)) || String(v || '').trim() || 'Sin provincia';
+
+    // Mismo criterio que estadoPago() de pedidosv2.html.
+    const PAGADO = new Set(['pago', 'pagado', 'abonado', 'senado']);
+    const estadoPago = nota => { const n = plano(nota); return PAGADO.has(n) ? 'pagado' : n.includes('pag') ? 'espera' : 'sin'; };
+
+    // ---------- De pedido a fila compacta ----------
+    function fechaEntrega(p) {
+      if (p.status !== ENTREGADO || !p.fecha) return 0;
+      const m = String(p.fecha).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+      return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime() : 0;
+    }
+
+    function fila(id, p) {
+      const c = p.cliente || {}, g = p.pagos || {};
+      const items = Object.values(p.items || {}).filter(Boolean).map(i => ({
+        c: String(i.codigo || ''), n: String(i.nombre || 'Artículo'), k: String(i.categoria || '').trim() || 'Sin categoría',
+        q: num(i.cantidad), v: Math.round(num(i.valorU)), x: num(i.valorC)
+      }));
+      const sub = num(g.subtotal) || suma(items, i => i.q * i.v);
+      const tel = String(c.telefono || ''), email = plano(c.email);
+      return {
+        id, ts: num(p.timestamp), st: p.status || '', ent: fechaEntrega(p), tipo: String(p.tipoEntrega || '').trim(),
+        nota: String(p.nota || '').trim(), notaTs: num(p.notaFecha), emb: p.embalado === true, embTs: num(p.embaladoFecha),
+        prep: !!p.enPreparacion,
+        cli: email || tel.replace(/\D/g, '').slice(-10) || plano(c.nombre),
+        nom: String(c.nombre || '').trim() || 'Sin nombre', tel, loc: String(c.localidad || '').trim(), prov: provincia(c.provincia),
+        sub, desc: num(g.descuento), env: num(g.envio), tot: num(g.totalFinal) || Math.max(0, sub - num(g.descuento) + num(g.recargo) + num(g.envio)),
+        gan: num(g.ganancia), medio: String(g.medioPago || p.tipoPago || '').toLowerCase(),
+        ctl: !!(p.control && p.control.final), dif: !!(p.control && p.control.final && p.control.final.conDiferencias),
+        fal: suma(Object.values(p.faltantesAbonados || {}).filter(Boolean), f => num(f.importe)),
+        falOk: !!(p.diferencia && p.diferencia.cierre),
+        uni: suma(items, i => i.q), it: items
+      };
+    }
+
+    // ---------- Copia local (IndexedDB) ----------
+    // Todo el historial pesa unos 3,5 MB. Se baja una vez y despues solo lo
+    // reciente. Si el navegador no deja guardar, funciona igual sin copia.
+    // Al cambiar los campos de fila() hay que subir COPIA_VERSION.
+    const COPIA_VERSION = 1;
+    function idb(modo, tarea) {
+      return new Promise((ok, mal) => {
+        const a = indexedDB.open('panelEnvios', 1);
+        a.onupgradeneeded = () => a.result.createObjectStore('copia');
+        a.onerror = () => mal(a.error);
+        a.onsuccess = () => {
+          const base = a.result, tx = base.transaction('copia', modo), r = tarea(tx.objectStore('copia'));
+          tx.oncomplete = () => { base.close(); ok(r.result); };
+          tx.onerror = tx.onabort = () => { base.close(); mal(tx.error); };
+        };
+      });
+    }
+    const copiaLeer = () => idb('readonly', s => s.get('datos')).catch(() => null);
+    const copiaBorrar = () => idb('readwrite', s => s.clear()).catch(() => {});
+    let guardarTimer = 0;
+    function copiaGuardar() {
+      clearTimeout(guardarTimer);
+      guardarTimer = setTimeout(() => {
+        if (!sesion) return;
+        idb('readwrite', s => s.put({ v: COPIA_VERSION, uid: sesion, completa: ultimaCompleta, repaso: ultimoRepaso, filas: [...filas.values()] }, 'datos')).catch(() => {});
+      }, 800);
+    }
+
+    // ---------- Datos ----------
+    let filas = new Map();        // id -> fila
+    let sesion = '';              // uid
+    let ultimaCompleta = 0, ultimoRepaso = 0, datosListos = false, cargando = false;
+    let vivos = null;             // { subs, snaps }
+
+    // Menor clave push posible para un instante (como histClaveDesde en pedidosv2.html).
+    function claveDesde(ms) {
+      const C = '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz';
+      let k = '';
+      for (let i = 0; i < 8; i++) { k = C[ms % 64] + k; ms = Math.floor(ms / 64); }
+      return k;
+    }
+    function conPlazo(promesa, ms) {
+      let t;
+      return Promise.race([promesa, new Promise((_, mal) => { t = setTimeout(() => mal(new Error('Sin respuesta del servidor')), ms); })]).finally(() => clearTimeout(t));
+    }
+    // Solo pedidos de la web: las ventas de mostrador (createdby = admin) no son envios.
+    async function traerDesde(ms) {
+      const q = db.ref('pedidos').orderByChild('createdby');
+      const snap = await conPlazo((ms ? q.startAt('web', claveDesde(ms)).endAt('web') : q.equalTo('web')).once('value'), 60000);
+      const r = new Map();
+      snap.forEach(h => { r.set(h.key, fila(h.key, h.val())); });
+      return r;
+    }
+    async function traerUno(id) {
+      const snap = await conPlazo(db.ref('pedidos/' + id).once('value'), 20000);
+      const p = snap.val();
+      if (p && p.createdby === 'web') filas.set(id, fila(id, p)); else filas.delete(id);
+    }
+
+    async function cargar(todo) {
+      if (cargando) return;
+      cargando = true;
+      const uid = sesion;
+      $('btnActualizar').disabled = true; $('btnActualizar').classList.add('girando');
+      cabEstado('Actualizando…');
+      try {
+        const ahora = Date.now();
+        let desde = 0;
+        if (!todo) {
+          if (!datosListos) {
+            const c = await copiaLeer();
+            if (c && c.v === COPIA_VERSION && c.uid === uid && ahora - c.completa < COPIA_MAX_DIAS * DIA) {
+              filas = new Map(c.filas.map(f => [f.id, f]));
+              ultimaCompleta = c.completa; ultimoRepaso = c.repaso;
+              datosListos = true; pintar();
+            }
+          }
+          if (datosListos) desde = Math.min(ahora, ultimoRepaso) - REPASO_DIAS * DIA;
+        }
+        if (!datosListos) mostrarEstado('Descargando el historial de envíos…');
+        const nuevas = await traerDesde(desde);
+        if (uid !== sesion) return;
+        // La clave manda en la consulta, asi que tambien decide que se reemplaza.
+        const k = desde ? claveDesde(desde) : '';
+        filas.forEach((_, id) => { if (id >= k) filas.delete(id); });
+        nuevas.forEach((f, id) => filas.set(id, f));
+        // Lo que estaba en curso y es mas viejo que el repaso pudo haber salido.
+        const viejas = [...filas.values()].filter(f => enCurso(f) && !nuevas.has(f.id)).map(f => f.id);
+        await Promise.all(viejas.map(traerUno));
+        if (uid !== sesion) return;
+        ultimoRepaso = ahora;
+        if (!desde) ultimaCompleta = ahora;
+        datosListos = true;
+        $('bandaError').hidden = true;
+        copiaGuardar(); pintar(); escuchar(); cabHora();
+      } catch (err) {
+        console.error('Panel de envíos:', err);
+        if (uid !== sesion) return;
+        const txt = 'No se pudieron actualizar los datos. Revisá la conexión y probá de nuevo.';
+        if (datosListos) { $('bandaError').textContent = txt + ' Lo que ves es la última copia guardada.'; $('bandaError').hidden = false; cabEstado('Sin actualizar'); }
+        else { cabEstado(''); mostrarEstado(txt, true); }
+      } finally {
+        cargando = false;
+        $('btnActualizar').disabled = false; $('btnActualizar').classList.remove('girando');
+        // Se cambio de usuario mientras descargaba.
+        if (sesion && uid !== sesion) cargar();
+      }
+    }
+
+    // En vivo solo los pedidos en curso (son pocos). Cuando uno deja la lista se
+    // lo lee una vez para saber si se entrego o se cancelo.
+    function escuchar() {
+      if (vivos) return;
+      const v = vivos = { subs: [], snaps: {} };
+      ['ABIERTO', 'CERRADO'].forEach(st => {
+        const q = db.ref('pedidos').orderByChild('status').equalTo(st);
+        const cb = q.on('value', snap => {
+          if (vivos !== v) return;
+          const m = new Map();
+          snap.forEach(h => { const p = h.val(); if (p && p.createdby === 'web') m.set(h.key, fila(h.key, p)); });
+          v.snaps[st] = m;
+          if (!v.snaps.ABIERTO || !v.snaps.CERRADO) return;
+          const juntos = new Map([...v.snaps.ABIERTO, ...v.snaps.CERRADO]);
+          const fuera = [...filas.values()].filter(f => enCurso(f) && !juntos.has(f.id)).map(f => f.id);
+          juntos.forEach((f, id) => filas.set(id, f));
+          Promise.all(fuera.map(traerUno)).catch(e => console.warn('Pedido sin actualizar:', e)).then(() => {
+            if (vivos !== v) return;
+            clearTimeout(v.t);
+            v.t = setTimeout(() => { if (vivos === v) { pintar(); copiaGuardar(); cabHora(); } }, 250);
+          });
+        }, err => { console.warn('Pedidos en curso:', err); if (vivos === v) cabEstado('Sin actualización en vivo'); });
+        v.subs.push([q, cb]);
+      });
+    }
+    function dejarDeEscuchar() {
+      if (!vivos) return;
+      clearTimeout(vivos.t);
+      vivos.subs.forEach(([q, cb]) => q.off('value', cb));
+      vivos = null;
+    }
+
+    const cabEstado = t => { $('cabEstado').textContent = t; };
+    const cabHora = () => cabEstado('Actualizado ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }));
+    function mostrarEstado(txt, error) {
+      $('estado').hidden = false; $('cuerpo').hidden = $('filtros').hidden = $('ahora').hidden = true;
+      $('estado').innerHTML = error ? '<div>' + esc(txt) + '</div><button class="btn" id="reintentar">Reintentar</button>' : '<div class="giro"></div><span>' + esc(txt) + '</span>';
+      if (error) $('reintentar').onclick = () => cargar();
+    }
+
+    // ---------- Vista ----------
+    const vista = { per: '30', tr: '*', evo: 'pedidos', cli: 'mejores', prod: 'articulos', ped: 'todos', buscar: '', paso: '', cuantos: 25, cliN: 10, desde: 0, hasta: 0 };
+    try {
+      const g = JSON.parse(localStorage.getItem('panelEnvios.vista') || '{}');
+      if (['7', '30', '90', 'mes', 'pasado', 'todo'].includes(g.per)) vista.per = g.per;
+      if (['pedidos', 'facturado', 'ganancia'].includes(g.evo)) vista.evo = g.evo;
+    } catch (e) {}
+    const recordar = () => { try { localStorage.setItem('panelEnvios.vista', JSON.stringify({ per: vista.per, evo: vista.evo })); } catch (e) {} };
+
+    const enCurso = f => f.st === 'ABIERTO' || f.st === 'CERRADO';
+    const entregadas = () => [...filas.values()].filter(f => f.ent);
+
+    // [ini, fin) del periodo y del anterior comparable (null si no hay).
+    function rango(inicioDatos) {
+      const ahora = Date.now(), hoy = dia0(ahora), d = new Date(hoy);
+      const mes = n => new Date(d.getFullYear(), d.getMonth() + n, 1).getTime();
+      let ini, fin = ahora, pi = null, pf = null;
+      if (vista.per === 'mes') {
+        ini = mes(0); pi = mes(-1); pf = Math.min(pi + (ahora - ini), ini);
+      } else if (vista.per === 'pasado') {
+        ini = mes(-1); fin = mes(0); pi = mes(-2); pf = ini;
+      } else if (vista.per === 'todo') {
+        ini = dia0(inicioDatos);
+      } else if (vista.per === 'otro') {
+        ini = vista.desde; fin = Math.min(masDias(vista.hasta, 1), ahora);
+        const n = Math.max(1, Math.round((dia0(vista.hasta) - ini) / DIA) + 1);
+        pi = masDias(ini, -n); pf = masDias(fin, -n);
+      } else {
+        const n = +vista.per;
+        ini = masDias(hoy, 1 - n); pi = masDias(ini, -n); pf = masDias(ahora, -n);
+      }
+      if (pi != null && pi < dia0(inicioDatos)) pi = pf = null;
+      return { ini, fin, pi, pf };
+    }
+
+    // Todo lo que se mide en un tramo. Recibidos y cancelados van por fecha de
+    // ingreso; despachos e importes por fecha de entrega.
+    function medir(lista, a, b) {
+      const rec = lista.filter(f => f.ts >= a && f.ts < b);
+      const des = lista.filter(f => f.ent >= a && f.ent < b);
+      const recC = rec.filter(f => f.ts >= CANCEL_DESDE);
+      const can = recC.filter(f => f.st === 'CANCELADO');
+      const neto = suma(des, f => f.sub - f.desc);
+      const dias = des.filter(f => f.ent >= f.ts).map(f => (f.ent - f.ts) / DIA);
+      return {
+        rec, des, can, fact: suma(des, f => f.tot), gan: suma(des, f => f.gan), neto, env: suma(des, f => f.env), desc: suma(des, f => f.desc),
+        uni: suma(des, f => f.uni), ticket: des.length ? suma(des, f => f.tot) / des.length : null, margen: neto ? suma(des, f => f.gan) / neto : null,
+        dias, med: mediana(dias), tasa: recC.length ? can.length / recC.length : null, recC: recC.length,
+        clientes: new Set(des.map(f => f.cli)).size
+      };
+    }
+
+    // Variacion contra el periodo anterior. bueno: 1 si subir es bueno, -1 si es malo.
+    function delta(a, b, bueno, puntos) {
+      if (a == null || b == null || (!puntos && !b)) return '';
+      const v = puntos ? a - b : a / b - 1;
+      const txt = puntos ? n1.format(Math.abs(v) * 100) + ' puntos' : n0.format(Math.abs(v) * 100) + '%';
+      if (Math.abs(v) < .005) return '<span class="delta">Igual que antes</span>';
+      const clase = !bueno ? '' : v * bueno > 0 ? ' bien' : ' mal';
+      return '<span class="delta' + clase + '">' + (v > 0 ? '▲ ' : '▼ ') + txt + '</span>';
+    }
+
+    let R, M, P, base, primeraVez = true;   // rango, medidas, medidas previas, filas filtradas
+
+    function pintar() {
+      if (!datosListos || !sesion) return;
+      const todas = [...filas.values()], ents = entregadas();
+      $('estado').hidden = true; $('cuerpo').hidden = $('filtros').hidden = $('ahora').hidden = false;
+      const inicio = ents.length ? Math.min(...ents.map(f => f.ent)) : Date.now();
+      R = rango(inicio);
+      base = vista.tr === '*' ? todas : todas.filter(f => f.tipo === vista.tr);
+      M = medir(base, R.ini, R.fin);
+      P = R.pi != null ? medir(base, R.pi, R.pf) : null;
+      pintarFiltros(todas); pintarAhora(todas); pintarResumen(); pintarEvo(); pintarAvisos(todas);
+      pintarTransporte(); pintarTiempos(); pintarClientes(); pintarCartera(); pintarProductos(); pintarProvincias();
+      pintarSemana(); pintarCancel(); pintarPedidos();
+      const sinFecha = todas.filter(f => f.st === ENTREGADO && !f.ent).length;
+      $('pie').textContent = 'Los importes y despachos se cuentan por fecha de entrega; los pedidos recibidos y cancelados, por fecha de ingreso. ' +
+        'Facturado es el total cobrado, con envío incluido. La ganancia es venta con descuento menos costo de la mercadería, sin contar envíos ni recargos. ' +
+        'El historial con importes arranca el ' + fechaLarga(inicio) + '.' + (sinFecha ? ' Quedan afuera ' + plural(sinFecha, 'pedido viejo entregado', 'pedidos viejos entregados') + ' sin fecha ni importe.' : '');
+      primeraVez = false;
+    }
+
+    function seg(id, opciones, valor, alElegir) {
+      const el = $(id);
+      if (!el.children.length) {
+        el.innerHTML = opciones.map(([v, t]) => '<button type="button" data-v="' + v + '">' + t + '</button>').join('');
+        el.addEventListener('click', e => { const b = e.target.closest('button'); if (b) alElegir(b.dataset.v); });
+      }
+      [...el.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === valor)));
+    }
+
+    function pintarFiltros(todas) {
+      seg('segPeriodo', [['7', '7 días'], ['30', '30 días'], ['90', '90 días'], ['mes', 'Este mes'], ['pasado', 'Mes pasado'], ['todo', 'Todo'], ['otro', 'Elegir fechas']], vista.per, v => {
+        if (v === 'otro') { vista.desde = dia0(R.ini); vista.hasta = dia0(R.fin - 1); $('fDesde').value = isoDia(vista.desde); $('fHasta').value = isoDia(vista.hasta); }
+        vista.per = v; vista.cuantos = 25; recordar(); pintar();
+      });
+      $('fechas').hidden = vista.per !== 'otro';
+      const tipos = [...new Set(todas.map(f => f.tipo))].sort((a, b) => (a === '') - (b === '') || trNom(a).localeCompare(trNom(b)));
+      const firma = tipos.join('|');
+      if ($('fTransporte').dataset.f !== firma) {
+        $('fTransporte').dataset.f = firma;
+        $('fTransporte').innerHTML = '<option value="*">Todos los transportes</option>' + tipos.map(t => '<option value="' + esc(t) + '">' + esc(trNom(t)) + '</option>').join('');
+      }
+      $('fTransporte').value = vista.tr;
+      $('rangoTxt').textContent = fechaLarga(R.ini) + ' al ' + fechaLarga(R.fin - 1) + (P ? ', comparado con ' + fechaCorta(R.pi) + ' al ' + fechaCorta(R.pf - 1) : '');
+    }
+
+    // ---------- Ahora ----------
+    const PASOS = [['nuevo', 'Nuevos'], ['charla', 'En conversación'], ['cobro', 'Esperando pago'], ['preparar', 'Pagos, por preparar'], ['listo', 'Listos para despachar']];
+    function pasoDe(f) {
+      const pago = estadoPago(f.nota), retira = plano(f.nota) === 'retira';
+      if (f.emb && (pago === 'pagado' || retira)) return 'listo';
+      if (pago === 'pagado') return 'preparar';
+      if (pago === 'espera') return 'cobro';
+      return f.nota ? 'charla' : 'nuevo';
+    }
+    const antig = f => (Date.now() - f.ts) / DIA;
+    const pagoTrabado = f => estadoPago(f.nota) === 'pagado' && f.notaTs && Date.now() - f.notaTs > PAGO_DEMORADO_DIAS * DIA;
+    const edadTxt = d => d < 1 ? 'hoy' : 'hace ' + plural(Math.floor(d), 'día', 'días');
+
+    function pintarAhora(todas) {
+      const cur = todas.filter(enCurso).sort((a, b) => a.ts - b.ts);
+      const g = Object.fromEntries(PASOS.map(([k]) => [k, []]));
+      cur.forEach(f => g[pasoDe(f)].push(f));
+      if (vista.paso && !g[vista.paso].length) vista.paso = '';
+      const sinCotizar = cur.filter(f => !f.tot).length;
+      const cont = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.paso : '';
+      $('ahora').innerHTML = '<div class="ahora-cab"><h2>En curso ahora</h2><p>' +
+        (cur.length ? plural(cur.length, 'pedido', 'pedidos') + ' por ' + pesos(suma(cur, f => f.tot)) + (sinCotizar ? ', ' + ent(sinCotizar) + ' sin cotizar' : '') : 'No hay pedidos pendientes') + '</p></div>' +
+        '<div class="riel">' + PASOS.map(([k, nom]) => {
+          const l = g[k], d = l.length ? antig(l[0]) : 0;
+          return '<button type="button" class="paso' + (l.length ? ' con' : '') + '" data-paso="' + k + '"' + (l.length ? ' aria-expanded="' + (vista.paso === k) + '"' : ' disabled') + '>' +
+            '<span class="paso-nom">' + nom + '</span><span class="paso-n num">' + l.length + '</span>' +
+            '<span class="paso-det">' + (l.length ? corto(suma(l, f => f.tot)) + ', el más viejo <span class="' + (d >= PEDIDO_VIEJO_DIAS ? 'tarde' : '') + '">' + edadTxt(d) + '</span>' : 'Ninguno') + '</span></button>';
+        }).join('') + '</div>' +
+        (vista.paso ? '<div class="paso-lista">' + g[vista.paso].map(f => '<a href="' + urlPedido(f.id) + '" target="_blank" rel="noopener"><b>' + esc(f.nom) + '</b><span class="opc">' + trHtml(f.tipo) + '</span><span class="opc">' + esc(f.nota || 'Sin nota') + '</span><span class="der num">' + (f.tot ? pesos(f.tot) : 'Sin cotizar') + '</span><span class="der ' + (antig(f) >= PEDIDO_VIEJO_DIAS ? 'tarde' : '') + '">' + edadTxt(antig(f)) + '</span></a>').join('') + '</div>' : '');
+      if (cont) { const b = $('ahora').querySelector('[data-paso="' + cont + '"]'); if (b) b.focus(); }
+    }
+
+    // ---------- Resumen ----------
+    function pintarResumen() {
+      const p = P || {};
+      const comparaRec = P && R.pi >= CANCEL_DESDE;
+      const kpi = (rot, n, d, pie) => '<div class="kpi"><div class="kpi-rot">' + rot + '</div><div class="kpi-n num">' + n + '</div>' + (d ? '<div>' + d + '</div>' : '') + '<div class="kpi-pie">' + pie + '</div></div>';
+      const rapidos = M.dias.filter(d => d <= 3).length;
+      const ctl = M.des.filter(f => f.ctl);
+      $('sResumen').innerHTML = '<div class="heroe"><span class="heroe-rot">Facturado en envíos</span><div class="heroe-n num">' + pesos(M.fact) + '</div>' +
+        (P ? '<div>' + delta(M.fact, p.fact, 1) + ' <span class="kpi-pie">antes ' + corto(p.fact) + '</span></div>' : '<span class="kpi-pie">Sin período anterior para comparar</span>') +
+        '<dl class="num"><div><dt>Mercadería</dt><dd>' + pesos(M.fact - M.env) + '</dd></div><div><dt>Envío cobrado</dt><dd>' + pesos(M.env) + '</dd></div><div><dt>Descuentos dados</dt><dd>' + pesos(M.desc) + '</dd></div></dl></div><div class="kpis">' +
+        kpi('Pedidos recibidos', ent(M.rec.length), comparaRec ? delta(M.rec.length, p.rec.length, 1) : '', R.ini < CANCEL_DESDE ? 'Antes de junio faltan los cancelados' : ent(M.rec.filter(enCurso).length) + ' siguen en curso') +
+        kpi('Envíos despachados', ent(M.des.length), P ? delta(M.des.length, p.des.length, 1) : '', ent(M.uni) + ' unidades') +
+        kpi('Ganancia', corto(M.gan), P ? delta(M.gan, p.gan, 1) : '', M.margen == null ? 'Sin ventas' : 'Margen ' + pct(M.margen)) +
+        kpi('Compra promedio', M.ticket == null ? '–' : corto(M.ticket), P ? delta(M.ticket, p.ticket, 1) : '', 'por pedido despachado') +
+        kpi('Tiempo hasta entregar', M.med == null ? '–' : durar(M.med), P ? delta(M.med, p.med, -1) : '', M.dias.length ? pct(rapidos / M.dias.length) + ' en 3 días o menos' : 'Sin despachos') +
+        kpi('Clientes que compraron', ent(M.clientes), P ? delta(M.clientes, p.clientes, 1) : '', M.clientes ? n1.format(M.des.length / M.clientes) + ' pedidos por cliente' : 'Sin despachos') +
+        kpi('Cancelados', M.tasa == null ? '–' : pct(M.tasa), comparaRec ? delta(M.tasa, p.tasa, -1, true) : '', M.tasa == null ? 'Sin registro en el período' : ent(M.can.length) + ' de ' + ent(M.recC) + ' recibidos') +
+        kpi('Controlados al armar', M.des.length ? pct(ctl.length / M.des.length) : '–', '', ctl.length ? plural(ctl.filter(f => f.dif).length, 'con diferencias', 'con diferencias') : 'Sin controles') + '</div>';
+    }
+
+    // ---------- Graficos ----------
+    function tramos() {
+      const dias = Math.round((dia0(R.fin - 1) - dia0(R.ini)) / DIA) + 1, l = [];
+      const tipo = dias <= 31 ? 'día' : dias <= 125 ? 'semana' : 'mes';
+      let a = dia0(R.ini);
+      while (a < R.fin && l.length < 400) {
+        const d = new Date(a);
+        let b = tipo === 'día' ? masDias(a, 1) : tipo === 'semana' ? masDias(a, 7 - (d.getDay() + 6) % 7) : new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+        const fin = Math.min(b, R.fin);
+        l.push({
+          a, b: fin, curso: b > Date.now(),
+          rot: tipo === 'mes' ? d.toLocaleDateString('es-AR', { month: 'short' }) + (d.getMonth() === 0 || !l.length ? ' ' + String(d.getFullYear()).slice(2) : '') : d.getDate() + '/' + (d.getMonth() + 1),
+          tit: tipo === 'día' ? d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }) : tipo === 'mes' ? d.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }) : fechaCorta(a) + ' al ' + fechaCorta(fin - 1)
+        });
+        a = b;
+      }
+      return { tipo, l };
+    }
+    function escala(max, entero) {
+      if (max <= 0) return { tope: entero ? 4 : 1, paso: 1 };
+      let p = Math.pow(10, Math.floor(Math.log10(max / 4)));
+      p *= [1, 2, 2.5, 5, 10].find(m => max / (p * m) <= 4);
+      if (entero) p = Math.max(1, Math.ceil(p));
+      return { tope: Math.ceil(max / p) * p, paso: p };
+    }
+    // grupos: [{ rot, vals, curso, tip }]  colores: por serie
+    function barras(cont, grupos, colores, fmt, alto, entero) {
+      const W = Math.max(260, cont.clientWidth), izq = 52, H = alto, pie = 24, arr = 10;
+      const vals = grupos.flatMap(g => g.vals), max = Math.max(0, ...vals), min = Math.min(0, ...vals);
+      const e = escala(Math.max(max, -min), entero), abajo = min < 0 ? Math.ceil(-min / e.paso) * e.paso : 0;
+      const alt = H - pie - arr, tot = e.tope + abajo, y = v => arr + (e.tope - v) / tot * alt;
+      const paso = (W - izq) / grupos.length, k = colores.length;
+      const ancho = Math.max(2, Math.min(26, (paso * .72 - (k - 1) * 2) / k)), cada = Math.ceil(46 / paso);
+      let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="group">';
+      for (let v = -abajo; v <= e.tope + e.paso / 1000; v += e.paso)
+        s += '<line class="' + (Math.abs(v) < e.paso / 1000 ? 'base' : 'reja') + '" x1="' + izq + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (izq - 9) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + fmt(v) + '</text>';
+      grupos.forEach((g, i) => {
+        const cx = izq + paso * (i + .5), x0 = cx - (k * ancho + (k - 1) * 2) / 2;
+        g.vals.forEach((v, j) => {
+          if (!v) return;
+          const h = Math.max(1.5, Math.abs(v) / tot * alt), r = Math.min(4, ancho / 2, h);
+          s += '<rect class="barra' + (g.curso ? ' curso' : '') + '" x="' + (x0 + j * (ancho + 2)) + '" y="' + (v > 0 ? y(0) - h : y(0)) + '" width="' + ancho + '" height="' + h + '" rx="' + r + '" fill="var(' + colores[j] + ')"/>';
+        });
+        if (i % cada === 0) s += '<text x="' + cx + '" y="' + (H - 5) + '" text-anchor="middle">' + esc(g.rot) + '</text>';
+        s += '<rect class="zona" tabindex="0" role="img" x="' + (izq + paso * i) + '" y="' + arr + '" width="' + paso + '" height="' + alt + '" data-tip="' + esc(g.tip) + '" aria-label="' + esc(g.tip.replace(/<[^>]+>/g, ' ')) + '"/>';
+      });
+      cont.innerHTML = s + '</svg>';
+      cont.classList.toggle('crece', primeraVez);
+    }
+    const tipHtml = (tit, pares) => '<b>' + esc(tit) + '</b>' + pares.map(([a, b]) => '<div><span>' + a + '</span><span>' + b + '</span></div>').join('');
+    const leyenda = l => l.map(([c, t]) => '<span><i style="background:var(' + c + ')"></i>' + t + '</span>').join('');
+
+    function pintarEvo() {
+      seg('segEvo', [['pedidos', 'Pedidos'], ['facturado', 'Facturado'], ['ganancia', 'Ganancia']], vista.evo, v => { vista.evo = v; recordar(); pintarEvo(); });
+      const t = tramos(), ped = vista.evo === 'pedidos';
+      const g = t.l.map(x => {
+        const rec = M.rec.filter(f => f.ts >= x.a && f.ts < x.b).length, des = M.des.filter(f => f.ent >= x.a && f.ent < x.b);
+        const fac = suma(des, f => f.tot), gan = suma(des, f => f.gan);
+        return { rot: x.rot, curso: x.curso, vals: ped ? [rec, des.length] : [vista.evo === 'facturado' ? fac : gan],
+          tip: tipHtml(x.tit + (x.curso ? ' (en curso)' : ''), [['Recibidos', ent(rec)], ['Despachados', ent(des.length)], ['Facturado', pesos(fac)], ['Ganancia', pesos(gan)]]) };
+      });
+      $('evoSub').textContent = 'Por ' + t.tipo + (t.l.some(x => x.curso) ? '. La barra más clara todavía no terminó' : '');
+      $('evoLey').innerHTML = ped ? leyenda([['--s2', 'Recibidos'], ['--s1', 'Despachados']]) : '';
+      barras($('gEvo'), g, ped ? ['--s2', '--s1'] : ['--s1'], ped ? ent : v => v ? corto(v) : '$0', 320, ped);
+    }
+
+    function pintarSemana() {
+      const nom = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], r = Array(7).fill(0), d = Array(7).fill(0);
+      const q = ms => (new Date(ms).getDay() + 6) % 7;
+      M.rec.forEach(f => r[q(f.ts)]++); M.des.forEach(f => d[q(f.ent)]++);
+      $('semLey').innerHTML = leyenda([['--s2', 'Recibidos'], ['--s1', 'Despachados']]);
+      barras($('gSem'), nom.map((n, i) => ({ rot: n.slice(0, 3), vals: [r[i], d[i]], tip: tipHtml(n, [['Recibidos', ent(r[i])], ['Despachados', ent(d[i])]]) })), ['--s2', '--s1'], ent, 220, true);
+    }
+
+    // ---------- Avisos ----------
+    function porCliente(lista) {
+      const m = new Map();
+      lista.forEach(f => {
+        let c = m.get(f.cli);
+        if (!c) m.set(f.cli, c = { k: f.cli, n: 0, tot: 0, gan: 0, pri: f.ent, ult: 0, f: null });
+        c.n++; c.tot += f.tot; c.gan += f.gan; c.pri = Math.min(c.pri, f.ent);
+        if (f.ent > c.ult) { c.ult = f.ent; c.f = f; }
+      });
+      return m;
+    }
+    // Compraron 2 veces o mas, y llevan sin comprar bastante mas que su ritmo.
+    function paraRecuperar() {
+      const activos = new Set([...filas.values()].filter(enCurso).map(f => f.cli)), ahora = Date.now();
+      return [...porCliente(base.filter(f => f.ent)).values()].filter(c => {
+        if (c.n < 2 || activos.has(c.k)) return false;
+        c.ritmo = (c.ult - c.pri) / DIA / (c.n - 1); c.sin = (ahora - c.ult) / DIA;
+        return c.sin > Math.max(45, c.ritmo * 1.8);
+      }).sort((a, b) => b.tot - a.tot);
+    }
+
+    function pintarAvisos(todas) {
+      const l = [], cur = todas.filter(enCurso);
+      const add = (clase, icono, tit, txt, ir) => l.push('<li><' + (ir ? 'button type="button" data-ir="' + ir + '"' : 'div') + ' class="aviso"><span class="aviso-ic ' + clase + '">' + icono + '</span><span><b>' + tit + '</b><span class="txt">' + txt + '</span></span></' + (ir ? 'button' : 'div') + '></li>');
+      const trab = cur.filter(pagoTrabado);
+      if (trab.length) add('mal', IC.reloj, plural(trab.length, 'pedido pago sin salir', 'pedidos pagos sin salir'), 'Pagaron hace más de ' + PAGO_DEMORADO_DIAS + ' días. Suman ' + pesos(suma(trab, f => f.tot)) + '.', 'paso:' + pasoDe(trab[0]));
+      const viejos = cur.filter(f => antig(f) >= PEDIDO_VIEJO_DIAS && !trab.includes(f));
+      if (viejos.length) add('ojo', IC.reloj, plural(viejos.length, 'pedido abierto', 'pedidos abiertos') + ' hace más de una semana', 'Conviene cerrarlos o cancelarlos. Suman ' + pesos(suma(viejos, f => f.tot)) + '.', 'paso:' + pasoDe(viejos[0]));
+      const fal = todas.filter(f => f.fal && !f.falOk && f.ent > Date.now() - 15 * DIA);
+      if (fal.length) add('mal', IC.plata, pesos(suma(fal, f => f.fal)) + ' a favor de clientes', plural(fal.length, 'entrega', 'entregas') + ' de los últimos 15 días con faltantes ya cobrados y sin resolver.');
+      const rec = paraRecuperar();
+      if (rec.length) add('ojo', IC.gente, plural(rec.length, 'cliente dejó', 'clientes dejaron') + ' de comprar', 'Los 10 más grandes compraron por ' + corto(suma(rec.slice(0, 10), c => c.tot)) + ' en total.', 'recuperar');
+      if (P && P.med && M.med && M.dias.length >= 5 && M.med / P.med > 1.2) add('ojo', IC.baja, 'Se está tardando más en entregar', durar(M.med) + ' contra ' + durar(P.med) + ' del período anterior.', 'sTiempos');
+      if (M.can.length >= 3 && M.tasa >= .2) add('ojo', IC.cruz, pct(M.tasa) + ' de los pedidos se cancelan', 'Se cayeron pedidos por ' + pesos(suma(M.can, f => f.tot)) + ' en el período.', 'sCancel');
+      const flojos = M.des.filter(f => f.sub - f.desc > 0 && f.gan / (f.sub - f.desc) < .1);
+      if (flojos.length) add('', IC.plata, plural(flojos.length, 'despacho dejó', 'despachos dejaron') + ' menos de 10% de margen', 'Suman ' + pesos(suma(flojos, f => f.tot)) + ' de venta.', 'flojos');
+      if (!l.length) add('bien', IC.ok, 'Todo al día', 'No hay pedidos demorados ni nada fuera de lo normal.');
+      $('avisos').innerHTML = l.slice(0, 5).join('');
+    }
+
+    // ---------- Transporte, tiempos, provincias ----------
+    function agrupar(lista, clave) {
+      const m = new Map();
+      lista.forEach(f => { const k = clave(f); if (!m.has(k)) m.set(k, []); m.get(k).push(f); });
+      return [...m].map(([k, l]) => ({ k, l, tot: suma(l, f => f.tot) })).sort((a, b) => b.tot - a.tot);
+    }
+    const cab = (t, s) => '<div class="tarj-cab"><div><h2>' + t + '</h2><span class="sub">' + s + '</span></div></div>';
+    const vacio = t => '<p class="vacio">' + t + '</p>';
+
+    function pintarTransporte() {
+      const g = agrupar(M.des, f => f.tipo), max = Math.max(1, ...g.map(x => x.l.length));
+      $('sTransporte').innerHTML = cab('Transportes', 'Cuánto sale por cada uno y cuánto tarda en salir') + (g.length ? '<div class="tabla-caja"><table><thead><tr><th>Transporte</th><th class="r">Despachos</th><th class="r">Facturado</th><th class="r">Promedio</th><th class="r">Envío cobrado</th><th class="r">Hasta entregar</th></tr></thead><tbody>' +
+        g.map(x => '<tr><td style="min-width:170px"><span class="prin">' + trHtml(x.k) + '</span><div class="medida" style="width:' + x.l.length / max * 100 + '%"></div></td><td class="r"><span class="prin">' + ent(x.l.length) + '</span><span class="sec">' + pct(x.l.length / M.des.length) + '</span></td><td class="r">' + pesos(x.tot) + '</td><td class="r">' + corto(x.tot / x.l.length) + '</td><td class="r">' + pesos(suma(x.l, f => f.env)) + '</td><td class="r">' + durar(mediana(x.l.filter(f => f.ent >= f.ts).map(f => (f.ent - f.ts) / DIA))) + '</td></tr>').join('') + '</tbody></table></div>' : vacio('No hubo despachos en este período'));
+    }
+
+    function pintarTiempos() {
+      const cortes = [[0, 1, 'Hasta 1'], [1, 2, '1 a 2'], [2, 3, '2 a 3'], [3, 5, '3 a 5'], [5, 7, '5 a 7'], [7, 10, '7 a 10'], [10, 1e9, 'Más de 10']];
+      const difs = (a, b) => M.des.map(f => [a(f), b(f)]).filter(([x, y]) => x && y && y >= x).map(([x, y]) => (y - x) / DIA);
+      const pagoTs = f => estadoPago(f.nota) === 'pagado' ? f.notaTs : 0;
+      const tr = [['Del ingreso al pago', difs(f => f.ts, pagoTs)], ['Del pago a embalado', difs(pagoTs, f => f.embTs)], ['De embalado a entregado', difs(f => f.embTs, f => f.ent)]];
+      $('sTiempos').innerHTML = cab('Tiempo hasta entregar', 'Días desde que entra el pedido hasta que se marca entregado') + (M.dias.length ? '<div class="graf" id="gTiem"></div><div class="tramos">' +
+        tr.map(([t, l]) => '<div><b>' + (l.length ? durar(mediana(l)) : '–') + '</b><span class="sub">' + t + '</span></div>').join('') + '</div><p class="nota-pie">Son valores típicos: la mitad tarda menos y la otra mitad más. Los tramos solo usan pedidos con esas marcas cargadas (' + tr.map(x => ent(x[1].length)).join(', ') + ').</p>' : vacio('No hubo despachos en este período'));
+      if (M.dias.length) barras($('gTiem'), cortes.map(([a, b, r], i) => { const n = M.dias.filter(d => (i ? d > a : d >= a) && d <= b).length; return { rot: r, vals: [n], tip: tipHtml(r + (i ? ' días' : ' día'), [['Pedidos', ent(n)], ['Del total', pct(n / M.dias.length)]]) }; }), ['--s1'], ent, 190, true);
+    }
+
+    function pintarProvincias() {
+      const g = agrupar(M.des, f => f.prov), top = g.slice(0, 10), otras = g.slice(10), max = top.length ? top[0].tot || 1 : 1;
+      const li = (n, l, tot, barra) => '<li><div class="lin"><b>' + esc(n) + '</b><span>' + pesos(tot) + ' en ' + plural(l, 'envío', 'envíos') + '</span></div>' + (barra ? '<div class="medida" style="width:' + tot / max * 100 + '%"></div>' : '') + '</li>';
+      $('sProvincias').innerHTML = cab('A dónde se envía', 'Facturado por provincia') + (g.length ? '<ul class="filas">' + top.map(x => li(x.k, x.l.length, x.tot, true)).join('') +
+        (otras.length ? li('Otras ' + otras.length, suma(otras, x => x.l.length), suma(otras, x => x.tot)) : '') + '</ul>' : vacio('No hubo despachos en este período'));
+    }
+
+    // ---------- Clientes ----------
+    function pintarClientes() {
+      seg('segCli', [['mejores', 'Mejores'], ['frecuentes', 'Más frecuentes'], ['recuperar', 'Para recuperar']], vista.cli, v => { vista.cli = v; vista.cliN = 10; pintarClientes(); });
+      const rec = vista.cli === 'recuperar';
+      const l = rec ? paraRecuperar() : [...porCliente(M.des).values()].sort((a, b) => vista.cli === 'frecuentes' ? b.n - a.n || b.tot - a.tot : b.tot - a.tot);
+      $('cliSub').textContent = rec ? 'Compraron 2 veces o más y ya pasó bastante más que su ritmo habitual (todo el historial)' : vista.cli === 'frecuentes' ? 'Los que más pedidos hicieron en el período' : 'Los que más compraron en el período';
+      if (!l.length) { $('cliCuerpo').innerHTML = vacio(rec ? 'Ningún cliente habitual dejó de comprar' : 'No hubo despachos en este período'); return; }
+      const nomTd = (c, i) => '<td class="pos">' + (i + 1) + '</td><td><a class="enl" href="' + urlPedido(c.f.id) + '" target="_blank" rel="noopener" title="Ver su último pedido">' + esc(c.f.nom) + '</a><span class="sec corta">' + esc([c.f.loc, c.f.prov].filter(Boolean).join(', ')) + '</span></td>';
+      const wa = c => { const u = linkWa(c.f.tel); return '<td class="r">' + (u ? '<a class="btn btn--chico" href="' + u + '" target="_blank" rel="noopener" aria-label="Escribirle por WhatsApp a ' + esc(c.f.nom) + '">WhatsApp</a>' : '') + '</td>'; };
+      $('cliCuerpo').innerHTML = '<div class="tabla-caja"><table><thead><tr><th></th><th>Cliente</th><th class="r">Pedidos</th><th class="r">Compró</th>' +
+        (rec ? '<th class="r">Compraba cada</th><th class="r">Sin comprar</th>' : '<th class="r">Ganancia</th><th class="r">Última entrega</th>') + '<th></th></tr></thead><tbody>' +
+        l.slice(0, vista.cliN).map((c, i) => '<tr>' + nomTd(c, i) + '<td class="r">' + ent(c.n) + '</td><td class="r"><span class="prin">' + pesos(c.tot) + '</span></td>' +
+          (rec ? '<td class="r">' + durar(Math.max(1, Math.round(c.ritmo))) + '</td><td class="r">' + durar(Math.round(c.sin)) + '</td>' : '<td class="r">' + pesos(c.gan) + '</td><td class="r">' + fechaNum(c.ult) + '</td>') + wa(c) + '</tr>').join('') + '</tbody></table></div>' +
+        (l.length > vista.cliN ? '<button type="button" class="btn mas" data-mas="cli">Ver más (' + ent(l.length - vista.cliN) + ')</button>' : '');
+    }
+
+    function pintarCartera() {
+      const c = [...porCliente(M.des).values()].sort((a, b) => b.tot - a.tot);
+      if (!c.length) { $('sCartera').innerHTML = cab('Cómo se reparte', 'Clientes nuevos y habituales') + vacio('No hubo despachos en este período'); return; }
+      // Nuevo: su primera entrega de todo el historial cae en el periodo. Con
+      // "Todo" serian todos nuevos: ahi se separa a los que volvieron a comprar.
+      const hist = porCliente([...filas.values()].filter(f => f.ent)), todo = vista.per === 'todo';
+      const esHab = x => todo ? x.n > 1 : hist.get(x.k).pri < R.ini;
+      const nuevos = c.filter(x => !esHab(x)), hab = c.filter(esHab);
+      const tn = suma(nuevos, x => x.tot), th = suma(hab, x => x.tot), t = tn + th || 1, top = suma(c.slice(0, 10), x => x.tot);
+      const tr = M.des.filter(f => f.medio.startsWith('transf')), otros = M.des.filter(f => !f.medio.startsWith('transf'));
+      const partes = (a, b) => '<div class="partes">' + (a ? '<i style="flex:' + a + ';background:var(--s1)"></i>' : '') + (b ? '<i style="flex:' + b + ';background:var(--s2)"></i>' : '') + '</div>';
+      const par = (r1, v1, d1, r2, v2, d2) => '<div class="dato-par num"><div><b>' + v1 + '</b><span class="leyenda"><span><i style="background:var(--s1)"></i>' + r1 + '</span></span><span class="sub">' + d1 + '</span></div><div><b>' + v2 + '</b><span class="leyenda"><span><i style="background:var(--s2)"></i>' + r2 + '</span></span><span class="sub">' + d2 + '</span></div></div>';
+      const montoTr = suma(tr, f => f.tot), montoOt = suma(otros, f => f.tot);
+      $('sCartera').innerHTML = cab('Cómo se reparte', 'De dónde viene lo facturado') + partes(th, tn) +
+        par(todo ? 'Volvieron a comprar' : 'Habituales', pct(th / t), plural(hab.length, 'cliente', 'clientes') + ', ' + corto(th), todo ? 'Una sola compra' : 'Nuevos', pct(tn / t), plural(nuevos.length, 'cliente', 'clientes') + ', ' + corto(tn)) +
+        partes(montoTr, montoOt) + par('Transferencia', pct(montoTr / t), plural(tr.length, 'pedido', 'pedidos'), 'Efectivo y otros', pct(montoOt / t), plural(otros.length, 'pedido', 'pedidos')) +
+        (c.length > 10 ? '<p class="nota-pie">Los 10 mejores clientes hacen el ' + pct(top / t) + ' de lo facturado.</p>' : '');
+    }
+
+    // ---------- Productos ----------
+    function pintarProductos() {
+      seg('segProd', [['articulos', 'Artículos'], ['categorias', 'Categorías']], vista.prod, v => { vista.prod = v; pintarProductos(); });
+      const cat = vista.prod === 'categorias', m = new Map();
+      M.des.forEach(f => f.it.forEach(i => {
+        const k = cat ? i.k : i.c || i.n;
+        let x = m.get(k);
+        if (!x) m.set(k, x = { n: cat ? i.k : i.n, c: cat ? '' : i.c, q: 0, v: 0, g: 0, p: new Set() });
+        x.q += i.q; x.v += i.q * i.v; x.g += i.q * (i.v - i.x); x.p.add(f.id);
+      }));
+      const l = [...m.values()].sort((a, b) => b.v - a.v).slice(0, 10), max = l.length ? l[0].v || 1 : 1;
+      $('prodSub').textContent = (cat ? 'Las 10 categorías' : 'Los 10 artículos') + ' que más vendieron, antes de descuentos';
+      $('prodCuerpo').innerHTML = l.length ? '<div class="tabla-caja"><table><thead><tr><th>' + (cat ? 'Categoría' : 'Artículo') + '</th><th class="r">Unidades</th><th class="r">Pedidos</th><th class="r">Venta</th><th class="r">Margen</th></tr></thead><tbody>' +
+        l.map(x => '<tr><td style="min-width:190px"><div class="prin corta" title="' + esc(x.n) + '">' + esc(x.n) + '</div>' + (x.c ? '<span class="sec">' + esc(x.c) + '</span>' : '') + '<div class="medida" style="width:' + x.v / max * 100 + '%"></div></td><td class="r">' + ent(x.q) + '</td><td class="r">' + ent(x.p.size) + '</td><td class="r"><span class="prin">' + pesos(x.v) + '</span></td><td class="r">' + (x.v ? pct(x.g / x.v) : '–') + '</td></tr>').join('') + '</tbody></table></div>' : vacio('No hubo despachos en este período');
+    }
+
+    // ---------- Cancelados ----------
+    function pintarCancel() {
+      const c = M.can, h = cab('Pedidos cancelados', 'En qué estaban cuando se cancelaron');
+      if (R.fin <= CANCEL_DESDE) { $('sCancel').innerHTML = h + vacio('Los cancelados se guardan desde junio de 2026'); return; }
+      if (!c.length) { $('sCancel').innerHTML = h + vacio('No hubo cancelaciones en este período'); return; }
+      const g = new Map();
+      c.forEach(f => { const k = plano(f.nota), x = g.get(k) || { n: f.nota ? f.nota[0].toUpperCase() + f.nota.slice(1).toLowerCase() : 'Sin nota', c: 0, t: 0 }; x.c++; x.t += f.tot; g.set(k, x); });
+      const l = [...g.values()].sort((a, b) => b.c - a.c), top = l.slice(0, 5), ot = l.slice(5), max = top[0].c, sin = c.filter(f => !f.tot).length;
+      $('sCancel').innerHTML = h + '<div class="dato-par num"><div><b>' + pesos(suma(c, f => f.tot)) + '</b><span class="sub">en pedidos caídos' + (sin ? ', ' + ent(sin) + ' sin cotizar' : '') + '</span></div><div><b>' + ent(c.length) + '</b><span class="sub">cancelados de ' + ent(M.recC) + ' recibidos</span></div></div><ul class="filas">' +
+        top.map(x => '<li><div class="lin"><b>' + esc(x.n) + '</b><span>' + ent(x.c) + ' por ' + corto(x.t) + '</span></div><div class="medida" style="width:' + x.c / max * 100 + '%"></div></li>').join('') +
+        (ot.length ? '<li><div class="lin"><b>Otras notas</b><span>' + ent(suma(ot, x => x.c)) + ' por ' + corto(suma(ot, x => x.t)) + '</span></div></li>' : '') + '</ul>' + (R.ini < CANCEL_DESDE ? '<p class="nota-pie">Los cancelados se guardan desde junio de 2026; antes de esa fecha no hay datos.</p>' : '');
+    }
+
+    // ---------- Pedidos ----------
+    function pedidosFiltrados() {
+      const b = plano(vista.buscar), v = vista.ped;
+      const l = v === 'despachados' ? M.des : v === 'flojos' ? M.des.filter(f => f.sub - f.desc > 0 && f.gan / (f.sub - f.desc) < .1)
+        : v === 'cancelados' ? M.rec.filter(f => f.st === 'CANCELADO') : [...new Set([...M.rec, ...M.des])];
+      return l.filter(f => !b || plano(f.nom + ' ' + f.loc + ' ' + f.prov).includes(b)).sort((x, y) => (y.ent || y.ts) - (x.ent || x.ts));
+    }
+    const estTxt = f => f.st === ENTREGADO ? ['ok', 'Entregado'] : f.st === 'CANCELADO' ? ['mal', 'Cancelado'] : ['cur', 'En curso'];
+    function pintarPedidos() {
+      seg('segPed', [['todos', 'Todos'], ['despachados', 'Despachados'], ['cancelados', 'Cancelados'], ['flojos', 'Poco margen']], vista.ped, v => { vista.ped = v; vista.cuantos = 25; pintarPedidos(); });
+      const l = pedidosFiltrados();
+      $('pedSub').textContent = plural(l.length, 'pedido', 'pedidos') + ' por ' + pesos(suma(l, f => f.tot));
+      $('btnCsv').disabled = !l.length;
+      $('pedCuerpo').innerHTML = l.length ? '<div class="tabla-caja"><table><thead><tr><th>Cliente</th><th>Transporte</th><th>Estado</th><th class="r">Ingresó</th><th class="r">Entregado</th><th class="r">Unidades</th><th class="r">Total</th><th class="r">Ganancia</th></tr></thead><tbody>' +
+        l.slice(0, vista.cuantos).map(f => { const e = estTxt(f); return '<tr><td><a class="enl" href="' + urlPedido(f.id) + '" target="_blank" rel="noopener">' + esc(f.nom) + '</a><span class="sec corta">' + esc([f.loc, f.prov].filter(Boolean).join(', ')) + '</span></td><td>' + trHtml(f.tipo) + '</td><td><span class="est ' + e[0] + '">' + e[1] + '</span></td><td class="r">' + fechaNum(f.ts) + '</td><td class="r">' + (f.ent ? fechaNum(f.ent) : '–') + '</td><td class="r">' + ent(f.uni) + '</td><td class="r"><span class="prin">' + (f.tot ? pesos(f.tot) : 'Sin cotizar') + '</span></td><td class="r">' + (f.ent ? pesos(f.gan) : '–') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        (l.length > vista.cuantos ? '<button type="button" class="btn mas" data-mas="ped">Ver más (' + ent(l.length - vista.cuantos) + ')</button>' : '') : vacio('Ningún pedido coincide');
+    }
+    function bajarCsv() {
+      // El apostrofo evita que Excel ejecute como formula un texto del cliente.
+      const t = v => { v = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+      const n = v => String(Math.round(v || 0));
+      const cabs = ['Cliente', 'Telefono', 'Localidad', 'Provincia', 'Transporte', 'Estado', 'Nota', 'Ingreso', 'Entregado', 'Unidades', 'Mercaderia', 'Descuento', 'Envio', 'Total', 'Ganancia', 'Medio de pago'];
+      const f1 = ms => ms ? isoDia(ms) : '';
+      const filasCsv = pedidosFiltrados().map(f => [t(f.nom), t(f.tel), t(f.loc), t(f.prov), t(trNom(f.tipo)), t(estTxt(f)[1]), t(f.nota), f1(f.ts), f1(f.ent), n(f.uni), n(f.sub), n(f.desc), n(f.env), n(f.tot), f.ent ? n(f.gan) : '', t(f.medio)].join(';'));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + cabs.join(';') + '\r\n' + filasCsv.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'envios ' + isoDia(R.ini) + ' a ' + isoDia(R.fin - 1) + '.csv';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+
+    // ---------- Eventos ----------
+    const irA = id => $(id).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    document.addEventListener('click', e => {
+      const paso = e.target.closest('[data-paso]'), ir = e.target.closest('[data-ir]'), mas = e.target.closest('[data-mas]');
+      if (paso) { vista.paso = vista.paso === paso.dataset.paso ? '' : paso.dataset.paso; pintarAhora([...filas.values()]); }
+      if (ir) {
+        const v = ir.dataset.ir;
+        if (v.startsWith('paso:')) { vista.paso = v.slice(5); pintarAhora([...filas.values()]); irA('ahora'); }
+        else if (v === 'recuperar') { vista.cli = v; vista.cliN = 10; pintarClientes(); irA('sClientes'); }
+        else if (v === 'flojos') { vista.ped = v; vista.buscar = $('pedBuscar').value = ''; vista.cuantos = 25; pintarPedidos(); irA('sPedidos'); }
+        else irA(v);
+      }
+      if (mas) { if (mas.dataset.mas === 'cli') { vista.cliN += 20; pintarClientes(); } else { vista.cuantos += 50; pintarPedidos(); } }
+    });
+    $('fTransporte').addEventListener('change', e => { vista.tr = e.target.value; vista.cuantos = 25; pintar(); });
+    ['fDesde', 'fHasta'].forEach(id => $(id).addEventListener('change', () => {
+      const f = v => { const m = v.match(/^(\d{4})-(\d\d)-(\d\d)$/); return m && +m[1] > 2000 ? new Date(+m[1], m[2] - 1, +m[3]).getTime() : 0; };
+      let a = f($('fDesde').value), b = f($('fHasta').value);
+      if (!a || !b) return;
+      if (a > b) { if (id === 'fDesde') b = a; else a = b; }
+      const hoy = dia0(Date.now());
+      vista.desde = Math.min(a, hoy); vista.hasta = Math.min(b, hoy); vista.cuantos = 25;
+      $('fDesde').value = isoDia(vista.desde); $('fHasta').value = isoDia(vista.hasta);
+      pintar();
+    }));
+    $('pedBuscar').addEventListener('input', e => { vista.buscar = e.target.value; vista.cuantos = 25; pintarPedidos(); });
+    $('btnCsv').addEventListener('click', bajarCsv);
+    $('btnActualizar').addEventListener('click', () => cargar(true));
+    $('btnTema').addEventListener('click', () => {
+      const t = document.documentElement.dataset.tema === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.tema = t;
+      try { localStorage.setItem('panelEnvios.tema', t); } catch (e) {}
+    });
+
+    const tip = $('tip');
+    function tipMostrar(z, x, y) {
+      tip.innerHTML = z.dataset.tip; tip.hidden = false;
+      const r = tip.getBoundingClientRect();
+      tip.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, x + 14)) + 'px';
+      tip.style.top = Math.max(8, y - r.height - 12) + 'px';
+    }
+    document.addEventListener('pointermove', e => { const z = e.target.closest && e.target.closest('.zona'); if (z) tipMostrar(z, e.clientX, e.clientY); else tip.hidden = true; });
+    document.addEventListener('focusin', e => { if (e.target.matches('.zona')) { const r = e.target.getBoundingClientRect(); tipMostrar(e.target, r.left + r.width / 2, r.top + 40); } else tip.hidden = true; });
+    addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });
+    let anchoPrevio = innerWidth, medirTimer;
+    addEventListener('resize', () => {
+      if (innerWidth === anchoPrevio) return;
+      anchoPrevio = innerWidth; clearTimeout(medirTimer);
+      medirTimer = setTimeout(() => { if (datosListos && sesion) { pintarEvo(); pintarSemana(); pintarTiempos(); } }, 150);
+    });
+    // Panel abierto de un dia para el otro: los "ultimos 30 dias" cambian solos.
+    let diaPintado = dia0(Date.now());
+    setInterval(() => { const h = dia0(Date.now()); if (h !== diaPintado) { diaPintado = h; pintar(); } }, 60000);
+
+    // ---------- Sesion ----------
+    $('ingresoForm').addEventListener('submit', e => {
+      e.preventDefault();
+      $('ingBtn').disabled = true; $('ingBtn').textContent = 'Ingresando…'; $('ingError').textContent = '';
+      firebase.auth().signInWithEmailAndPassword($('ingEmail').value.trim(), $('ingPass').value).catch(err => {
+        $('ingError').textContent = err.code === 'auth/too-many-requests' ? 'Demasiados intentos. Esperá un momento.' : err.code === 'auth/network-request-failed' ? 'Sin conexión. Probá de nuevo.' : 'Email o contraseña incorrectos.';
+      }).finally(() => { $('ingBtn').disabled = false; $('ingBtn').textContent = 'Ingresar'; });
+    });
+    $('btnSalir').addEventListener('click', () => {
+      if (confirm('¿Cerrar sesión? También se cierra en Pedidos en este equipo.')) firebase.auth().signOut();
+    });
+    firebase.auth().onAuthStateChanged(u => {
+      $('ingreso').hidden = !!u;
+      $('ingPass').value = '';
+      if (u) {
+        if (u.uid !== sesion) { sesion = u.uid; cargar(); }
+      } else {
+        // La copia local tiene datos de clientes: se va con la sesion.
+        clearTimeout(guardarTimer); dejarDeEscuchar(); copiaBorrar();
+        sesion = ''; datosListos = false; filas = new Map();
+        mostrarEstado('Cargando…'); cabEstado(''); $('ingEmail').focus();
+      }
+    });
+  })();
+  </script>
+</body>
+</html>
