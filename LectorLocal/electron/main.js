@@ -30,7 +30,7 @@ log.initialize();
 log.transports.file.maxSize = 2 * 1024 * 1024;
 log.errorHandler.startCatching({ showDialog: false });
 
-const URL_LECTOR = process.env.LECTOR_URL || 'https://homepoint-admin.dev.ar/reposicion/lector.html';
+const URL_LECTOR = process.env.LECTOR_URL || 'https://home-point-admin.dev.ar/reposicion/lector.html';
 const ORIGEN = new URL(URL_LECTOR).origin;
 const PROCESO_CAJA = (process.env.LECTOR_PROCESO_CAJA || 'Caja HomePoint.exe').toLowerCase();
 const ICONO = path.join(__dirname, 'icono.png');

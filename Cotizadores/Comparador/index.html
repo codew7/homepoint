@@ -99,6 +99,19 @@
   .dv-precio .s { font-size: 13px; opacity: .8; margin-top: 4px; }
   .dv-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; font-size: 13.5px; }
   .dv-datos h3 { margin-bottom: 4px; }
+  .dv-ficha { border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); padding: 10px 12px; font-size: 13px; }
+  .dv-ficha .f1 { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .dv-ficha .nom { font-weight: 600; font-size: 14px; }
+  .dv-art { display: grid; grid-template-columns: minmax(0, 1fr) 62px auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .dv-art input { padding: 6px 8px; }
+  .dv-art .meta, .dv-op .meta { font-size: 12px; color: var(--muted); }
+  .dv-op { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .dv-rent { border: 1px solid var(--line); border-left: 5px solid var(--line-2); border-radius: 12px; padding: 12px 16px; }
+  .dv-rent.bien { border-left-color: var(--ok); background: var(--ok-soft); } .dv-rent.duda { border-left-color: var(--oro); background: var(--oro-soft); } .dv-rent.mal { border-left-color: var(--err); background: var(--err-soft); }
+  .dv-rent .t { font-weight: 600; font-size: 15px; }
+  .dv-rent table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13.5px; }
+  .dv-rent th { text-align: right; font-size: 12px; font-weight: 500; color: var(--ink-2); padding: 4px 0; } .dv-rent td { text-align: right; padding: 5px 0; border-top: 1px solid var(--line-2); }
+  .dv-rent th:first-child, .dv-rent td:first-child { text-align: left; }
   #dv_mensaje { min-height: 250px; resize: vertical; font-size: 13.5px; line-height: 1.5; }
 
   /* ---------- Formulario ---------- */
@@ -508,6 +521,10 @@
   <div class="col-form">
   <form id="dv_form" class="card" autocomplete="off" novalidate>
     <fieldset>
+      <legend><span>Cliente</span><button type="button" class="ghost chico" id="dv_nueva" style="text-transform:none; letter-spacing:0">Limpiar todo</button></legend>
+      <div id="dv_cliente"></div>
+    </fieldset>
+    <fieldset>
       <legend><span>Desde dónde devuelve el cliente</span></legend>
       <label for="dv_origen">Localidad o código postal</label>
       <div class="cbx">
@@ -531,6 +548,11 @@
         <div><label for="dv_valor">Valor declarado ($)</label><input id="dv_valor" type="number" min="1" step="1"></div>
       </div>
       <div class="ayuda" id="dv_analisis"></div>
+    </fieldset>
+    <fieldset>
+      <legend><span>Qué devuelve</span></legend>
+      <div id="dv_articulos"></div>
+      <button type="button" class="sec chico" id="dv_agregarArt" style="margin-top:10px">Agregar artículo…</button>
     </fieldset>
     <fieldset>
       <legend><span>Destino</span><button type="button" class="ghost chico" id="dv_editarDom" style="text-transform:none; letter-spacing:0">Cambiar</button></legend>
@@ -575,7 +597,7 @@
         <label class="check" style="margin:0"><span class="switch"><input type="checkbox" id="dv_conImporte"><i></i></span> Incluir el importe</label></div>
       <div class="cuerpo">
         <textarea id="dv_mensaje" aria-label="Mensaje para el cliente"></textarea>
-        <div class="acciones" style="justify-content:flex-start; margin-top:10px"><button type="button" class="chico" id="dv_copiar">Copiar mensaje</button><span class="ayuda" style="margin:0">Podés editarlo antes de copiarlo.</span></div>
+        <div class="acciones" style="justify-content:flex-start; margin-top:10px"><button type="button" class="chico" id="dv_copiar">Copiar mensaje</button><button type="button" class="sec chico hidden" id="dv_whatsapp">Abrir en WhatsApp</button><span class="ayuda" style="margin:0">Podés editarlo antes de copiarlo.</span></div>
       </div>
     </section>
     <section class="card">
@@ -611,6 +633,9 @@
     </div>
     <label for="cfg_redondeo">Redondear hacia arriba a</label>
     <select id="cfg_redondeo"><option value="1">sin redondeo</option><option value="10">$10</option><option value="50">$50</option><option value="100" selected>$100</option><option value="500">$500</option><option value="1000">$1.000</option></select>
+
+    <h3>Devoluciones</h3>
+    <label for="cfg_dv_limite">Conviene pagar el envío si no supera este % del costo de la mercadería</label><input id="cfg_dv_limite" type="number" min="1" max="100" step="1" value="50">
 
     <h3>Valores por defecto</h3>
     <div class="ayuda">Al abrir el comparador, el CP de origen arranca siempre en 1605 y el valor declarado en $ 100.000.</div>
@@ -705,6 +730,24 @@
   </div>
   <div class="pie hidden" id="pedPie"><button type="button" class="sec chico" id="pedActualizar">Actualizar lista</button><button type="button" class="ghost chico" id="pedSalir" style="margin-left:auto">Cerrar sesión</button></div>
 </aside>
+<!-- Devoluciones: elegir el cliente o los artículos (según DV.abrirBuscador) -->
+<aside class="lateral" id="drawerDv" aria-hidden="true">
+  <div class="cab"><h2 id="dvb_titulo"></h2><button type="button" class="ghost" data-cerrar>Cerrar ✕</button></div>
+  <div class="in">
+    <form id="dvb_login" class="cfg hidden" autocomplete="on">
+      <div class="ayuda">Entrá con el mismo usuario y contraseña de pedidosv2. Los datos solo se leen, no se modifican.</div>
+      <label for="dvb_email">Email</label><input id="dvb_email" type="email" autocomplete="username">
+      <label for="dvb_password">Contraseña</label><input id="dvb_password" type="password" autocomplete="current-password">
+      <div class="acciones" style="justify-content:flex-start; margin-top:12px"><button type="submit" id="dvb_entrar">Entrar</button></div>
+      <div class="estado" id="dvb_estado"></div>
+    </form>
+    <div id="dvb_buscador">
+      <input type="search" id="dvb_filtro" aria-label="Buscar" style="margin-bottom:10px">
+      <div id="dvb_lista"></div>
+    </div>
+  </div>
+  <div class="pie"><button type="button" class="sec chico" id="dvb_actualizar">Actualizar lista</button><button type="button" class="chico" data-cerrar style="margin-left:auto">Listo</button></div>
+</aside>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -765,7 +808,7 @@
   }
 
   // ---------- Configuración ----------
-  const CFG_DEF = { negocio: "", contacto: "", firma: "", recargo_pct: 0, recargo_fijo: 0, redondeo: 100, sucursal_origen: "", validez: 3, plazo_clasico: "", micorreo_modo: "navegador", flecha_vol: "no", flecha_factor: 4000 };
+  const CFG_DEF = { negocio: "", contacto: "", firma: "", recargo_pct: 0, recargo_fijo: 0, redondeo: 100, sucursal_origen: "", validez: 3, plazo_clasico: "", micorreo_modo: "navegador", dv_limite: 50, flecha_vol: "no", flecha_factor: 4000 };
   let CFG = { ...CFG_DEF, ...load("comparador:config", {}) };
   const hayRecargo = () => +CFG.recargo_pct > 0 || +CFG.recargo_fijo > 0;
   function alCliente(p) {
@@ -1226,10 +1269,8 @@
   // Propone el destino según la localidad del cliente: si hay una única coincidencia exacta, la elige.
   // Los nombres de sucursal del Correo traen sufijo («VALLE MARIA - MUNICIPALIDAD»): se compara lo previo a « - ».
   const sinSufijo = (s) => s.split(" - ")[0].trim();
-  function sugerirDestino(c, tipoEntrega) {
+  function destinosDeLocalidad(c) {
     const n = normalizar(c.localidad);
-    if (!n) { toast("El pedido no tiene localidad: buscá el destino a mano."); return; }
-    if (!DESTINOS) { $("destino").value = titulo(c.localidad); return; }
     const prov = provinciaPedido(c.provincia), igual = (s) => s === n || sinSufijo(s) === n;
     const coincide = (d) => igual(d.nombre) || d.alias.some(igual);
     const sucursalDe = (d) => (d.correo.sucursales.find((s) => igual(normalizar(s.nombre)))
@@ -1238,6 +1279,12 @@
     let exactos = candidatos.filter(coincide);
     // Sin coincidencia exacta: sucursales cuyo nombre arranca con la localidad («LANUS OESTE BURBUJAS»).
     if (!exactos.length) exactos = candidatos.filter((d) => d.alias.some((a) => a.startsWith(n + " ")));
+    return { exactos, sucursalDe };
+  }
+  function sugerirDestino(c, tipoEntrega) {
+    if (!normalizar(c.localidad)) { toast("El pedido no tiene localidad: buscá el destino a mano."); return; }
+    if (!DESTINOS) { $("destino").value = titulo(c.localidad); return; }
+    let { exactos, sucursalDe } = destinosDeLocalidad(c);
     // Varios CPs con el mismo nombre (Mar del Plata, Monteros): solo sirven los que tienen sucursal o agencia,
     // y si aún quedan varios, los que cubre la empresa elegida en el pedido.
     const filtrar = (f) => { const r = exactos.filter(f); if (r.length) exactos = r; };
@@ -1823,7 +1870,7 @@
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") cerrarLaterales(); if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") { (enDevoluciones() ? $("dv_form") : form).requestSubmit(); } });
   $("btnHistorial").addEventListener("click", () => { renderHistorial(); abrirLateral("drawerHist"); });
   $("btnConfig").addEventListener("click", () => { if (!mcOcupado) $("cfgMicorreoEstado").textContent = ""; cargarCfgEnForm(); abrirLateral("drawerCfg"); });
-  const CFG_CAMPOS = ["negocio", "contacto", "firma", "recargo_pct", "recargo_fijo", "redondeo", "sucursal_origen", "validez", "plazo_clasico", "micorreo_modo", "flecha_vol", "flecha_factor"];
+  const CFG_CAMPOS = ["negocio", "contacto", "firma", "recargo_pct", "recargo_fijo", "redondeo", "sucursal_origen", "validez", "plazo_clasico", "micorreo_modo", "dv_limite", "flecha_vol", "flecha_factor"];
   function cargarCfgEnForm() { for (const k of CFG_CAMPOS) $("cfg_" + k).value = CFG[k] ?? ""; renderCfgCatalogos(); renderCfgMicorreo(); renderCfgExtension(); cargarEstado().then(renderCfgExtension); }
   function renderCfgExtension() {
     const x = ESTADO && ESTADO.extension, vieja = x && ESTADO.extension_version && x.version !== ESTADO.extension_version;
@@ -1943,9 +1990,11 @@
     location.reload();
   });
   $("guardarCfg").addEventListener("click", () => {
-    for (const k of CFG_CAMPOS) { const v = $("cfg_" + k).value; CFG[k] = ["recargo_pct", "recargo_fijo", "redondeo", "validez", "flecha_factor"].includes(k) ? (+v || 0) : v.trim(); }
+    for (const k of CFG_CAMPOS) { const v = $("cfg_" + k).value; CFG[k] = ["recargo_pct", "recargo_fijo", "redondeo", "validez", "dv_limite", "flecha_factor"].includes(k) ? (+v || 0) : v.trim(); }
     if (!(CFG.flecha_factor > 0)) CFG.flecha_factor = 4000;
+    if (!(CFG.dv_limite > 0 && CFG.dv_limite <= 100)) CFG.dv_limite = 50;
     store("comparador:config", CFG); cerrarLaterales(); toast("Configuración guardada.");
+    DV.renderRent();
     renderAnalisis();
     if (ACTUAL) renderResultado();
   });
@@ -2211,6 +2260,9 @@
     const CLAVE = "comparador:devoluciones", CAMPOS = ["nombre", "email", "direccion", "localidad", "provincia", "cp", "cod_area", "celular", "observaciones"];
     const SUCURSALES = {};  // provincia -> sucursales donde se puede despachar
     let est = null, espera = 0, origen = null, items = [], activo = -1, todaLaProvincia = false, actual = null, turno = 0;
+    let cliente = null, articulos = [];  // del formulario; articulos: [{codigo, nombre, cantidad, costo, interior}], interior null = no figura en la lista
+    let enForm = null;  // id de la devolución mostrada si salió del formulario: al cambiar los artículos se actualiza
+    let modo = "cliente", CLIENTES = null, PRODUCTOS = null, pedidosCli = null, lecturaPed = 0;
 
     // ---------- Domicilio que recibe ----------
     async function cargarEstado() {
@@ -2255,10 +2307,10 @@
 
     // ---------- Origen: localidad y sucursal donde despacha ----------
     function cerrarLista() { $("dv_lista").classList.add("hidden"); $("dv_origen").setAttribute("aria-expanded", "false"); }
-    function renderLista() {
+    function renderLista(dadas = null) {
       const texto = $("dv_origen").value, lista = $("dv_lista");
       if (!texto.trim()) return cerrarLista();
-      items = buscarDestinos(texto); activo = items.length ? 0 : -1;
+      items = dadas || buscarDestinos(texto); activo = items.length ? 0 : -1;
       lista.innerHTML = items.length ? items.map((d, i) => `<div class="cbx-item ${i === activo ? "activo" : ""}" role="option" data-i="${i}">
         <div class="n">${escapar(d.nombre_bonito)}</div><div class="cp">${escapar(d.cp)}</div>
         <div class="p">${escapar(titulo(d.provincia || "provincia desconocida"))}${d.correo.sucursales.length ? ` · ${d.correo.sucursales.length} suc. Correo` : " · sin sucursal en este CP"}</div></div>`).join("")
@@ -2293,7 +2345,7 @@
         + (filtrada ? "" : ". Confirmá con el Correo que acepte despachos: esa lista todavía no se bajó.");
     }
     $("dv_ayudaSuc").addEventListener("click", (ev) => { if (!ev.target.closest("[data-dv-ambito]")) return; ev.preventDefault(); todaLaProvincia = !todaLaProvincia; renderSucursales($("dv_sucursal").value); });
-    $("dv_origen").addEventListener("input", () => { origen = null; renderSucursales(); renderLista(); });
+    $("dv_origen").addEventListener("input", () => { origen = null; enForm = null; renderSucursales(); renderLista(); });
     $("dv_origen").addEventListener("focus", () => { if (!origen) renderLista(); });
     $("dv_origen").addEventListener("keydown", (ev) => {
       const lista = $("dv_lista"); if (lista.classList.contains("hidden")) return;
@@ -2310,6 +2362,198 @@
       const t = normalizar($("dv_origen").value), r = buscarDestinos(t, 2);
       if (r.length && (r[0].cp === t || r.length === 1)) elegirOrigen(r[0]);
     });
+
+    // ---------- Cliente y artículos ----------
+    const fmtPct = (x) => `${x < 10 ? x.toLocaleString("es-AR", { maximumFractionDigits: 1 }) : fmtN(Math.round(x))} %`;
+    const contacto = (c) => [c.telefono, c.email, c.dni && `DNI ${c.dni}`].filter(Boolean).map(escapar).join(" · ");
+    const lugar = (c) => [c.direccion, titulo(c.localidad), c.provincia].filter(Boolean).map(escapar).join(", ");
+    function renderCliente() {
+      $("dv_cliente").innerHTML = cliente ? `<div class="dv-ficha"><div class="f1"><div class="nom">${escapar(cliente.nombre)}</div>
+          <div style="white-space:nowrap"><button type="button" class="ghost chico" data-dv-cli="cambiar">Cambiar</button><button type="button" class="ghost chico" data-dv-cli="quitar" title="Quitar el cliente" aria-label="Quitar el cliente">✕</button></div></div>
+        <div>${contacto(cliente) || "Sin teléfono ni email"}</div><div class="ayuda" style="margin-top:2px">${lugar(cliente) || "Sin dirección cargada"}</div></div>`
+        : '<button type="button" class="sec chico" data-dv-cli="cambiar">Buscar cliente…</button><div class="ayuda">Opcional: carga su localidad, sus datos de contacto y sus pedidos.</div>';
+    }
+    $("dv_cliente").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-dv-cli]"); if (!b) return;
+      if (b.dataset.dvCli === "quitar") { cliente = null; pedidosCli = null; enForm = null; renderCliente(); } else abrirBuscador("cliente");
+    });
+    function elegirCliente(c) {
+      // Otra persona es otra devolución: ni los artículos ni la sucursal de la anterior sirven.
+      const otro = cliente && cliente.id !== c.id;
+      if (otro) articulos = [];
+      if (otro || c.localidad) { origen = null; $("dv_origen").value = ""; renderSucursales(); }
+      cliente = c; pedidosCli = null; enForm = null;
+      renderCliente(); renderArticulos(); cerrarLaterales(); sugerirOrigen(c);
+    }
+    function sugerirOrigen(c) {
+      if (!c.localidad) { toast("Ese cliente no tiene localidad cargada: buscala a mano."); if (!origen) $("dv_origen").focus(); return; }
+      const nombre = titulo(c.localidad);
+      let { exactos, sucursalDe } = DESTINOS ? destinosDeLocalidad(c) : { exactos: [] };
+      const conSucursal = exactos.filter((d) => d.correo.sucursales.length); if (conSucursal.length) exactos = conSucursal;
+      if (exactos.length === 1) { elegirOrigen(exactos[0], sucursalDe(exactos[0])); toast(`Origen según el cliente: ${exactos[0].nombre_bonito} (${exactos[0].cp}).`); return; }
+      $("dv_origen").value = nombre; $("dv_origen").focus(); renderLista(exactos.length ? exactos : null);
+      toast(exactos.length ? `«${nombre}» tiene varios códigos postales: elegí el correcto.` : `No encontré «${nombre}» en el catálogo: buscá la localidad a mano.`);
+    }
+
+    const deProducto = (p) => ({ codigo: p.codigo, nombre: p.nombre, costo: p.costo, interior: p.interior });
+    function agregarArticulo(a, cantidad = 1) {
+      const ya = articulos.find((x) => x.codigo === a.codigo && x.nombre === a.nombre);
+      if (ya) ya.cantidad += cantidad; else articulos.push({ ...a, cantidad });
+      cambioArticulos(); toast(`Agregado: ${a.nombre}`);
+    }
+    function renderArticulos() {
+      $("dv_articulos").innerHTML = articulos.length ? articulos.map((a, i) => `<div class="dv-art"><div>${escapar(a.nombre)}<div class="meta">${escapar(a.codigo)} · costo ${a.costo > 0 ? fmt$(a.costo) : "sin dato"} · interior ${a.interior > 0 ? fmt$(a.interior) : "sin dato"}</div></div>
+        <input type="number" min="1" step="1" value="${a.cantidad}" data-dv-cant="${i}" aria-label="Cantidad de ${escapar(a.nombre)}"><button type="button" class="ghost chico" data-dv-sacar="${i}" title="Quitar" aria-label="Quitar ${escapar(a.nombre)}">✕</button></div>`).join("")
+        : '<div class="ayuda" style="margin:0">Opcional: sirve para saber si conviene pagar el envío.</div>';
+    }
+    // Vuelve a dibujar y, si a la vista está la cotización de este formulario, la compara con lo nuevo.
+    function cambioArticulos(redibujar = true) {
+      if (redibujar) renderArticulos();
+      if (!actual || actual.id !== enForm) return;
+      const editado = $("dv_mensaje").value !== textoMensaje(actual, $("dv_conImporte").checked);
+      actual.articulos = articulos.map((a) => ({ ...a }));
+      renderRent(); if (!editado) ponerMensaje();
+      store(CLAVE, load(CLAVE, []).map((h) => h.id === actual.id ? actual : h)); renderHistorial();
+    }
+    $("dv_articulos").addEventListener("input", (ev) => {
+      const i = ev.target.dataset.dvCant, n = Math.round(+ev.target.value);
+      if (i !== undefined && n > 0) { articulos[i].cantidad = n; cambioArticulos(false); }
+    });
+    $("dv_articulos").addEventListener("change", (ev) => {  // repone la cantidad si quedó vacía o en cero (sin redibujar: se perdería el clic en ✕)
+      const i = ev.target.dataset.dvCant; if (i !== undefined && articulos[i]) ev.target.value = articulos[i].cantidad;
+    });
+    $("dv_articulos").addEventListener("click", (ev) => { const b = ev.target.closest("[data-dv-sacar]"); if (b) { articulos.splice(+b.dataset.dvSacar, 1); cambioArticulos(); } });
+    $("dv_agregarArt").addEventListener("click", () => abrirBuscador("articulo"));
+
+    // Buscador lateral, para clientes o artículos.
+    function abrirBuscador(m) {
+      modo = m; const art = m === "articulo";
+      $("dvb_titulo").textContent = art ? "Agregar artículo" : "Elegir cliente";
+      $("dvb_filtro").placeholder = art ? "Nombre, código o código de barras…" : "Nombre, teléfono, email, DNI o localidad…";
+      $("dvb_filtro").value = ""; abrirLateral("drawerDv"); cargarBuscador();
+    }
+    async function cargarBuscador(actualizar = false) {
+      const m = modo, q = actualizar ? "?actualizar=1" : "";
+      if (ESTADO?.pedidos && !ESTADO.pedidos.conectado) CLIENTES = PRODUCTOS = pedidosCli = null;  // se cerró la sesión
+      $("dvb_login").classList.add("hidden"); $("dvb_buscador").classList.remove("hidden");
+      if (actualizar || !(m === "articulo" ? PRODUCTOS : CLIENTES)) $("dvb_lista").innerHTML = '<div class="vacio"><span class="spin"></span>Leyendo…</div>';
+      try {
+        if (m === "articulo") { if (actualizar) pedidosCli = null; await cargarProductos(q); leerPedidos(); }
+        else if (actualizar || !CLIENTES) CLIENTES = (await api("/api/devolucion/clientes" + q)).clientes;
+        if (m === modo) { renderBuscador(); setTimeout(() => $("dvb_filtro").focus(), 260); }
+      } catch (e) {
+        if (m !== modo) return;
+        if (e.datos && e.datos.sin_sesion) {
+          $("dvb_login").classList.remove("hidden"); $("dvb_buscador").classList.add("hidden"); $("dvb_estado").className = "estado"; $("dvb_estado").textContent = "";
+          setTimeout(() => $($("dvb_email").value ? "dvb_password" : "dvb_email").focus(), 260);
+        } else $("dvb_lista").innerHTML = `<div class="aviso err">${escapar(e.message)}</div>`;
+      }
+    }
+    async function cargarProductos(q = "") {
+      if (!PRODUCTOS || q) PRODUCTOS = (await api("/api/devolucion/productos" + q)).productos;
+    }
+    async function leerPedidos() {
+      if (!cliente || pedidosCli) return;
+      const n = ++lecturaPed, c = cliente;
+      let r;
+      try { r = { pedidos: c.email ? (await api("/api/devolucion/pedidos", { email: c.email })).pedidos : [] }; }
+      catch (e) { r = { pedidos: [], error: e.message }; }
+      if (n !== lecturaPed || c !== cliente) return;
+      pedidosCli = r; if (modo === "articulo") renderBuscador();
+    }
+    const contiene = (texto, filtro) => { const t = normalizar(texto); return filtro.split(" ").every((p) => t.includes(p)); };
+    let opciones = [];  // lo que se puede agregar desde la lista a la vista
+    function renderBuscador() {
+      const filtro = normalizar($("dvb_filtro").value), cont = $("dvb_lista"), num = filtro.replace(/[\s.-]/g, "");
+      if (modo === "cliente") {
+        const lista = (CLIENTES || []).filter((c) => !filtro || contiene(`${c.nombre} ${c.telefono} ${c.email} ${c.dni} ${c.localidad} ${c.provincia}`, filtro)
+          || (/^\d{4,}$/.test(num) && (c.telefono.replace(/\D/g, "").includes(num) || c.dni.replace(/\D/g, "").includes(num))));
+        cont.innerHTML = lista.length ? lista.slice(0, 60).map((c) => `<div class="dv-op"><div><b>${escapar(c.nombre)}</b><div class="meta">${[contacto(c), escapar(titulo(c.localidad)), escapar(c.provincia)].filter(Boolean).join(" · ") || "sin más datos"}</div></div><button type="button" class="sec chico" data-dvb-cli="${escapar(c.id)}">Elegir</button></div>`).join("")
+          + (lista.length > 60 ? `<div class="vacio" style="padding-top:10px">Hay ${lista.length - 60} más: escribí para filtrar.</div>` : "") : '<div class="vacio">Ningún cliente coincide.</div>';
+        return;
+      }
+      opciones = [];
+      const fila = (a, meta) => { opciones.push(a); return `<div class="dv-op"><div>${escapar(a.nombre)}<div class="meta">${meta}</div></div><button type="button" class="sec chico" data-dvb-art="${opciones.length - 1}">Agregar</button></div>`; };
+      const valores = (a) => `costo ${a.costo > 0 ? fmt$(a.costo) : "sin dato"} · interior ${a.interior > 0 ? fmt$(a.interior) : "sin dato"}`;
+      let html = "";
+      if (cliente) {
+        const porCodigo = new Map((PRODUCTOS || []).map((p) => [p.codigo, p]));
+        html += `<div class="ped-grupo">En los pedidos de ${escapar(cliente.nombre)}</div>`;
+        const grupos = ((pedidosCli && pedidosCli.pedidos) || []).map((p) => {
+          const filas = p.articulos.filter((i) => !filtro || contiene(`${i.nombre} ${i.codigo}`, filtro)).map((i) => {
+            // Los valores son los de hoy; si el artículo ya no está en la lista, queda el costo de aquel pedido.
+            const hoy = porCodigo.get(i.codigo), a = hoy ? deProducto(hoy) : { codigo: i.codigo, nombre: i.nombre, costo: i.costo, interior: null };
+            return fila(a, `llevó ${fmtN(i.cantidad)}${i.pagado > 0 ? ` a ${fmt$(i.pagado)}` : ""} · ${valores(a)}${hoy ? "" : " (ya no está en la lista: costo del pedido)"}`);
+          }).join("");
+          const otro = p.nombre && normalizar(p.nombre) !== normalizar(cliente.nombre) ? ` · a nombre de ${escapar(p.nombre)}` : "";
+          return filas && `<div class="meta" style="font-size:12px; color:var(--muted); margin:10px 4px 0">Pedido <span class="num">${escapar(p.codigo)}</span>${p.timestamp ? ` · ${fmtFecha(p.timestamp)}` : ""}${otro}</div>${filas}`;
+        }).join("");
+        html += grupos || `<div class="vacio">${!pedidosCli ? '<span class="spin"></span>Buscando sus pedidos…' : pedidosCli.error ? escapar(pedidosCli.error) : !cliente.email ? "No tiene email cargado, así que no se pueden buscar sus pedidos." : pedidosCli.pedidos.length ? "Ningún artículo de sus pedidos coincide." : "No se encontraron pedidos con su email."}</div>`;
+      }
+      html += '<div class="ped-grupo" style="margin-top:14px">En la lista de productos</div>';
+      if (!filtro) html += '<div class="vacio">Escribí o escaneá para buscar.</div>';
+      else {
+        const lista = coincidencias(filtro);
+        html += lista.slice(0, 40).map((p) => fila(deProducto(p), `${escapar(p.codigo)} · ${valores(p)}`)).join("") || '<div class="vacio">Ningún artículo coincide.</div>';
+        if (lista.length > 40) html += `<div class="vacio" style="padding-top:10px">Hay ${lista.length - 40} más: escribí algo más preciso.</div>`;
+      }
+      cont.innerHTML = html;
+    }
+    const exactos = (f) => (PRODUCTOS || []).filter((p) => normalizar(p.codigo) === f || p.barras.includes(f));
+    function coincidencias(f) { const ex = exactos(f); return ex.length ? ex : (PRODUCTOS || []).filter((p) => contiene(`${p.nombre} ${p.codigo}`, f)); }
+    $("dvb_filtro").addEventListener("input", renderBuscador);
+    $("dvb_filtro").addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" || ev.ctrlKey || ev.metaKey) return;
+      ev.preventDefault();
+      const f = normalizar($("dvb_filtro").value), ex = modo === "articulo" && f ? exactos(f) : [];
+      if (ex.length === 1) { agregarArticulo(deProducto(ex[0])); $("dvb_filtro").value = ""; renderBuscador(); }  // lector de códigos
+      else { const b = $("dvb_lista").querySelectorAll("[data-dvb-cli], [data-dvb-art]"); if (b.length === 1) b[0].click(); }
+    });
+    $("dvb_lista").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-dvb-cli], [data-dvb-art]"); if (!b) return;
+      if (b.dataset.dvbCli) { const c = CLIENTES.find((x) => x.id === b.dataset.dvbCli); if (c) elegirCliente(c); return; }
+      agregarArticulo(opciones[+b.dataset.dvbArt]);
+    });
+    $("dvb_actualizar").addEventListener("click", () => cargarBuscador(true));
+    $("dvb_login").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const b = $("dvb_entrar"); b.disabled = true; $("dvb_estado").className = "estado"; $("dvb_estado").innerHTML = '<span class="spin"></span>Entrando…';
+      try {
+        const r = await api("/api/pedidos/login", { email: $("dvb_email").value, password: $("dvb_password").value });
+        if (ESTADO) ESTADO.pedidos = r;
+        PEDIDOS = null; $("dvb_password").value = ""; await cargarBuscador();
+      } catch (e) { $("dvb_estado").className = "estado err"; $("dvb_estado").textContent = e.message; }
+      finally { b.disabled = false; }
+    });
+    function limpiar() {
+      turno++; origen = null; cliente = null; pedidosCli = null; articulos = []; enForm = null; actual = null;
+      for (const k of ["origen", "largo", "ancho", "alto", "peso"]) $("dv_" + k).value = "";
+      $("dv_valor").value = VALOR_INICIAL; $("dv_estado").textContent = "";
+      renderSucursales(); renderAnalisis(); renderCliente(); renderArticulos();
+      $("dv_resultado").classList.add("hidden"); $("dv_cardMsj").classList.add("hidden");
+    }
+    $("dv_nueva").addEventListener("click", limpiar);
+
+    // ---------- ¿Conviene pagar el envío? ----------
+    // Compara el envío con el costo (decide) y con el precio de venta al interior (informa).
+    function rentabilidad(c) {
+      const arts = c.articulos || [];
+      if (!arts.length || !(c.precio > 0)) return null;
+      const suma = (k) => arts.every((a) => a[k] > 0) ? arts.reduce((s, a) => s + a[k] * a.cantidad, 0) : null;
+      const costo = suma("costo"), interior = suma("interior"), pct = costo ? c.precio / costo * 100 : null;
+      const tono = pct === null ? "" : pct > 100 ? "mal" : pct > CFG.dv_limite ? "duda" : "bien";
+      return { costo, interior, pct, tono, unidades: arts.reduce((s, a) => s + a.cantidad, 0) };
+    }
+    function htmlRent(c) {
+      const r = rentabilidad(c);
+      if (!r) return '<div class="dv-rent"><div class="t">¿Conviene pagar el envío?</div><div class="ayuda">Agregá en «Qué devuelve» los artículos para compararlo con su costo y con el precio para el interior.</div></div>';
+      const [t, d] = { bien: ["Conviene pagar el envío", `Está dentro de tu límite del ${fmtPct(+CFG.dv_limite)} del costo.`], duda: ["Dudoso: el envío pesa mucho", `Supera tu límite del ${fmtPct(+CFG.dv_limite)}, aunque cuesta menos que la mercadería.`],
+        mal: ["No conviene pagar el envío", "Traerla sale más que lo que cuesta la mercadería."], "": ["No se puede comparar con el costo", "Falta el costo de algún artículo."] }[r.tono];
+      const fila = (n, v) => `<tr><td>${n}</td>${v === null ? '<td colspan="3">falta el dato de algún artículo</td>' : `<td class="num">${fmt$(v)}</td><td class="num">${fmtPct(c.precio / v * 100)}</td><td class="num">${v >= c.precio ? fmt$(v - c.precio) : "−" + fmt$(c.precio - v)}</td>`}</tr>`;
+      return `<div class="dv-rent ${r.tono}"><div class="t">${t}</div><div>${d}</div>
+        <table><thead><tr><th>${r.unidades === 1 ? "1 unidad" : `${fmtN(r.unidades)} unidades`}</th><th>Valor</th><th>Envío representa</th><th>Valor − envío</th></tr></thead><tbody>${fila("Costo", r.costo)}${fila("Venta al interior", r.interior)}</tbody></table></div>`;
+    }
+    function renderRent() { if (actual && $("dv_rent")) $("dv_rent").innerHTML = htmlRent(actual); }
 
     // ---------- Paquete ----------
     function paquete() {
@@ -2331,7 +2575,7 @@
       if (!p) return falla("Completá las medidas y el peso.", "dv_largo");
       if (!(valor > 0)) return falla("Completá el valor declarado.", "dv_valor");
       const c = { id: Date.now(), fecha: Date.now(), localidad: { nombre: origen.nombre_bonito, cp: origen.cp, provincia: origen.provincia },
-        sucursal: { codigo: op.value, nombre: op.dataset.nombre, cp: op.dataset.cp }, paquete: p, valor };
+        sucursal: { codigo: op.value, nombre: op.dataset.nombre, cp: op.dataset.cp }, paquete: p, valor, cliente };
       const mio = ++turno;
       $("dv_resultado").classList.add("hidden"); $("dv_cardMsj").classList.add("hidden");  // que no quede a la vista el precio de otra devolución
       $("dv_btn").disabled = true; aviso.className = "estado"; aviso.innerHTML = '<span class="spin"></span>Consultando al Correo…';
@@ -2340,8 +2584,9 @@
         c.r = await api("/api/devolucion/cotizar", { sucursal_origen: c.sucursal.codigo, ...p, valor });
         c.precio = numPrecio(c.r.clasico);
         c.sucursal.detalle = await Promise.race([detalle, new Promise((r) => setTimeout(r, 8000))]) || null;
+        c.articulos = articulos.map((a) => ({ ...a }));  // al final: pudieron agregarse mientras consultaba
+        if (mio === turno) { enForm = c.id; mostrar(c); aviso.textContent = ""; }
         guardar(c);
-        if (mio === turno) { mostrar(c); aviso.textContent = ""; }
         cargarEstado();
       } catch (e) { falla(e.message); }
       finally { $("dv_btn").disabled = false; }
@@ -2354,9 +2599,11 @@
       $("dv_cuerpo").innerHTML = `
         <div class="dv-precio"><div><div>Paq.ar Clásico a domicilio</div><div class="s">${textoMedidas(p)} · ${fmtKg(p.peso)} kg · se cobra como ${cobro(p)}</div></div>
           <div class="v">${fmt$(c.precio)}</div></div>
+        <div id="dv_rent">${htmlRent(c)}</div>
         <div>${etqTarifa(c.r)} <span class="ayuda">Cotizado el ${fmtFechaCorta(c.fecha)} con valor declarado ${fmt$(c.valor)}.</span></div>
         ${c.r.tarifa_vieja ? '<div class="aviso warn">Esa tarifa tiene más de una semana y pudo haber aumentado. Iniciá sesión en Correo Argentino (arriba) y volvé a cotizar.</div>' : ""}
         <div class="dv-datos">
+          ${c.cliente ? `<div><h3>Cliente</h3><b>${escapar(c.cliente.nombre)}</b><br>${contacto(c.cliente) || "Sin teléfono ni email"}<br>${lugar(c.cliente)}</div>` : ""}
           <div><h3>Despacha en</h3><b>${escapar(titulo(s.nombre))}</b> (CP ${escapar(s.cp)})${det.direccion ? `<br>${escapar(titulo(det.direccion))}${det.localidad ? ", " + escapar(titulo(det.localidad)) : ""}` : "<br>Dirección no informada por el Correo"}${det.horario ? `<br>Horario: ${escapar(det.horario.toLowerCase())}` : ""}${det.mapa ? `<br><a href="${escapar(det.mapa)}" target="_blank" rel="noopener">Ver mapa</a>` : ""}</div>
           <div><h3>Recibimos en</h3>${dom ? `<b>${escapar(dom.nombre)}</b><br>${escapar(dom.direccion)}, ${escapar(dom.localidad)} (CP ${escapar(dom.cp)})` : "—"}</div>
         </div>
@@ -2365,6 +2612,7 @@
       $("dv_continuar").addEventListener("click", (ev) => continuar(c, ev.currentTarget));
       $("dv_irMsj").addEventListener("click", () => { $("dv_cardMsj").scrollIntoView({ behavior: "smooth", block: "center" }); $("dv_mensaje").focus({ preventScroll: true }); });
       $("dv_conImporte").checked = false; ponerMensaje();
+      $("dv_whatsapp").classList.toggle("hidden", !partirTelefono(c.cliente?.telefono).cod_area);
       $("dv_resultado").classList.remove("hidden"); $("dv_cardMsj").classList.remove("hidden");
       $("dv_resultado").scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
@@ -2384,7 +2632,9 @@
 
     // ---------- Mensaje para el cliente ----------
     function textoMensaje(c, conImporte) {
-      const s = c.sucursal, det = s.detalle || {}, p = c.paquete, L = ["¡Hola! Te pasamos los pasos para devolver el producto por Correo Argentino:", ""];
+      const s = c.sucursal, det = s.detalle || {}, p = c.paquete, arts = c.articulos || [];
+      const L = [`¡Hola${c.cliente ? " " + titulo(c.cliente.nombre) : ""}! Te pasamos los pasos para devolver el producto por Correo Argentino:`, ""];
+      if (arts.length) L.push(...arts.map((a) => `• ${a.cantidad} × ${a.nombre}`), "");
       L.push("1. Embalalo bien, en lo posible en su caja original. El paquete cerrado no debería superar " + `${textoMedidas(p)} ni ${fmtKg(p.peso)} kg.`);
       L.push("2. Imprimí la etiqueta que te enviamos y pegala en la caja. Si quedó la etiqueta anterior, retirala o tapala.");
       L.push("3. Llevalo a esta sucursal:", `*Correo Argentino ${titulo(s.nombre)}* (CP ${s.cp})`);
@@ -2407,14 +2657,25 @@
     });
     $("dv_copiar").addEventListener("click", () => copiar($("dv_mensaje").value, "Mensaje copiado. Pegalo en WhatsApp."));
 
+    $("dv_whatsapp").addEventListener("click", () => {
+      const t = partirTelefono(actual?.cliente?.telefono); if (!t.cod_area) return;
+      window.open(`https://wa.me/549${t.cod_area}${t.celular}?text=${encodeURIComponent($("dv_mensaje").value)}`, "_blank", "noopener");
+    });
+
     // ---------- Historial ----------
     function guardar(c) { store(CLAVE, [c, ...load(CLAVE, []).filter((h) => h.id !== c.id)].slice(0, MAX_HISTORIAL)); renderHistorial(); }
+    function resumenArts(h) {
+      const r = rentabilidad(h); if (!r) return "";
+      const tag = { bien: "peso", duda: "oro", mal: "rojo" }[r.tono];
+      return `<div class="paq">${h.articulos.map((a) => `${a.cantidad} × ${escapar(a.nombre)}`).join(", ")}${tag ? ` <span class="tag ${tag}">envío ${fmtPct(r.pct)} del costo</span>` : ""}</div>`;
+    }
     function renderHistorial() {
       const hist = load(CLAVE, []);
       $("dv_vaciar").classList.toggle("hidden", !hist.length);
       $("dv_historial").innerHTML = hist.length ? hist.map((h) => `<div class="hist">
         <div class="f1"><span class="dest">${escapar(titulo(h.sucursal.nombre))} <span class="num" style="font-weight:400; color:var(--muted)">${escapar(h.sucursal.cp)}</span></span><span class="fecha">${fmtFechaCorta(h.fecha)}</span></div>
         <div class="paq">${textoMedidas(h.paquete)} · ${fmtKg(h.paquete.peso)} kg · valor ${fmt$(h.valor)} · <b>${fmt$(h.precio)}</b></div>
+        ${h.cliente ? `<div class="paq">${escapar(h.cliente.nombre)}</div>` : ""}${resumenArts(h)}
         <div class="acc"><button type="button" class="sec chico" data-dv="repetir" data-id="${h.id}">Repetir</button><button type="button" class="sec chico" data-dv="ver" data-id="${h.id}">Ver</button><button type="button" class="ghost chico" data-dv="borrar" data-id="${h.id}">Borrar</button></div>
       </div>`).join("") : '<div class="vacio">Todavía no cotizaste devoluciones.</div>';
     }
@@ -2423,7 +2684,13 @@
       const hist = load(CLAVE, []), h = hist.find((x) => String(x.id) === b.dataset.id); if (!h) return;
       if (b.dataset.dv === "borrar") { store(CLAVE, hist.filter((x) => x !== h)); renderHistorial(); return; }
       turno++;  // una consulta en curso ya no tiene que pisar lo que se muestra
-      if (b.dataset.dv === "ver") return mostrar(h);
+      if (b.dataset.dv === "ver") { enForm = null; return mostrar(h); }
+      limpiar();
+      cliente = h.cliente || null; articulos = (h.articulos || []).map((a) => ({ ...a })); renderCliente(); renderArticulos();
+      if (articulos.length) cargarProductos().then(() => {  // costo y precio de hoy
+        for (const a of articulos) { const p = PRODUCTOS.find((x) => x.codigo === a.codigo); if (p) Object.assign(a, deProducto(p)); }
+        cambioArticulos();
+      }).catch(() => {});
       for (const k of ["largo", "ancho", "alto"]) $("dv_" + k).value = h.paquete[k];
       $("dv_peso").value = String(h.paquete.peso).replace(".", ","); $("dv_valor").value = h.valor; renderAnalisis();
       const d = porCp.get(h.localidad.cp); if (d) elegirOrigen(d, h.sucursal.codigo);
@@ -2432,7 +2699,8 @@
     $("dv_vaciar").addEventListener("click", () => { if (confirm("¿Borrar todas las devoluciones cotizadas?")) { store(CLAVE, []); renderHistorial(); } });
 
     $("dv_valor").value = VALOR_INICIAL;
-    return { cargarEstado, renderHistorial };
+    renderCliente(); renderArticulos();
+    return { cargarEstado, renderHistorial, renderRent };
   })();
   document.querySelectorAll('input[name="vista"]').forEach((i) => { i.checked = i.value === "envios"; i.addEventListener("change", mostrarVista); });
 

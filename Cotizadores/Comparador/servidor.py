@@ -19,6 +19,9 @@ Reutiliza los cotizadores hermanos sin copiarlos (../Correo, ../ViaCargo y
     POST /api/viacargo/cotizar          -> viacargo.cotizar(...)   (HTTP directo)
     GET  /api/devolucion/estado         -> domicilio que recibe las devoluciones y fecha de sus tarifas
     GET  /api/devolucion/sucursales?provincia= -> sucursales donde se puede despachar
+    GET  /api/devolucion/clientes       -> nodo clientes de pedidosv2 (?actualizar=1 lo vuelve a leer)
+    GET  /api/devolucion/productos      -> articulos con costo y precio interior (idem)
+    POST /api/devolucion/pedidos        -> {"email"}: ultimos pedidos de ese cliente, con sus articulos
     POST /api/devolucion/domicilio      -> guarda ese domicilio
     POST /api/devolucion/cotizar        -> Clasico desde una sucursal hasta ese domicilio (devoluciones.py)
     POST /api/correo/abrir              -> continuar el envio en MiCorreo con el formulario cargado (+ destinatario):
@@ -168,6 +171,12 @@ class Handler(SimpleHTTPRequestHandler):
         if ruta == "/api/devolucion/sucursales":
             self._json(HTTPStatus.OK, devoluciones.sucursales_despacho(normalizar((query.get("provincia") or [""])[0])))
             return
+        if ruta == "/api/devolucion/clientes":
+            self._pedidos(lambda: {"clientes": pedidos.listar_clientes("actualizar" in query)}, "los clientes")
+            return
+        if ruta == "/api/devolucion/productos":
+            self._pedidos(lambda: {"productos": pedidos.listar_productos("actualizar" in query)}, "los productos")
+            return
         if ruta == "/api/destinos":
             with _lock_catalogos:
                 self._json(HTTPStatus.OK, cargar_destinos())
@@ -226,7 +235,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self._json(HTTPStatus.NOT_FOUND, {"error": "no encontrado"})
 
-    def _pedidos(self, fn):
+    def _pedidos(self, fn, que="los pedidos"):
         try:
             self._json(HTTPStatus.OK, fn())
         except pedidos.SinSesion as e:
@@ -236,7 +245,7 @@ class Handler(SimpleHTTPRequestHandler):
         except LookupError as e:
             self._json(HTTPStatus.NOT_FOUND, {"error": str(e)})
         except Exception as e:
-            self._json(HTTPStatus.BAD_GATEWAY, {"error": f"No se pudieron leer los pedidos: {e}"})
+            self._json(HTTPStatus.BAD_GATEWAY, {"error": f"No se pudieron leer {que}: {e}"})
 
     def _estado(self):
         sesion = correo_auth.STATE_FILE
@@ -309,6 +318,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if ruta == "/api/correo/cotizar":
             self._correo_cotizar(datos)
+        elif ruta == "/api/devolucion/pedidos":  # por POST: el email no queda en el registro
+            self._pedidos(lambda: {"pedidos": pedidos.pedidos_de_cliente(datos.get("email"))})
         elif ruta == "/api/devolucion/domicilio":
             self._devolucion_domicilio(datos)
         elif ruta == "/api/devolucion/cotizar":

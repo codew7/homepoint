@@ -1,6 +1,9 @@
 """
 Lectura de pedidos de pedidosv2 (Firebase Realtime Database) para asignarlos a una cotizacion.
 
+Para las devoluciones tambien lee el nodo clientes, los pedidos de un cliente y la lista de productos
+(hoja de Google que usa pedidosv2: costo y precio para el interior).
+
 Solo lee: nunca escribe en la base. La configuracion (apiKey, databaseURL) se toma de
 ../../pedidosv2/config.js para no duplicarla.
 
@@ -30,7 +33,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_JS = BASE_DIR.parent.parent / "pedidosv2" / "config.js"
 SESION_FILE = BASE_DIR / "pedidos_sesion.json"
-REFERER = "https://homepoint-admin.dev.ar/"
+REFERER = "https://home-point-admin.dev.ar/"
 ESTADOS_PENDIENTES = ("ABIERTO", "CERRADO")
 TIMEOUT = 20
 
@@ -130,6 +133,7 @@ def iniciar_sesion(email: str, password: str) -> dict:
 
 
 def cerrar_sesion():
+    _cache.clear()
     with _lock:
         _token.update(id_token=None, vence=0.0)
         try:
@@ -226,6 +230,87 @@ def obtener(pid: str) -> dict:
     if not isinstance(p, dict):
         raise LookupError("El pedido no existe.")
     return _resumen(pid, p)
+
+
+# ---------------------------------------------------------------------------
+# Devoluciones: clientes, sus pedidos y lista de productos
+# ---------------------------------------------------------------------------
+
+CAMPOS_CLIENTE = ("nombre", "telefono", "email", "dni", "direccion", "localidad", "provincia")
+MAX_PEDIDOS_CLIENTE = 20
+_cache = {}  # clave -> (vence, datos)
+
+
+def _con_cache(clave: str, minutos: float, leer, actualizar: bool):
+    _id_token()  # sin sesion no se muestra nada, tampoco lo que ya estaba leido
+    vence, datos = _cache.get(clave, (0, None))
+    if actualizar or time.time() > vence:
+        datos = leer()
+        _cache[clave] = (time.time() + minutos * 60, datos)
+    return datos
+
+
+def listar_clientes(actualizar: bool = False) -> list:
+    def leer():
+        lista = [{"id": cid, **{k: str(c.get(k) or "").strip() for k in CAMPOS_CLIENTE}}
+                 for cid, c in (_leer("clientes") or {}).items() if isinstance(c, dict)]
+        return sorted((c for c in lista if c["nombre"]), key=lambda c: c["nombre"].lower())
+    return _con_cache("clientes", 5, leer, actualizar)
+
+
+def pedidos_de_cliente(email: str) -> list:
+    """Ultimos pedidos con ese email (es el unico dato del cliente con indice en la base), con sus articulos."""
+    email = (email or "").strip()
+    if not email:
+        return []
+    datos = _leer("pedidos", orderBy="cliente/email", equalTo=email, limitToLast=MAX_PEDIDOS_CLIENTE) or {}
+    lista = []
+    for pid, p in datos.items():
+        if not isinstance(p, dict) or p.get("status") == "CANCELADO":
+            continue
+        items = p.get("items") or []
+        arts = [{"codigo": str(i.get("codigo") or "").strip(), "nombre": str(i.get("nombre") or "").strip(),
+                 "cantidad": _numero(i.get("cantidad")) or 1, "pagado": _numero(i.get("valorU")), "costo": _numero(i.get("valorC"))}
+                for i in (items.values() if isinstance(items, dict) else items)
+                if isinstance(i, dict) and i.get("nombre") and i.get("tipoLinea") != "DEVOLUCION"]
+        if arts:
+            lista.append({**{k: v for k, v in _resumen(pid, p).items() if k in ("id", "codigo", "status", "timestamp")},
+                          "nombre": str((p.get("cliente") or {}).get("nombre") or "").strip(), "articulos": arts})
+    return sorted(lista, key=lambda x: x["timestamp"], reverse=True)
+
+
+def _numero(x) -> float:
+    """Numero de la base o de la hoja, que usa coma para los miles: "3,250", "$3,250.50"."""
+    try:
+        return float(re.sub(r"[$,\s]", "", str(x or "")) or 0)
+    except ValueError:
+        return 0.0
+
+
+def listar_productos(actualizar: bool = False) -> list:
+    """Articulos de la hoja Lista: C codigo, D nombre, E precio interior, H costo, L codigos de barras."""
+    def leer():
+        texto = CONFIG_JS.read_text(encoding="utf-8")
+        hoja = re.search(r'SPREADSHEET_ID\s*:\s*["\']([^"\']+)', texto)
+        clave = re.search(r'\bAPI_KEY\s*:\s*["\']([^"\']+)', texto)
+        if not hoja or not clave:
+            raise RuntimeError(f"Falta la hoja de productos en {CONFIG_JS.name}")
+        try:
+            filas = _pedir(f"https://sheets.googleapis.com/v4/spreadsheets/{hoja[1]}/values/Lista!A1:L?key={clave[1]}")["values"]
+        except _ErrorHttp as e:
+            raise RuntimeError(f"la hoja de productos respondió {e.codigo}: {e.mensaje}") from None
+        titulos = filas[0] + [""] * 12
+        # Si alguien mueve las columnas, mejor avisar que comparar contra otro numero.
+        if (titulos[2], titulos[4], titulos[7]) != ("Codigo", "OfertaInterior", "CostoARS"):
+            raise RuntimeError("cambiaron las columnas de la hoja de productos (Codigo, OfertaInterior, CostoARS)")
+        lista = []
+        for f in filas[1:]:
+            f = f + [""] * (12 - len(f))
+            if f[2].strip() and f[3].strip():
+                lista.append({"codigo": f[2].strip(), "nombre": f[3].strip(), "interior": _numero(f[4]), "costo": _numero(f[7]),
+                              "barras": [b.strip() for b in f[11].split(",") if b.strip()]})
+        return lista
+    return _con_cache("productos", 10, leer, actualizar)
 
 
 def main():

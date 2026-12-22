@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
 class PaginaLocal {
 
     private static final String TAG = "PaginaLocal";
-    private static final String HOST = "homepoint-admin.dev.ar";
+    private static final String HOST = "home-point-admin.dev.ar";
     /** De donde se bajan las versiones nuevas: el mismo sitio que usan las demás apps. */
     private static final String HOST_DESCARGA = "home-point-admin.dev.ar";
     static final String URL_APP = "https://" + HOST + "/preciosColector/";

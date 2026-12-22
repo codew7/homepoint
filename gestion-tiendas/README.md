@@ -94,7 +94,7 @@ Lee los pedidos **entregados** de todas las tiendas (últimos 90 días, por el d
   - *Descuento Interior:* lo que te pagó × H / E, con la fila actual de la hoja. Se usa la proporción para que los aumentos de precios no distorsionen pedidos viejos. Si el artículo ya no está en la hoja, se estima con la proporción promedio y se avisa.
 - **Tu ganancia** = te compró − tu costo real. **Ganancia de la tienda** = facturación − te compró.
 
-Se usa la variable de costos **actual** de cada tienda. La hoja se lee con la llave de `HOJA_COSTOS`, que sólo funciona desde homepoint-admin.dev.ar. Incluye comparación con el período anterior, gráfico, tabla por tienda (ordenable y descargable en CSV), productos que más ganancia dejan, ganancia por variable de costos y avisos.
+Se usa la variable de costos **actual** de cada tienda. La hoja se lee con la llave de `HOJA_COSTOS`, que sólo funciona desde home-point-admin.dev.ar. Incluye comparación con el período anterior, gráfico, tabla por tienda (ordenable y descargable en CSV), productos que más ganancia dejan, ganancia por variable de costos y avisos.
 
 ## Solicitar a Home Point
 

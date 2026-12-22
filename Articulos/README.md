@@ -47,7 +47,7 @@ gcloud storage buckets update gs://pedidos-87064.firebasestorage.app --cors-file
 Aplicado el 16/07/2026 desde Cloud Shell (`gcloud` no está instalado localmente). Notas:
 
 - La lista de `origin` **reemplaza** a la anterior por completo, no se acumula: al agregar un dominio nuevo hay que volver a listar todos.
-- Origenes actuales: `https://homepoint-admin.dev.ar` (producción) y `localhost` en los puertos 8080/5000/8000 (desarrollo).
+- Origenes en `cors.json`: `https://home-point-admin.dev.ar` (producción; cambiado el 22/12/2026, **falta aplicarlo al bucket**: sigue habilitado solo el dominio viejo) y `localhost` en los puertos 8080/5000/8000 (desarrollo).
 - Solo habilita `GET`. No expone nada nuevo: esas URLs de descarga ya son accesibles para cualquiera que tenga el token; el header solo autoriza a qué páginas pueden leerlas por JS.
 - Verificar el estado actual: `gcloud storage buckets describe gs://pedidos-87064.firebasestorage.app --format="json(cors_config)"`.
 - Chrome cachea las respuestas fallidas de CORS: después de aplicar cambios, recargar con Ctrl+Shift+R.
