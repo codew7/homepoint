@@ -12,8 +12,15 @@ Reutiliza los cotizadores hermanos sin copiarlos (../Correo, ../ViaCargo y
     GET  /api/sucursales?provincia=     -> sucursales del Correo de una provincia (eleccion manual)
     GET  /api/sucursal?codigo=          -> direccion / horario de una sucursal del Correo
     GET  /api/agencias?cp=&localidad=   -> agencias de Via Cargo en un CP / localidad
-    POST /api/correo/cotizar            -> cotizador.cotizar(...)  (Playwright, serializado con lock)
+    POST /api/correo/cotizar            -> en vivo por HTTP o con la tabla guardada (tarifas.py); si no alcanza,
+                                           cotizador.cotizar(...) (Playwright, serializado con lock)
+    GET  /api/correo/tarifas            -> fecha de la tabla de tarifas del Correo y si se esta actualizando
+    POST /api/correo/tarifas            -> actualiza la tabla de tarifas del Correo; 409 "sin_sesion" si no hay sesion
     POST /api/viacargo/cotizar          -> viacargo.cotizar(...)   (HTTP directo)
+    GET  /api/devolucion/estado         -> domicilio que recibe las devoluciones y fecha de sus tarifas
+    GET  /api/devolucion/sucursales?provincia= -> sucursales donde se puede despachar
+    POST /api/devolucion/domicilio      -> guarda ese domicilio
+    POST /api/devolucion/cotizar        -> Clasico desde una sucursal hasta ese domicilio (devoluciones.py)
     POST /api/correo/abrir              -> continuar el envio en MiCorreo con el formulario cargado (+ destinatario):
                                            modo "navegador" (Brave del usuario + extension-micorreo) o
                                            "ventana" (navegador aparte de Playwright, cotizador.py --abrir)
@@ -41,6 +48,7 @@ Puerto 8613 para convivir con los cotizadores individuales (8611 y 8612).
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -70,6 +78,8 @@ DATOS_DIR = Path(os.environ.get("COTIZADOR_DATOS") or CORREO_DIR)
 os.chdir(DATOS_DIR)
 
 import auth as correo_auth  # noqa: E402
+import tarifas as correo_tarifas  # noqa: E402
+import devoluciones  # noqa: E402
 from cotizador import ENVIO_CLA_URL, _fmt_entero, _fmt_peso, cotizar as cotizar_correo  # noqa: E402
 from sucursales import cargar_sucursales, detalle_sucursal  # noqa: E402
 from viacargo import (  # noqa: E402
@@ -148,6 +158,15 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if ruta == "/api/estado":
             self._json(HTTPStatus.OK, self._estado())
+            return
+        if ruta == "/api/correo/tarifas":  # aparte de /api/estado, que puede esperar a Via Cargo
+            self._json(HTTPStatus.OK, correo_tarifas.estado())
+            return
+        if ruta == "/api/devolucion/estado":
+            self._json(HTTPStatus.OK, devoluciones.estado())
+            return
+        if ruta == "/api/devolucion/sucursales":
+            self._json(HTTPStatus.OK, devoluciones.sucursales_despacho(normalizar((query.get("provincia") or [""])[0])))
             return
         if ruta == "/api/destinos":
             with _lock_catalogos:
@@ -253,6 +272,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "sesion_guardada": sesion.exists(),
                 "sesion_fresca": correo_auth._session_is_fresh(),
                 "sesion_cerrada": correo_auth.CERRADA_FILE.exists(),
+                "tarifas": correo_tarifas.estado(),
                 "sesion_minutos": round(edad / 60) if edad is not None else None,
                 "sucursales": sucursales.get("total"),
                 "sucursales_actualizado": sucursales.get("actualizado"),
@@ -289,6 +309,12 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if ruta == "/api/correo/cotizar":
             self._correo_cotizar(datos)
+        elif ruta == "/api/devolucion/domicilio":
+            self._devolucion_domicilio(datos)
+        elif ruta == "/api/devolucion/cotizar":
+            self._devolucion_cotizar(datos)
+        elif ruta == "/api/correo/tarifas":
+            self._correo_tarifas()
         elif ruta == "/api/viacargo/cotizar":
             self._viacargo_cotizar(datos)
         elif ruta == "/api/flecha/cotizar":
@@ -340,6 +366,12 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(HTTPStatus.BAD_REQUEST, {"error": f"Parametros invalidos: {e}"})
             return
         inicio = time.time()
+        # Fuera del lock: un login o una consulta con navegador en curso no demoran estas.
+        resultado = self._correo_sin_navegador(params)
+        if resultado is not None:
+            resultado["_segundos"] = round(time.time() - inicio, 1)
+            self._json(HTTPStatus.OK, resultado)
+            return
         with _lock_correo:
             espera = time.time() - inicio
             try:
@@ -353,6 +385,90 @@ class Handler(SimpleHTTPRequestHandler):
         resultado["_segundos"] = round(time.time() - inicio, 1)
         resultado["_espera"] = round(espera, 1)
         self._json(HTTPStatus.OK, resultado)
+
+    def _correo_sin_navegador(self, params):
+        """Precio en vivo por HTTP o, si no se puede, con la tabla guardada. None: hace falta el navegador."""
+        if params["tipo_entrega"] != "sucursal" or not params["sucursal_destino"]:
+            return None
+        envio = {k: v for k, v in params.items() if k not in ("provincia", "tipo_entrega", "cp")}
+        try:
+            return correo_tarifas.cotizar_directo(**envio)
+        except correo_tarifas.SinSesion:
+            pass
+        except correo_tarifas.SinTarifa as e:  # el sitio contesto que no: la tabla no lo puede saber mejor
+            print(f"[tarifas] {e}")
+            return None
+        except Exception as e:  # sitio caido o lento, o cambio alguna respuesta
+            print(f"[tarifas] consulta directa: {type(e).__name__}: {e}")
+        try:
+            return correo_tarifas.cotizar_tabla(**envio)
+        except correo_tarifas.SinTarifa as e:
+            print(f"[tarifas] {e}")
+            return None
+
+    def _devolucion_domicilio(self, datos):
+        try:
+            devoluciones.guardar_domicilio(datos)
+        except ValueError as e:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(e)})
+            return
+        if devoluciones.cargar_tabla() is None:
+            devoluciones.actualizar_en_fondo(forzar=True)
+        self._json(HTTPStatus.OK, devoluciones.estado())
+
+    def _devolucion_cotizar(self, datos):
+        # Mismo orden que los envios: en vivo, tabla guardada y, si no alcanza, el navegador.
+        try:
+            envio = dict(sucursal_origen=str(datos["sucursal_origen"]).strip().upper(), **self._params_paquete(datos))
+            if not envio["sucursal_origen"]:
+                raise ValueError("falta la sucursal donde despacha el cliente")
+        except (KeyError, TypeError, ValueError) as e:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": f"Parametros invalidos: {e}"})
+            return
+        dom = devoluciones.domicilio()
+        if dom is None:
+            self._json(HTTPStatus.CONFLICT, {"error": "Falta cargar el domicilio que recibe las devoluciones.", "sin_domicilio": True})
+            return
+        inicio = time.time()
+        resultado = None
+        try:
+            resultado = devoluciones.cotizar_directo(**envio)
+        except correo_tarifas.SinTarifa as e:
+            print(f"[devoluciones] {e}")
+        except Exception as e:
+            if not isinstance(e, correo_tarifas.SinSesion):
+                print(f"[devoluciones] consulta directa: {type(e).__name__}: {e}")
+            try:
+                resultado = devoluciones.cotizar_tabla(**envio)
+            except correo_tarifas.SinTarifa as e2:
+                print(f"[devoluciones] {e2}")
+        if resultado is None:
+            with _lock_correo:
+                try:
+                    resultado = cotizar_correo(provincia=dom["provincia"], cp=dom["cp"], tipo_entrega="domicilio", **envio)
+                except (RuntimeError, ValueError) as e:
+                    self._json(HTTPStatus.BAD_GATEWAY, {"error": str(e)})
+                    return
+                except Exception as e:  # Playwright / red
+                    self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"{type(e).__name__}: {e}"})
+                    return
+        if not resultado.get("clasico"):
+            self._json(HTTPStatus.BAD_GATEWAY, {"error": "MiCorreo no ofrece Paq.ar Clásico para esa devolución."})
+            return
+        resultado["_segundos"] = round(time.time() - inicio, 1)
+        self._json(HTTPStatus.OK, resultado)
+
+    def _correo_tarifas(self):
+        try:
+            correo_tarifas.Sesion(presupuesto=10)
+        except correo_tarifas.SinSesion as e:
+            self._json(HTTPStatus.CONFLICT, {"error": str(e), "sin_sesion": True})
+            return
+        except Exception:
+            self._json(HTTPStatus.BAD_GATEWAY, {"error": "MiCorreo no responde en este momento. Probá más tarde."})
+            return
+        correo_tarifas.actualizar_en_fondo(forzar=True)
+        self._json(HTTPStatus.OK, {"ok": True, "tarifas": correo_tarifas.estado()})
 
     def _viacargo_cotizar(self, datos):
         try:
@@ -424,6 +540,14 @@ class Handler(SimpleHTTPRequestHandler):
         self._json(HTTPStatus.OK, {"ok": True, "destinos": len(t["destinos"]), "fuente": t["fuente"]})
 
     def _correo_abrir(self, datos):
+        if datos.get("devolucion"):
+            # El destino lo pone el servidor: es siempre el domicilio guardado.
+            dom = devoluciones.domicilio()
+            if dom is None or not datos.get("sucursal_origen"):
+                self._json(HTTPStatus.BAD_REQUEST, {"error": "Falta el domicilio de devoluciones o la sucursal de origen."})
+                return
+            datos = {**datos, "entrega": "domicilio", "provincia": dom["provincia"], "cp": dom["cp"],
+                     "sucursal_destino": "", "destinatario": dom}
         if datos.get("modo") != "ventana":
             self._correo_abrir_navegador(datos)
             return
@@ -450,7 +574,9 @@ class Handler(SimpleHTTPRequestHandler):
             # Destinatario del pedido asignado (opcional): MiCorreo lo deja completo.
             dest = datos.get("destinatario") or {}
             for clave, flag in (("nombre", "--dest-nombre"), ("email", "--dest-email"), ("cod_area", "--dest-cod-area"),
-                                ("celular", "--dest-celular"), ("nro_orden", "--nro-orden")):
+                                ("celular", "--dest-celular"), ("nro_orden", "--nro-orden"),
+                                ("localidad", "--dest-localidad"), ("direccion", "--dest-direccion"),
+                                ("observaciones", "--dest-observaciones")):
                 valor = str(dest.get(clave) or "").strip()
                 if valor:
                     args += [flag, valor]
@@ -486,7 +612,9 @@ class Handler(SimpleHTTPRequestHandler):
                 "largo": _fmt_entero(p["largo_cm"]), "ancho": _fmt_entero(p["ancho_cm"]), "alto": _fmt_entero(p["alto_cm"]),
                 "peso": _fmt_peso(p["peso_kg"]), "valor": _fmt_entero(p["valor"]),
                 "destinatario": {k: str(dest.get(k) or "").strip()
-                                 for k in ("nombre", "email", "cod_area", "celular", "nro_orden") if dest.get(k)},
+                                 for k in ("nombre", "email", "cod_area", "celular", "nro_orden",
+                                           "localidad", "direccion", "observaciones") if dest.get(k)},
+                "devolucion": bool(datos.get("devolucion")),
             }
         except (KeyError, TypeError, ValueError) as e:
             self._json(HTTPStatus.BAD_REQUEST, {"error": f"Parametros invalidos: {e}"})
@@ -494,6 +622,8 @@ class Handler(SimpleHTTPRequestHandler):
         lugar = encargo["sucursal_destino"] or f"CP {encargo['cp']}"
         if encargo["destinatario"].get("nombre"):
             lugar = f"{encargo['destinatario']['nombre']} · {lugar}"
+        if encargo["devolucion"]:
+            lugar = f"Devolución desde {datos.get('sucursal_nombre') or encargo['sucursal_origen']}"
         resumen = f"{lugar} · {encargo['largo']}×{encargo['ancho']}×{encargo['alto']} cm · {encargo['peso']} kg"
         id_ = uuid.uuid4().hex[:12]
         with _lock_encargos:
@@ -524,6 +654,10 @@ class Handler(SimpleHTTPRequestHandler):
             ultimo = max(vivos, key=lambda e: e["creado"], default=None)
             if ultimo:
                 ultimo["visto"] = True
+                if ultimo["datos"]["devolucion"] and [int(n) for n in re.findall(r"\d+", version)] < [1, 2]:
+                    # Las anteriores no saben elegir un origen de otra provincia: dejarian el nuestro.
+                    ultimo.update(estado="error", mensaje="Brave todavía usa la versión anterior de la extensión. Cerrá Brave por completo, abrilo y volvé a intentar.")
+                    ultimo = None
         self._json(HTTPStatus.OK, {"encargo": {"id": ultimo["id"], "resumen": ultimo["resumen"]} if ultimo else None})
 
     def _micorreo_encargo(self, accion, datos):
@@ -578,6 +712,7 @@ class Handler(SimpleHTTPRequestHandler):
             if (email, password) != (guardado, os.environ.get("MICORREO_PASSWORD")):
                 Path(".env").write_text(f'MICORREO_EMAIL="{email}"\nMICORREO_PASSWORD="{password}"\n', encoding="utf-8")
                 os.environ["MICORREO_EMAIL"], os.environ["MICORREO_PASSWORD"] = email, password
+        correo_tarifas.actualizar_en_fondo(forzar=True)
         self._json(HTTPStatus.OK, {"ok": True, "email": email})
 
     def _actualizar(self, datos):

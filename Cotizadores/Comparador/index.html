@@ -88,6 +88,19 @@
   .card h3 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
   .cuerpo { padding: 14px 18px 18px; }
 
+  /* ---------- Devoluciones ---------- */
+  .vistas { flex: 0 0 auto; }
+  #vistaDevoluciones .col-main { display: grid; gap: 16px; }
+  #vistaDevoluciones .col-main > .card { margin-top: 0; min-width: 0; }
+  .vistas span { padding: 6px 14px; font-size: 13px; }
+  .dv-res { display: grid; gap: 14px; }
+  .dv-precio { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; background: var(--ink); color: #fff; border-radius: 12px; padding: 16px 18px; }
+  .dv-precio .v { font: 600 32px/1 var(--mono); letter-spacing: -.03em; }
+  .dv-precio .s { font-size: 13px; opacity: .8; margin-top: 4px; }
+  .dv-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; font-size: 13.5px; }
+  .dv-datos h3 { margin-bottom: 4px; }
+  #dv_mensaje { min-height: 250px; resize: vertical; font-size: 13.5px; line-height: 1.5; }
+
   /* ---------- Formulario ---------- */
   form { padding: 0; }
   fieldset { border: 0; margin: 0; padding: 16px 18px; border-bottom: 1px solid var(--line); }
@@ -343,6 +356,10 @@
 <header class="topbar">
   <div class="in">
     <div class="marca"><h1>Comparador de envíos</h1><span class="sub">Correo Argentino · Vía Cargo · Flecha Carga · sucursal a sucursal</span></div>
+    <div class="segmentado vistas" role="radiogroup" aria-label="Sección">
+      <label><input type="radio" name="vista" value="envios" checked><span>Envíos</span></label>
+      <label><input type="radio" name="vista" value="devoluciones"><span>Devoluciones</span></label>
+    </div>
     <div class="pills" id="pills"><span class="pill"><i></i> conectando…</span></div>
     <div class="acc">
       <button type="button" class="ghost" id="btnHistorial">Historial <span class="cnt" id="cntHist">0</span></button>
@@ -351,7 +368,7 @@
   </div>
 </header>
 
-<main>
+<main id="vistaEnvios">
 <div class="disposicion">
   <div class="col-form">
   <form id="form" class="card" autocomplete="off" data-modo="medidas">
@@ -446,12 +463,12 @@
     <fieldset>
       <legend><span>Servicios a consultar</span></legend>
       <div class="servicios">
-        <label class="srv correo" data-srv="correo_sucursal"><span class="b"></span><span><span class="t">Correo Argentino · Paq.ar</span><span class="d">Paq.ar Clásico, sucursal a sucursal · vía MiCorreo (15–40 s)</span></span><span class="switch"><input type="checkbox" name="srv" value="correo_sucursal" checked><i></i></span></label>
+        <label class="srv correo" data-srv="correo_sucursal"><span class="b"></span><span><span class="t">Correo Argentino · Paq.ar</span><span class="d">Paq.ar Clásico, sucursal a sucursal · tarifas de tu cuenta de MiCorreo</span></span><span class="switch"><input type="checkbox" name="srv" value="correo_sucursal" checked><i></i></span></label>
         <label class="srv vc" data-srv="viacargo_P"><span class="b"></span><span><span class="t">Vía Cargo · Estándar</span><span class="d">Agencia a agencia, pago en origen</span></span><span class="switch"><input type="checkbox" name="srv" value="viacargo_P" checked><i></i></span></label>
         <label class="srv vc" data-srv="viacargo_D"><span class="b"></span><span><span class="t">Vía Cargo · Estándar, pago en destino</span><span class="d">Lo paga el destinatario al retirar (+15 % del flete)</span></span><span class="switch"><input type="checkbox" name="srv" value="viacargo_D"><i></i></span></label>
         <label class="srv fc" data-srv="flecha"><span class="b"></span><span><span class="t">Flecha Carga · Encomienda</span><span class="d">Punto Flecha a Punto Flecha · cuadro tarifario, al instante</span></span><span class="switch"><input type="checkbox" name="srv" value="flecha" checked><i></i></span></label>
       </div>
-      <label class="check"><input type="checkbox" id="usarCache" checked> Reutilizar cotizaciones recientes (mismo escalón, destino y valor, hasta 30 días) sin volver a consultar</label>
+      <label class="check"><input type="checkbox" id="usarCache" checked> Reutilizar cotizaciones recientes de Vía Cargo (misma franja, destino y valor, hasta 30 días) sin volver a consultar</label>
     </fieldset>
 
     <div class="accion">
@@ -481,6 +498,90 @@
       <section class="panel vc" id="panelVC"></section>
       <section class="panel fc" id="panelFC"></section>
     </div>
+  </div>
+</div>
+</main>
+
+<!-- Devoluciones: independiente de la cotización de envíos (ids dv_*). Siempre hacia nuestro domicilio. -->
+<main id="vistaDevoluciones" class="hidden">
+<div class="disposicion">
+  <div class="col-form">
+  <form id="dv_form" class="card" autocomplete="off" novalidate>
+    <fieldset>
+      <legend><span>Desde dónde devuelve el cliente</span></legend>
+      <label for="dv_origen">Localidad o código postal</label>
+      <div class="cbx">
+        <input id="dv_origen" type="text" placeholder="Ej: Córdoba, Alta Gracia, 5000…" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="dv_lista" aria-autocomplete="list">
+        <span class="lupa">⌕</span>
+        <div id="dv_lista" class="cbx-lista hidden" role="listbox"></div>
+      </div>
+      <div style="margin-top:12px">
+        <label for="dv_sucursal">Sucursal del Correo donde despacha</label>
+        <select id="dv_sucursal"><option value="">— elegí una localidad —</option></select>
+        <div class="ayuda" id="dv_ayudaSuc"></div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend><span>Paquete</span></legend>
+      <div class="fila-paquete">
+        <div><label for="dv_largo">Largo (cm)</label><input id="dv_largo" type="number" min="1" max="999" step="1" placeholder="20"></div>
+        <div><label for="dv_ancho">Ancho (cm)</label><input id="dv_ancho" type="number" min="1" max="999" step="1" placeholder="15"></div>
+        <div><label for="dv_alto">Alto (cm)</label><input id="dv_alto" type="number" min="1" max="999" step="1" placeholder="10"></div>
+        <div><label for="dv_peso">Peso real (kg)</label><input id="dv_peso" type="text" inputmode="decimal" placeholder="2 o 2,5"></div>
+        <div><label for="dv_valor">Valor declarado ($)</label><input id="dv_valor" type="number" min="1" step="1"></div>
+      </div>
+      <div class="ayuda" id="dv_analisis"></div>
+    </fieldset>
+    <fieldset>
+      <legend><span>Destino</span><button type="button" class="ghost chico" id="dv_editarDom" style="text-transform:none; letter-spacing:0">Cambiar</button></legend>
+      <div class="ayuda" id="dv_domicilio" style="margin:0">Cargando…</div>
+    </fieldset>
+    <div class="accion">
+      <button id="dv_btn" type="submit" class="principal">Cotizar devolución</button>
+      <div id="dv_estado" class="estado"></div>
+    </div>
+  </form>
+  </div>
+
+  <div class="col-main">
+    <section class="card hidden" id="dv_cardDom">
+      <div class="cab"><h2>Domicilio que recibe las devoluciones</h2></div>
+      <form class="cuerpo" id="dv_formDom" autocomplete="off" novalidate>
+        <div class="ayuda" style="margin:0 0 12px">Se carga una sola vez y queda guardado en esta PC. MiCorreo se completa con estos datos. Sin comas, barras ni guiones: el sitio los borra.</div>
+        <div class="grid g2">
+          <div><label for="dvd_nombre">Nombre y apellido / Razón social</label><input id="dvd_nombre" type="text" maxlength="30"></div>
+          <div><label for="dvd_email">Email</label><input id="dvd_email" type="email" maxlength="80"></div>
+          <div><label for="dvd_direccion">Dirección (calle, altura, piso y dpto.)</label><input id="dvd_direccion" type="text" maxlength="30"></div>
+          <div><label for="dvd_localidad">Localidad</label><input id="dvd_localidad" type="text" maxlength="30"></div>
+          <div><label for="dvd_provincia">Provincia</label><select id="dvd_provincia"></select></div>
+          <div><label for="dvd_cp">Código postal (4 números)</label><input id="dvd_cp" type="text" inputmode="numeric" maxlength="4"></div>
+          <div><label for="dvd_cod_area">Cód. de área (sin 0)</label><input id="dvd_cod_area" type="text" inputmode="numeric" maxlength="4" placeholder="11"></div>
+          <div><label for="dvd_celular">Celular (sin 15)</label><input id="dvd_celular" type="text" inputmode="numeric" maxlength="8"></div>
+          <div style="grid-column:1 / -1"><label for="dvd_observaciones">Observaciones (opcional)</label><input id="dvd_observaciones" type="text" maxlength="30" placeholder="Ej: Timbre 2"></div>
+        </div>
+        <div class="acciones" style="justify-content:flex-start; margin-top:12px">
+          <button type="submit" class="correo chico" id="dv_guardarDom">Guardar domicilio</button>
+          <button type="button" class="ghost chico" id="dv_cancelarDom">Cancelar</button>
+        </div>
+        <div class="estado" id="dv_estadoDom"></div>
+      </form>
+    </section>
+    <section class="card hidden" id="dv_resultado">
+      <div class="cab"><h2 id="dv_titulo"></h2></div>
+      <div class="cuerpo dv-res" id="dv_cuerpo"></div>
+    </section>
+    <section class="card hidden" id="dv_cardMsj">
+      <div class="cab"><h2>Mensaje para el cliente</h2>
+        <label class="check" style="margin:0"><span class="switch"><input type="checkbox" id="dv_conImporte"><i></i></span> Incluir el importe</label></div>
+      <div class="cuerpo">
+        <textarea id="dv_mensaje" aria-label="Mensaje para el cliente"></textarea>
+        <div class="acciones" style="justify-content:flex-start; margin-top:10px"><button type="button" class="chico" id="dv_copiar">Copiar mensaje</button><span class="ayuda" style="margin:0">Podés editarlo antes de copiarlo.</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="cab"><h2>Devoluciones cotizadas</h2><button type="button" class="ghost chico" id="dv_vaciar">Borrar todas</button></div>
+      <div class="cuerpo" id="dv_historial"></div>
+    </section>
   </div>
 </div>
 </main>
@@ -540,6 +641,10 @@
       <button type="button" class="sec chico" id="salirMicorreo">Cerrar sesión</button>
     </div>
     <div class="estado" id="cfgMicorreoEstado"></div>
+    <div class="ayuda" id="cfgTarifas"></div>
+    <div class="acciones" style="justify-content:flex-start; margin-top:8px">
+      <button type="button" class="sec chico" id="actualizarTarifas">Actualizar precios del Correo</button>
+    </div>
 
     <h3>Continuar en MiCorreo</h3>
     <label for="cfg_micorreo_modo">Abrir el envío en</label>
@@ -1213,17 +1318,11 @@
   const serviciosElegidos = () => Array.from(form.querySelectorAll('input[name="srv"]:checked')).map((i) => i.value);
   form.querySelectorAll('input[name="srv"]').forEach((i) => i.addEventListener("change", () => { i.closest(".srv").classList.toggle("off", !i.checked); store("comparador:servicios", serviciosElegidos()); renderHintsCache(); }));
 
-  // Clave de caché: mismo escalón/franja + destino + valor + origen → mismo precio.
+  // Clave de caché (solo Vía Cargo): misma franja + destino + valor + origen → mismo precio.
   function claveCache(srv, pq, d) {
-    if (srv === "flecha") return null;  // tarifario local: se calcula al instante, no hace falta caché
+    // Flecha y Correo tienen su tarifario en el servidor (al instante): guardarlos acá solo dejaría precios viejos.
+    if (srv === "flecha" || srv.startsWith("correo")) return null;
     const valor = String(+$("valor").value || 0);
-    if (srv.startsWith("correo")) {
-      const an = analizarCorreo(pq.largo, pq.ancho, pq.alto, pq.peso);
-      const entrega = srv.split("_")[1];
-      const dest = entrega === "sucursal" ? $("sucursal_destino").value : d.cp;
-      if (!dest) return null;
-      return ["correo", entrega, $("provincia").value, dest, ($("sucursal_origen").value.trim().toUpperCase() || "CAB"), an.esc === null ? `pf:${an.pf.toFixed(2)}` : `esc:${an.esc}`, valor].join("|");
-    }
     const an = analizarVC(pq.largo, pq.ancho, pq.alto, pq.peso);
     const valorVC = clampValorVC(+valor);
     return ["vc", srv.split("_")[1], $("origen_cp").value.trim(), d.cp, an.rango === VC.POR_KG ? `kg:${an.facturable.toFixed(1)}` : `r:${an.rango}`, String(valorVC)].join("|");
@@ -1281,7 +1380,7 @@
     const filas = [];
     if (def.empresa === "correo") {
       // MiCorreo también devuelve Expreso (y a veces Hoy); solo se usa Clásico.
-      if (r.clasico) filas.push({ srv, empresa: "correo", servicio: "Paq.ar Clásico", cod: "clasico", pago: "origen", precio: numPrecio(r.clasico), precio_txt: r.clasico, plazo: CFG.plazo_clasico || "", disponible: true,
+      if (r.clasico) filas.push({ srv, empresa: "correo", servicio: "Paq.ar Clásico", cod: "clasico", pago: "origen", precio: numPrecio(r.clasico), precio_txt: r.clasico, plazo: CFG.plazo_clasico || "", disponible: true, guardada: r._fuente === "tabla" ? r : null,
         destino_txt: `Sucursal ${titulo(r.destino?.nombre || "")}` });
     } else if (def.empresa === "flecha") {
       const p = puntosRetiro(r)[0];
@@ -1392,6 +1491,9 @@
     : `<img class="${cls}" src="${EMPRESAS[emp].logo}" alt="">`;
   const nombreEmp = (emp) => EMPRESAS[emp].nombre;
   const todasFilas = (c) => c.trabajos.flatMap((t) => t.filas);
+  // De dónde salió el precio del Correo: en vivo o de la tabla guardada (servidor: tarifas.py).
+  const etqTarifa = (r) => !r || !r._fuente ? "" : r._fuente === "vivo" ? '<span class="tag gris">en vivo</span>'
+    : `<span class="tag ${r.tarifa_vieja ? "rojo" : "oro"}" title="Precio de la tabla del Correo guardada ese día, sin consultar el sitio">tarifa del ${fmtFecha(r.tarifa_fecha)}</span>`;
   const filasValidas = (c) => todasFilas(c).filter((f) => f.disponible && f.precio != null);
   const masBarata = (filas) => filas.reduce((m, f) => (!m || f.precio < m.precio ? f : m), null);
   const pctDif = (a, b) => b > 0 ? Math.round((a - b) / b * 100) : 0;
@@ -1422,7 +1524,7 @@
     const pend = c.trabajos.filter((t) => t.estado === "cargando" || t.estado === "pendiente"), errs = c.trabajos.filter((t) => t.estado === "error");
     $("compBody").innerHTML = fs.map((f) => `<tr class="${f === mejor ? "top" : ""} ${f.disponible ? "" : "nodisp"}">
           <td><span class="emp">${logoDe(f.empresa)} ${nombreEmp(f.empresa)}</span></td>
-          <td><span class="srvn">${escapar(f.servicio)}${f === mejor ? ' <span class="tag oro">más económica</span>' : ""}<small>${escapar(f.destino_txt || "")}</small></span></td>
+          <td><span class="srvn">${escapar(f.servicio)}${f === mejor ? ' <span class="tag oro">más económica</span>' : ""}${f.empresa === "correo" && f.guardada ? " " + etqTarifa(f.guardada) : ""}<small>${escapar(f.destino_txt || "")}</small></span></td>
           <td class="oc-m">${f.pago === "destino" ? "en destino" : "en origen"}</td><td>${escapar(f.plazo || "—")}</td>
           <td class="tarifa num">${f.disponible && f.precio != null ? fmt$(f.precio) : "no disponible"}</td>
           ${conRecargo ? `<td class="tarifa num" style="color:var(--ink-2)">${f.disponible && f.precio != null ? fmt$(alCliente(f.precio)) : "—"}</td>` : ""}
@@ -1434,6 +1536,8 @@
     const notas = [];
     const deCache = c.trabajos.filter((t) => t.fuente === "cache");
     if (deCache.length) notas.push(`<span class="tag oro">de caché</span> ${deCache.map((t) => `${escapar(t.def.titulo)} (${fmtFecha(t.fecha_cache)})`).join(" · ")}. Desactivá «Reutilizar cotizaciones recientes» para consultar de nuevo.`);
+    const tVieja = c.trabajos.find((t) => t.def.empresa === "correo" && t.r && t.r.tarifa_vieja);
+    if (tVieja) notas.push(`<span class="tag rojo">verificar</span> El precio del Correo es del ${fmtFecha(tVieja.r.tarifa_fecha)} y pudo haber aumentado. Para actualizarlo, iniciá sesión en Correo Argentino (arriba) y volvé a cotizar.`);
     if (clampValorVC(d.valor) !== d.valor && c.trabajos.some((t) => t.def.empresa === "viacargo")) notas.push(`Vía Cargo se cotizó con valor declarado ${fmt$(clampValorVC(d.valor))} (límite del cotizador); el Correo con ${fmt$(d.valor)}.`);
     if (Math.round(d.peso * 10) / 10 !== d.peso && c.trabajos.some((t) => t.def.empresa === "viacargo")) notas.push(`Vía Cargo se cotizó con ${fmtKg(Math.round(d.peso * 10) / 10)} kg (admite un solo decimal).`);
     const tFC = c.trabajos.find((t) => t.def.empresa === "flecha" && t.estado === "ok");
@@ -1462,7 +1566,7 @@
     for (const t of tc) {
       html += `<div class="in"><h4>${escapar(t.def.titulo)} ${t.fuente === "cache" ? `<span class="tag oro">caché ${fmtFecha(t.fecha_cache)}</span>` : ""}${t.r && t.r._segundos ? `<span class="tag gris">${t.r._segundos} s</span>` : ""}</h4>`;
       if (t.estado === "error") html += `<div class="aviso err">${escapar(t.error)}</div>`;
-      else if (t.estado !== "ok") html += `<div class="detalle"><span class="spin"></span>${t.estado === "cargando" ? "Consultando MiCorreo (15–40 s; si la sesión venció, se vuelve a iniciar sola)…" : "En cola detrás de la otra consulta al Correo…"}</div>`;
+      else if (t.estado !== "ok") html += `<div class="detalle"><span class="spin"></span>${t.estado === "cargando" ? "Consultando al Correo (si todavía no hay tarifas guardadas, puede tardar un minuto)…" : "En cola detrás de la otra consulta al Correo…"}</div>`;
       else {
         const r = t.r, mejorP = masBarata(t.filas);
         html += `<div class="precios">${t.filas.map((f) => `<div class="precio ${f === mejorP ? "mejor-p" : ""}"><div class="n">${escapar(f.servicio)}</div><div class="m">${escapar(f.plazo || "retiro en sucursal")}</div><div class="v">${fmt$(f.precio)}</div>${hayRecargo() ? `<div class="e">al cliente ${fmt$(alCliente(f.precio))}</div>` : ""}</div>`).join("")}</div>`;
@@ -1562,12 +1666,12 @@
   }
   async function abrirEnVentana(cuerpo) {
     await api("/api/correo/abrir", { ...cuerpo, modo: "ventana" });
-    toast(`Se abre MiCorreo en una ventana aparte con el formulario${cuerpo.destinatario ? " y el destinatario" : ""} cargado (unos 15 s).`);
+    toast(`Se abre MiCorreo en una ventana aparte con el formulario${cuerpo.destinatario || cuerpo.devolucion ? " y el destinatario" : ""} cargado (unos 15 s).`);
   }
   // Modo navegador: sigue el envío hasta que la extensión de Brave informa cómo quedó. Si en 25 s
   // ninguna página de MiCorreo lo vio, probablemente falta la extensión: se ofrece la ventana aparte.
   async function seguirEnvio(id, cuerpo) {
-    const inicio = Date.now(), cual = cuerpo.destinatario?.nombre ? `el envío de ${cuerpo.destinatario.nombre}` : `el envío a ${cuerpo.sucursal_destino || "CP " + cuerpo.cp}`;
+    const inicio = Date.now(), cual = cuerpo.devolucion ? `la devolución desde ${cuerpo.sucursal_nombre}` : cuerpo.destinatario?.nombre ? `el envío de ${cuerpo.destinatario.nombre}` : `el envío a ${cuerpo.sucursal_destino || "CP " + cuerpo.cp}`;
     let esperandoSesion = 0;
     while (Date.now() - inicio < 15 * 60 * 1000) {
       await new Promise((r) => setTimeout(r, 1500));
@@ -1716,7 +1820,7 @@
   function cerrarLaterales() { document.querySelectorAll(".lateral").forEach((l) => { l.classList.remove("on"); l.setAttribute("aria-hidden", "true"); }); $("velo").classList.remove("on"); }
   $("velo").addEventListener("click", cerrarLaterales);
   document.querySelectorAll("[data-cerrar]").forEach((b) => b.addEventListener("click", cerrarLaterales));
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") cerrarLaterales(); if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") { form.requestSubmit(); } });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") cerrarLaterales(); if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") { (enDevoluciones() ? $("dv_form") : form).requestSubmit(); } });
   $("btnHistorial").addEventListener("click", () => { renderHistorial(); abrirLateral("drawerHist"); });
   $("btnConfig").addEventListener("click", () => { if (!mcOcupado) $("cfgMicorreoEstado").textContent = ""; cargarCfgEnForm(); abrirLateral("drawerCfg"); });
   const CFG_CAMPOS = ["negocio", "contacto", "firma", "recargo_pct", "recargo_fijo", "redondeo", "sucursal_origen", "validez", "plazo_clasico", "micorreo_modo", "flecha_vol", "flecha_factor"];
@@ -1741,6 +1845,11 @@
     const c = ESTADO.correo;
     if (mcOcupado) return { cls: "warn", texto: mcOcupado === "entrando" ? "iniciando sesión…" : "cerrando sesión…", ayuda: "" };
     if (!c.credenciales) return { cls: "err", texto: "sin cuenta", accion: "entrar", ayuda: "Falta la cuenta de MiCorreo: sin ella el Correo no se puede cotizar (Vía Cargo y Flecha Carga funcionan igual)." };
+    // Con la tabla de tarifas guardada se cotiza igual: la sesión solo hace falta para ponerla al día.
+    const tf = c.tarifas || {};
+    if (tf.fecha && (c.sesion_cerrada || !c.sesion_fresca)) return tf.vieja
+      ? { cls: "warn", texto: `tarifas del ${fmtFecha(tf.fecha)}`, accion: "entrar", ayuda: "Se cotiza con las tarifas guardadas, que ya tienen más de una semana. Iniciá sesión para actualizarlas." }
+      : { cls: "ok", texto: `tarifas del ${fmtFecha(tf.fecha)}`, ayuda: "Listo para cotizar con las tarifas guardadas. No hace falta iniciar sesión." };
     if (c.sesion_cerrada) return { cls: "err", texto: "sesión cerrada", accion: "entrar", ayuda: "Sesión cerrada: el Correo no se cotiza hasta que la inicies." };
     if (!c.sesion_fresca) return { cls: "warn", texto: c.sesion_guardada ? "sesión vencida" : "sin sesión", accion: "entrar", ayuda: "Iniciala ahora o dejá que se inicie sola en la próxima cotización (puede abrirse un navegador)." };
     return { cls: "ok", texto: "sesión iniciada", accion: "salir", ayuda: `Sesión iniciada con ${c.email}.` };
@@ -1761,6 +1870,23 @@
     $("entrarMicorreo").disabled = $("salirMicorreo").disabled = !!mcOcupado;
     $("salirMicorreo").classList.toggle("hidden", !c.credenciales || c.sesion_cerrada);
   }
+  function renderCfgTarifas() {
+    const t = ESTADO && ESTADO.correo && ESTADO.correo.tarifas; if (!t) return;
+    $("cfgTarifas").innerHTML = (t.fecha ? `Tarifas guardadas: <b>${fmtFecha(t.fecha)}</b> · ${t.destinos} códigos postales.` : "Todavía no hay tarifas guardadas: se bajan solas al iniciar sesión.")
+      + (t.actualizando ? ' <span class="spin"></span>Actualizando… (podés seguir cotizando)' : t.error ? ` Último intento: ${escapar(t.error)}` : "");
+    $("actualizarTarifas").disabled = t.actualizando || !!mcOcupado;
+  }
+  $("actualizarTarifas").addEventListener("click", async () => {
+    $("actualizarTarifas").disabled = true;
+    $("cfgTarifas").innerHTML = '<span class="spin"></span>Consultando al Correo…';
+    try { ponerTarifas((await api("/api/correo/tarifas", {})).tarifas); renderCfgTarifas(); seguirTarifas(); }
+    catch (e) {
+      if (!(e.datos && e.datos.sin_sesion)) { toast(e.message); renderCfgTarifas(); return; }
+      // Al iniciar sesión el servidor las actualiza solo.
+      if (ESTADO && ESTADO.correo.credenciales) await entrarMicorreo({}); else irACuentaCorreo();
+      renderCfgTarifas();
+    }
+  });
   function renderSesionCorreo() { const p = $("pills").firstElementChild; if (p && ESTADO) p.outerHTML = pildoraCorreo(); renderCfgMicorreo(false); }
   async function operarMicorreo(cual, ruta, cuerpo, listo) {
     if (mcOcupado) return;
@@ -1845,9 +1971,23 @@
     finally { b.disabled = false; b.textContent = original; }
   }));
 
+  // Mientras se bajan las tarifas, se mira cada tanto si terminaron.
+  let esperaTarifas = 0, marcaTarifas = 0;
+  function ponerTarifas(t) { marcaTarifas++; ESTADO.correo.tarifas = t; }
+  function seguirTarifas() {
+    clearTimeout(esperaTarifas);
+    if (!ESTADO?.correo.tarifas?.actualizando) return;
+    esperaTarifas = setTimeout(async () => {
+      try { ponerTarifas(await api("/api/correo/tarifas")); renderSesionCorreo(); renderCfgTarifas(); } catch (e) {}
+      seguirTarifas();
+    }, 3000);
+  }
   async function cargarEstado() {
     try {
-      ESTADO = await api("/api/estado");
+      const marca = marcaTarifas, e = await api("/api/estado");
+      // Si las tarifas se consultaron mientras tanto, ese dato es más nuevo que el de esta respuesta.
+      if (marca !== marcaTarifas && ESTADO) e.correo.tarifas = ESTADO.correo.tarifas;
+      ESTADO = e;
       const v = ESTADO.viacargo;
       LIMITES_VC = v.limites || LIMITES_VC; renderAyudaValor();
       $("pills").innerHTML = `
@@ -1855,7 +1995,8 @@
         <span class="pill ${v.localidades ? "ok" : "err"}" title="Localidades: ${v.localidades} · Agencias: ${v.agencias}"><i></i> Vía Cargo API</span>
         <span class="pill ${ESTADO.flecha && ESTADO.flecha.destinos ? "ok" : "err"}" title="${ESTADO.flecha && ESTADO.flecha.destinos ? `Tarifario «${escapar(ESTADO.flecha.tarifario)}» del ${fmtFecha(ESTADO.flecha.tarifario_actualizado)} · ${ESTADO.flecha.puntos} Puntos Flecha` : "Falta el tarifario de Flecha Carga: cargalo en Configuración → Catálogos"}"><i></i> Flecha tarifario</span>`;
       if (!$("provincia").options.length) for (const p of ESTADO.provincias) { const o = document.createElement("option"); o.value = p; o.textContent = titulo(p); $("provincia").appendChild(o); }
-      renderCfgCatalogos();
+      renderCfgCatalogos(); renderCfgTarifas();
+      seguirTarifas();
     } catch (e) { $("pills").innerHTML = `<span class="pill err"><i></i> servidor: ${escapar(e.message)}</span>`; }
   }
 
@@ -2051,6 +2192,249 @@
       finally { b.disabled = false; }
     });
   }
+
+  // =====================================================================
+  //  Devoluciones: Paq.ar Clásico desde la sucursal del cliente a nuestro domicilio.
+  //  Aparte de los envíos: no lee ni escribe ACTUAL, el formulario ni el historial de ellos.
+  // =====================================================================
+  const enDevoluciones = () => document.querySelector('input[name="vista"]:checked').value === "devoluciones";
+  function mostrarVista() {
+    const dv = enDevoluciones();
+    $("vistaEnvios").classList.toggle("hidden", dv); $("vistaDevoluciones").classList.toggle("hidden", !dv);
+    $("btnHistorial").classList.toggle("hidden", dv);  // es el de envíos: las devoluciones tienen el suyo a la vista
+    document.querySelector(".marca .sub").textContent = dv ? "Devoluciones · Correo Argentino · a domicilio" : SUBTITULO;
+    window.scrollTo({ top: 0 });
+    if (dv) { DV.renderHistorial(); DV.cargarEstado(); }
+  }
+  const SUBTITULO = document.querySelector(".marca .sub").textContent;
+  const DV = (() => {
+    const CLAVE = "comparador:devoluciones", CAMPOS = ["nombre", "email", "direccion", "localidad", "provincia", "cp", "cod_area", "celular", "observaciones"];
+    const SUCURSALES = {};  // provincia -> sucursales donde se puede despachar
+    let est = null, espera = 0, origen = null, items = [], activo = -1, todaLaProvincia = false, actual = null, turno = 0;
+
+    // ---------- Domicilio que recibe ----------
+    async function cargarEstado() {
+      clearTimeout(espera);
+      try { ponerEstado(await api("/api/devolucion/estado")); }
+      catch (e) { $("dv_domicilio").textContent = "No se pudo leer el domicilio: " + e.message; }
+    }
+    function ponerEstado(e) {
+      const habia = est && est.fecha;
+      est = e;
+      if (e.fecha && e.fecha !== habia) {   // llegó la lista de las que aceptan despachos
+        for (const k of Object.keys(SUCURSALES)) delete SUCURSALES[k];
+        if (origen) renderSucursales($("dv_sucursal").value);
+      }
+      const d = e.domicilio;
+      $("dv_domicilio").innerHTML = d ? `<b>${escapar(d.nombre)}</b><br>${escapar(d.direccion)}, ${escapar(d.localidad)} (CP ${escapar(d.cp)}), ${escapar(titulo(d.provincia))}` : "Todavía no cargaste el domicilio que recibe las devoluciones.";
+      $("dv_editarDom").textContent = d ? "Cambiar" : "Cargar";
+      if (!d) abrirDomicilio();
+      clearTimeout(espera);
+      if (e.actualizando) espera = setTimeout(cargarEstado, 4000);
+    }
+    function abrirDomicilio() {
+      if (!$("dv_cardDom").classList.contains("hidden")) return;
+      const sel = $("dvd_provincia");
+      if (!sel.options.length) sel.innerHTML = '<option value="">—</option>' + (ESTADO?.provincias || []).map((p) => `<option value="${escapar(p)}">${escapar(titulo(p))}</option>`).join("");
+      for (const k of CAMPOS) $("dvd_" + k).value = est?.domicilio?.[k] || "";
+      $("dv_cancelarDom").classList.toggle("hidden", !est?.domicilio);
+      $("dv_estadoDom").textContent = ""; $("dv_cardDom").classList.remove("hidden");
+    }
+    $("dv_editarDom").addEventListener("click", () => { abrirDomicilio(); $("dv_cardDom").scrollIntoView({ behavior: "smooth", block: "center" }); $("dvd_nombre").focus({ preventScroll: true }); });
+    $("dv_cancelarDom").addEventListener("click", () => $("dv_cardDom").classList.add("hidden"));
+    $("dv_formDom").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const b = $("dv_guardarDom"), aviso = $("dv_estadoDom"); b.disabled = true; aviso.className = "estado"; aviso.textContent = "";
+      try {
+        const e = await api("/api/devolucion/domicilio", Object.fromEntries(CAMPOS.map((k) => [k, $("dvd_" + k).value])));
+        $("dv_cardDom").classList.add("hidden"); ponerEstado(e); toast("Domicilio guardado.");
+        setTimeout(cargarEstado, 1500);  // la descarga de tarifas arranca recién después de guardar
+      } catch (e) { aviso.className = "estado err"; aviso.textContent = e.message; }
+      finally { b.disabled = false; }
+    });
+
+    // ---------- Origen: localidad y sucursal donde despacha ----------
+    function cerrarLista() { $("dv_lista").classList.add("hidden"); $("dv_origen").setAttribute("aria-expanded", "false"); }
+    function renderLista() {
+      const texto = $("dv_origen").value, lista = $("dv_lista");
+      if (!texto.trim()) return cerrarLista();
+      items = buscarDestinos(texto); activo = items.length ? 0 : -1;
+      lista.innerHTML = items.length ? items.map((d, i) => `<div class="cbx-item ${i === activo ? "activo" : ""}" role="option" data-i="${i}">
+        <div class="n">${escapar(d.nombre_bonito)}</div><div class="cp">${escapar(d.cp)}</div>
+        <div class="p">${escapar(titulo(d.provincia || "provincia desconocida"))}${d.correo.sucursales.length ? ` · ${d.correo.sucursales.length} suc. Correo` : " · sin sucursal en este CP"}</div></div>`).join("")
+        : `<div class="cbx-vacio">${DESTINOS ? "Sin coincidencias. Probá con el código postal." : "Cargando catálogo…"}</div>`;
+      lista.classList.remove("hidden"); $("dv_origen").setAttribute("aria-expanded", "true");
+    }
+    async function elegirOrigen(d, preferida) {
+      origen = d; $("dv_origen").value = `${d.nombre_bonito} (${d.cp})`; cerrarLista();
+      todaLaProvincia = !!preferida && !d.correo.sucursales.some((s) => s.codigo === preferida);
+      await renderSucursales(preferida);
+    }
+    async function renderSucursales(preferida) {
+      const sel = $("dv_sucursal"), ayuda = $("dv_ayudaSuc"), d = origen;
+      if (!d) { sel.innerHTML = '<option value="">— elegí una localidad —</option>'; ayuda.textContent = ""; return; }
+      if (!d.provincia) { sel.innerHTML = '<option value="">— sin sucursales —</option>'; ayuda.textContent = "No se conoce la provincia de ese código postal."; return; }
+      if (!SUCURSALES[d.provincia]) {
+        sel.innerHTML = '<option value="">Cargando…</option>';
+        try {
+          const r = await api(`/api/devolucion/sucursales?provincia=${encodeURIComponent(d.provincia)}`);
+          SUCURSALES[d.provincia] = r;
+        } catch (e) { if (d === origen) { sel.innerHTML = '<option value="">—</option>'; ayuda.textContent = "No se pudieron leer las sucursales: " + e.message; } return; }
+        if (d !== origen) return;  // mientras tanto se eligió otra localidad
+      }
+      const { sucursales, filtrada } = SUCURSALES[d.provincia], cerca = sucursales.filter((s) => s.cp === d.cp);
+      const toda = todaLaProvincia || !cerca.length, lista = toda ? sucursales : cerca;
+      sel.innerHTML = (toda ? '<option value="">— elegí la sucursal —</option>' : "") + lista.map((s) => `<option value="${escapar(s.codigo)}" data-nombre="${escapar(s.nombre)}" data-cp="${escapar(s.cp)}">${escapar(s.nombre)}${toda ? ` (CP ${escapar(s.cp)})` : ""}</option>`).join("");
+      const n = normalizar(d.nombre), afin = toda && cerca.length ? cerca[0] : lista.find((s) => normalizar(s.nombre) === n) || lista.find((s) => normalizar(s.nombre).startsWith(n + " "));
+      if (preferida && lista.some((s) => s.codigo === preferida)) sel.value = preferida; else if (afin) sel.value = afin.codigo;
+      ayuda.innerHTML = (cerca.length ? "" : "En ese CP no hay sucursales que acepten despachos: elegí la más cercana. ")
+        + `${lista.length} sucursal${lista.length === 1 ? "" : "es"} ${toda ? `en ${escapar(titulo(d.provincia))}` : "en el CP"}`
+        + (cerca.length ? ` · <a href="#" data-dv-ambito>${toda ? "ver solo las del CP" : "ver toda la provincia"}</a>` : "")
+        + (filtrada ? "" : ". Confirmá con el Correo que acepte despachos: esa lista todavía no se bajó.");
+    }
+    $("dv_ayudaSuc").addEventListener("click", (ev) => { if (!ev.target.closest("[data-dv-ambito]")) return; ev.preventDefault(); todaLaProvincia = !todaLaProvincia; renderSucursales($("dv_sucursal").value); });
+    $("dv_origen").addEventListener("input", () => { origen = null; renderSucursales(); renderLista(); });
+    $("dv_origen").addEventListener("focus", () => { if (!origen) renderLista(); });
+    $("dv_origen").addEventListener("keydown", (ev) => {
+      const lista = $("dv_lista"); if (lista.classList.contains("hidden")) return;
+      if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && items.length) {
+        ev.preventDefault(); activo = (activo + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        lista.querySelectorAll(".cbx-item").forEach((el, i) => el.classList.toggle("activo", i === activo));
+        lista.querySelector(".cbx-item.activo")?.scrollIntoView({ block: "nearest" });
+      } else if (ev.key === "Enter" && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); if (activo >= 0) elegirOrigen(items[activo]); }
+      else if (ev.key === "Escape") { ev.stopPropagation(); cerrarLista(); }
+    });
+    $("dv_lista").addEventListener("mousedown", (ev) => { const el = ev.target.closest(".cbx-item"); ev.preventDefault(); if (el) elegirOrigen(items[+el.dataset.i]); });
+    $("dv_origen").addEventListener("blur", () => {
+      cerrarLista(); if (origen) return;
+      const t = normalizar($("dv_origen").value), r = buscarDestinos(t, 2);
+      if (r.length && (r[0].cp === t || r.length === 1)) elegirOrigen(r[0]);
+    });
+
+    // ---------- Paquete ----------
+    function paquete() {
+      const [largo, ancho, alto] = ["largo", "ancho", "alto"].map((k) => Math.round(+$("dv_" + k).value)), peso = leerDecimal($("dv_peso").value);
+      return largo > 0 && ancho > 0 && alto > 0 && peso > 0 ? { modo: "medidas", largo, ancho, alto, peso } : null;
+    }
+    const cobro = (p) => { const an = analizarCorreo(p.largo, p.ancho, p.alto, p.peso); return an.esc === null ? `${fmtKg(an.pf)} kg` : escTxtCorreo(an.esc); };
+    function renderAnalisis() { const p = paquete(); $("dv_analisis").textContent = p ? `Se cobra como ${cobro(p)}.` : ""; }
+    for (const k of ["largo", "ancho", "alto", "peso"]) $("dv_" + k).addEventListener("input", renderAnalisis);
+
+    // ---------- Cotizar ----------
+    $("dv_form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const aviso = $("dv_estado"), op = $("dv_sucursal").selectedOptions[0], p = paquete(), valor = Math.round(+$("dv_valor").value);
+      const falla = (t, id) => { aviso.className = "estado err"; aviso.textContent = t; if (id) $(id).focus(); };
+      if (!est?.domicilio) { abrirDomicilio(); return falla("Primero cargá el domicilio que recibe las devoluciones.", "dvd_nombre"); }
+      if (!origen) return falla("Elegí del listado la localidad del cliente (por nombre o CP).", "dv_origen");
+      if (!op || !op.value) return falla("Elegí la sucursal donde despacha el cliente.", "dv_sucursal");
+      if (!p) return falla("Completá las medidas y el peso.", "dv_largo");
+      if (!(valor > 0)) return falla("Completá el valor declarado.", "dv_valor");
+      const c = { id: Date.now(), fecha: Date.now(), localidad: { nombre: origen.nombre_bonito, cp: origen.cp, provincia: origen.provincia },
+        sucursal: { codigo: op.value, nombre: op.dataset.nombre, cp: op.dataset.cp }, paquete: p, valor };
+      const mio = ++turno;
+      $("dv_resultado").classList.add("hidden"); $("dv_cardMsj").classList.add("hidden");  // que no quede a la vista el precio de otra devolución
+      $("dv_btn").disabled = true; aviso.className = "estado"; aviso.innerHTML = '<span class="spin"></span>Consultando al Correo…';
+      try {
+        const detalle = api(`/api/sucursal?codigo=${encodeURIComponent(c.sucursal.codigo)}`).catch(() => null);
+        c.r = await api("/api/devolucion/cotizar", { sucursal_origen: c.sucursal.codigo, ...p, valor });
+        c.precio = numPrecio(c.r.clasico);
+        c.sucursal.detalle = await Promise.race([detalle, new Promise((r) => setTimeout(r, 8000))]) || null;
+        guardar(c);
+        if (mio === turno) { mostrar(c); aviso.textContent = ""; }
+        cargarEstado();
+      } catch (e) { falla(e.message); }
+      finally { $("dv_btn").disabled = false; }
+    });
+
+    function mostrar(c) {
+      actual = c;
+      const s = c.sucursal, det = s.detalle || {}, p = c.paquete, dom = est?.domicilio;
+      $("dv_titulo").textContent = `Devolución desde ${titulo(s.nombre)} (${s.cp})`;
+      $("dv_cuerpo").innerHTML = `
+        <div class="dv-precio"><div><div>Paq.ar Clásico a domicilio</div><div class="s">${textoMedidas(p)} · ${fmtKg(p.peso)} kg · se cobra como ${cobro(p)}</div></div>
+          <div class="v">${fmt$(c.precio)}</div></div>
+        <div>${etqTarifa(c.r)} <span class="ayuda">Cotizado el ${fmtFechaCorta(c.fecha)} con valor declarado ${fmt$(c.valor)}.</span></div>
+        ${c.r.tarifa_vieja ? '<div class="aviso warn">Esa tarifa tiene más de una semana y pudo haber aumentado. Iniciá sesión en Correo Argentino (arriba) y volvé a cotizar.</div>' : ""}
+        <div class="dv-datos">
+          <div><h3>Despacha en</h3><b>${escapar(titulo(s.nombre))}</b> (CP ${escapar(s.cp)})${det.direccion ? `<br>${escapar(titulo(det.direccion))}${det.localidad ? ", " + escapar(titulo(det.localidad)) : ""}` : "<br>Dirección no informada por el Correo"}${det.horario ? `<br>Horario: ${escapar(det.horario.toLowerCase())}` : ""}${det.mapa ? `<br><a href="${escapar(det.mapa)}" target="_blank" rel="noopener">Ver mapa</a>` : ""}</div>
+          <div><h3>Recibimos en</h3>${dom ? `<b>${escapar(dom.nombre)}</b><br>${escapar(dom.direccion)}, ${escapar(dom.localidad)} (CP ${escapar(dom.cp)})` : "—"}</div>
+        </div>
+        <div class="acciones" style="justify-content:flex-start"><button type="button" class="correo" id="dv_continuar">Continuar en MiCorreo</button><button type="button" class="sec" id="dv_irMsj">Mensaje para el cliente</button></div>
+        <div class="ayuda" style="margin:0">En la etiqueta figura como remitente el titular de la cuenta de MiCorreo.</div>`;
+      $("dv_continuar").addEventListener("click", (ev) => continuar(c, ev.currentTarget));
+      $("dv_irMsj").addEventListener("click", () => { $("dv_cardMsj").scrollIntoView({ behavior: "smooth", block: "center" }); $("dv_mensaje").focus({ preventScroll: true }); });
+      $("dv_conImporte").checked = false; ponerMensaje();
+      $("dv_resultado").classList.remove("hidden"); $("dv_cardMsj").classList.remove("hidden");
+      $("dv_resultado").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    async function continuar(c, boton) {
+      const cuerpo = { devolucion: true, sucursal_origen: c.sucursal.codigo, sucursal_nombre: titulo(c.sucursal.nombre), ...c.paquete, valor: c.valor };
+      const original = boton.textContent; boton.disabled = true; boton.textContent = "Abriendo…";
+      try {
+        if (CFG.micorreo_modo === "ventana") await abrirEnVentana(cuerpo);
+        else {
+          const r = await api("/api/correo/abrir", { ...cuerpo, modo: "navegador" });
+          toast("Se abre MiCorreo en Brave: la extensión completa el formulario.");
+          seguirEnvio(r.id, cuerpo);
+        }
+      } catch (e) { alert("No se pudo abrir MiCorreo: " + e.message); }
+      finally { boton.disabled = false; boton.textContent = original; }
+    }
+
+    // ---------- Mensaje para el cliente ----------
+    function textoMensaje(c, conImporte) {
+      const s = c.sucursal, det = s.detalle || {}, p = c.paquete, L = ["¡Hola! Te pasamos los pasos para devolver el producto por Correo Argentino:", ""];
+      L.push("1. Embalalo bien, en lo posible en su caja original. El paquete cerrado no debería superar " + `${textoMedidas(p)} ni ${fmtKg(p.peso)} kg.`);
+      L.push("2. Imprimí la etiqueta que te enviamos y pegala en la caja. Si quedó la etiqueta anterior, retirala o tapala.");
+      L.push("3. Llevalo a esta sucursal:", `*Correo Argentino ${titulo(s.nombre)}* (CP ${s.cp})`);
+      if (det.direccion) L.push(`Dirección: ${titulo(det.direccion)}${det.localidad ? ", " + titulo(det.localidad) : ""}`);
+      if (det.horario) L.push(`Horario: ${det.horario.toLowerCase()}`);
+      L.push("4. Pedí el comprobante de despacho y mandanos una foto.");
+      if (conImporte) L.push("", `Costo del envío: *${fmt$(c.precio)}*`);
+      L.push("", "¡Gracias!");
+      if (CFG.negocio) L.push(CFG.negocio);
+      return L.join("\n");
+    }
+    function ponerMensaje() { $("dv_mensaje").value = actual ? textoMensaje(actual, $("dv_conImporte").checked) : ""; }
+    $("dv_conImporte").addEventListener("change", () => {
+      // Si ya se editó a mano, solo se agrega o quita la línea del importe.
+      const t = $("dv_mensaje"), con = $("dv_conImporte").checked;
+      if (!actual) return;
+      if (t.value === textoMensaje(actual, !con)) return ponerMensaje();
+      t.value = t.value.replace(/\n*Costo del envío: .*$/m, "");
+      if (con) t.value = `${t.value.trimEnd()}\n\nCosto del envío: *${fmt$(actual.precio)}*`;
+    });
+    $("dv_copiar").addEventListener("click", () => copiar($("dv_mensaje").value, "Mensaje copiado. Pegalo en WhatsApp."));
+
+    // ---------- Historial ----------
+    function guardar(c) { store(CLAVE, [c, ...load(CLAVE, []).filter((h) => h.id !== c.id)].slice(0, MAX_HISTORIAL)); renderHistorial(); }
+    function renderHistorial() {
+      const hist = load(CLAVE, []);
+      $("dv_vaciar").classList.toggle("hidden", !hist.length);
+      $("dv_historial").innerHTML = hist.length ? hist.map((h) => `<div class="hist">
+        <div class="f1"><span class="dest">${escapar(titulo(h.sucursal.nombre))} <span class="num" style="font-weight:400; color:var(--muted)">${escapar(h.sucursal.cp)}</span></span><span class="fecha">${fmtFechaCorta(h.fecha)}</span></div>
+        <div class="paq">${textoMedidas(h.paquete)} · ${fmtKg(h.paquete.peso)} kg · valor ${fmt$(h.valor)} · <b>${fmt$(h.precio)}</b></div>
+        <div class="acc"><button type="button" class="sec chico" data-dv="repetir" data-id="${h.id}">Repetir</button><button type="button" class="sec chico" data-dv="ver" data-id="${h.id}">Ver</button><button type="button" class="ghost chico" data-dv="borrar" data-id="${h.id}">Borrar</button></div>
+      </div>`).join("") : '<div class="vacio">Todavía no cotizaste devoluciones.</div>';
+    }
+    $("dv_historial").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-dv]"); if (!b) return;
+      const hist = load(CLAVE, []), h = hist.find((x) => String(x.id) === b.dataset.id); if (!h) return;
+      if (b.dataset.dv === "borrar") { store(CLAVE, hist.filter((x) => x !== h)); renderHistorial(); return; }
+      turno++;  // una consulta en curso ya no tiene que pisar lo que se muestra
+      if (b.dataset.dv === "ver") return mostrar(h);
+      for (const k of ["largo", "ancho", "alto"]) $("dv_" + k).value = h.paquete[k];
+      $("dv_peso").value = String(h.paquete.peso).replace(".", ","); $("dv_valor").value = h.valor; renderAnalisis();
+      const d = porCp.get(h.localidad.cp); if (d) elegirOrigen(d, h.sucursal.codigo);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    $("dv_vaciar").addEventListener("click", () => { if (confirm("¿Borrar todas las devoluciones cotizadas?")) { store(CLAVE, []); renderHistorial(); } });
+
+    $("dv_valor").value = VALOR_INICIAL;
+    return { cargarEstado, renderHistorial };
+  })();
+  document.querySelectorAll('input[name="vista"]').forEach((i) => { i.checked = i.value === "envios"; i.addEventListener("change", mostrarVista); });
 
   // =====================================================================
   //  Inicio

@@ -1,7 +1,9 @@
 package ar.com.homepoint.colector;
 
+import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.hardware.input.InputManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -11,6 +13,7 @@ import android.view.InputDevice;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -21,6 +24,8 @@ import android.webkit.WebViewClient;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -66,6 +71,11 @@ public class MainActivity extends AppCompatActivity implements InputManager.Inpu
     /** Último estado avisado del lector, para no repetir avisos. */
     private Boolean lectorConectado;
     private String lectorNombre = "";
+
+    /** Pedido de cámara de la página, a la espera del permiso de Android. */
+    private PermissionRequest camaraPendiente;
+    private final ActivityResultLauncher<String> pedirCamara = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), this::responderCamara);
 
     private final Runnable revisarActualizacion = new Runnable() {
         @Override
@@ -187,10 +197,49 @@ public class MainActivity extends AppCompatActivity implements InputManager.Inpu
 
         web.setWebChromeClient(new WebChromeClient() {
             @Override
+            public void onPermissionRequest(PermissionRequest pedido) {
+                resolverPermisoWeb(pedido);
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest pedido) {
+                if (pedido == camaraPendiente) camaraPendiente = null;
+            }
+
+            @Override
             public void onProgressChanged(WebView v, int progreso) {
                 if (progreso >= 100 && !falloLaCarga) mostrarWeb();
             }
         });
+    }
+
+    // ---------------------------------------------------------------- cámara
+
+    /** Sólo la cámara, y sólo para la página de la caja. */
+    private void resolverPermisoWeb(PermissionRequest pedido) {
+        boolean quiereCamara = false;
+        for (String r : pedido.getResources()) {
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) quiereCamara = true;
+        }
+        if (!quiereCamara || !HOST_APP.equalsIgnoreCase(pedido.getOrigin().getHost())) {
+            pedido.deny();
+            return;
+        }
+        camaraPendiente = pedido;
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED) {
+            responderCamara(true);
+        } else {
+            pedirCamara.launch(Manifest.permission.CAMERA);
+        }
+    }
+
+    private void responderCamara(boolean concedido) {
+        PermissionRequest pedido = camaraPendiente;
+        camaraPendiente = null;
+        if (pedido == null) return;
+        if (concedido) pedido.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        else pedido.deny();
     }
 
     // ---------------------------------------------------------------- navegación

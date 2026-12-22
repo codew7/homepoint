@@ -21,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "1.5.0"
+VERSION = "1.7.0"
 NOMBRE_EXE = "Cotizador de envios"
 
 AQUI = Path(__file__).resolve().parent
@@ -173,7 +173,7 @@ def pyinstaller():
         "--icon", str(AQUI / "icono.ico"), "--version-file", str(archivo_version()),
         "--paths", str(COMPARADOR), "--paths", str(CORREO), "--paths", str(VIACARGO), "--paths", str(modulos_flecha()),
         # Modulos que app.py importa dentro de funciones o que solo carga servidor.py.
-        *sum((["--hidden-import", m] for m in ("servidor", "destinos", "pedidos", "viacargo", "flechacarga", "cotizador", "auth", "sucursales")), []),
+        *sum((["--hidden-import", m] for m in ("servidor", "destinos", "pedidos", "viacargo", "flechacarga", "cotizador", "auth", "sucursales", "tarifas", "devoluciones")), []),
         "--exclude-module", "tkinter",
         "--add-data", f"{RECURSOS}{os.pathsep}.",
         "--distpath", str(DIST), "--workpath", str(BUILD / "pyinstaller"), "--specpath", str(BUILD),

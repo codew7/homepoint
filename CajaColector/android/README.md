@@ -46,6 +46,19 @@ El TC60 tiene dos gatillos de escaneo (uno de cada lado) y una app propia del es
 
 Usar uno solo de los dos modos (teclado o difusión), para que un código no entre dos veces.
 
+## Escanear con la cámara (opcional, viene apagado)
+
+Menú ☰ → **Escanear con la cámara** → queda en *Activado* y aparece un botón de cámara
+abajo, junto a Escribir y Buscar. Se guarda en cada equipo; el gatillo sigue andando igual.
+
+- **Android (app):** hace falta la APK con permiso de cámara (de la versión 2 en adelante). La primera
+  vez Android pregunta si se permite: aceptar.
+- **iPhone / iPad:** no hay app; se abre `https://home-point-admin.dev.ar/ingresoColector.html`
+  en Safari (iOS 16.4 o más nuevo) y se acepta el permiso de cámara.
+- Cada código suma una vez. Para sumar otra unidad del mismo, sacarlo del recuadro un par
+  de segundos y volver a mostrarlo, o cargar la cantidad antes.
+- Archivos: `camaraColector.js` y la carpeta `zxing/` (motor de lectura).
+
 ## Recomendaciones de uso
 
 - *Ajustes > Seguridad > Fijar aplicaciones*: deja el equipo trabado en la app.

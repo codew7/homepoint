@@ -97,10 +97,39 @@ def cotizar(
     raise RuntimeError("No se pudo llegar a la pantalla de cotizacion ni siquiera tras relogin.")
 
 
+def _listar_origenes(page, sucursal_origen):
+    # La pagina arranca solo con las sucursales de la provincia de la cabecera: para otra provincia hay
+    # que elegirla y esperar que las cargue (AJAX).
+    existe = """(suc) => !!document.querySelector('#sucursalOrigen option[value="' + suc + '"]')"""
+    try:
+        page.wait_for_function("() => document.querySelectorAll('#sucursalOrigen option').length > 1", timeout=10000)
+    except Exception:
+        pass
+    if not page.evaluate(existe, sucursal_origen):
+        page.evaluate("(prov) => { $('#sucursalProvinciaOrigen').val(prov).trigger('change'); }", sucursal_origen[0])
+        try:
+            page.wait_for_function(existe, arg=sucursal_origen, timeout=WAIT_TIMEOUT_MS)
+        except Exception:
+            return  # _fijar_origen informa que no existe
+        page.wait_for_timeout(300)  # el sitio dispara su propio change al terminar de cargar
+
+
+def _no_recordar_origen(page):
+    # "Utilizar esta sucursal para proximos envios" cambiaria la sucursal habitual de la cuenta (y con
+    # ella todos los precios). El sitio tambien la cambia solo si la cuenta no tiene ninguna.
+    if not page.evaluate("""() => {
+        const c = document.getElementById('recordarSucursalCheckBox');
+        if (c) c.checked = false;
+        return !!$('#tieneSucursalCabecera').val();
+    }"""):
+        raise RuntimeError("La cuenta no tiene sucursal habitual: elegila primero en MiCorreo.")
+
+
 def _fijar_origen(page, sucursal_origen):
     # Por defecto el sitio usa la "sucursal cabecera" de la cuenta. Si se pide
     # otra, disparamos el mismo handler que usa el sitio al elegir sucursal.
     if sucursal_origen:
+        _listar_origenes(page, sucursal_origen)
         error = page.evaluate(
             """(suc) => {
                 const $suc = $("#sucursalOrigen");
@@ -114,6 +143,7 @@ def _fijar_origen(page, sucursal_origen):
         )
         if error:
             raise RuntimeError(f"No se pudo fijar el origen: {error}")
+        _no_recordar_origen(page)
 
     return page.evaluate(
         """() => {
@@ -218,6 +248,8 @@ def _completar_formulario(
 
     # Paso 1: medidas del paquete (la seccion de destino arranca oculta)
     ingresado = _cargar_medidas(page, largo_cm, ancho_cm, alto_cm, peso_kg, valor)
+    if sucursal_origen:
+        _no_recordar_origen(page)
     page.click("#next")
 
     # Puede aparecer un modal ofreciendo guardar estas medidas como frecuentes.
@@ -295,11 +327,12 @@ def _cotizar_con_sesion(
 # servicio y pagar. La funcion no retorna hasta que se cierra la ventana.
 # ---------------------------------------------------------------------------
 
-# Datos de contacto del destinatario segun el tipo de entrega. La direccion
-# (domicilio) no se completa: se carga a mano en el sitio.
+# Datos del destinatario segun el tipo de entrega. La direccion (domicilio) solo viene en las
+# devoluciones, que van siempre al nuestro; si no viene, se carga a mano en el sitio.
 CAMPOS_DESTINATARIO = {
     "sucursal": {"nombre": "#nars2", "email": "#correoElectronico2", "cod_area": "#codAreaPaqSuc", "celular": "#celularPaqSuc"},
-    "domicilio": {"nombre": "#nars", "email": "#correoElectronico", "cod_area": "#codAreaPaqDom", "celular": "#celularPaqDom"},
+    "domicilio": {"nombre": "#nars", "email": "#correoElectronico", "cod_area": "#codAreaPaqDom", "celular": "#celularPaqDom",
+                  "localidad": "#localidad", "direccion": "#direCompleta", "observaciones": "#observaciones"},
 }
 
 
@@ -439,6 +472,9 @@ def main():
     parser.add_argument("--dest-email", help="Con --abrir: email del destinatario")
     parser.add_argument("--dest-cod-area", help="Con --abrir: codigo de area del celular, sin 0 (ej. 11)")
     parser.add_argument("--dest-celular", help="Con --abrir: celular sin 15 (ej. 31308444)")
+    parser.add_argument("--dest-localidad", help="Con --abrir y entrega a domicilio: localidad")
+    parser.add_argument("--dest-direccion", help="Con --abrir y entrega a domicilio: calle, altura, piso y dpto.")
+    parser.add_argument("--dest-observaciones", help="Con --abrir y entrega a domicilio: observaciones")
     parser.add_argument("--nro-orden", help="Con --abrir: N de orden opcional del envio (el sitio solo acepta digitos)")
     parser.add_argument("--guardar-medidas", metavar="ALIAS", help="Guardar largo/ancho/alto como medida frecuente en MiCorreo con ese alias y salir.")
     parser.add_argument("--predeterminada", action="store_true", help="Con --guardar-medidas: marcarla como medida predeterminada.")
@@ -461,6 +497,7 @@ def main():
         destinatario = {k: v for k, v in (
             ("nombre", args.dest_nombre), ("email", args.dest_email), ("cod_area", args.dest_cod_area),
             ("celular", args.dest_celular), ("nro_orden", args.nro_orden),
+            ("localidad", args.dest_localidad), ("direccion", args.dest_direccion), ("observaciones", args.dest_observaciones),
         ) if v}
         try:
             abrir_en_micorreo(

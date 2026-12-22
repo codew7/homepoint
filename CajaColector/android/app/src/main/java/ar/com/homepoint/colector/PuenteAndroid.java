@@ -43,6 +43,12 @@ public class PuenteAndroid {
         return app.nombreLector();
     }
 
+    /** Las versiones sin este método no tienen permiso de cámara (camaraColector.js). */
+    @JavascriptInterface
+    public boolean admiteCamara() {
+        return true;
+    }
+
     /** Abre el panel nativo del modo kiosco (pide contraseña). */
     @JavascriptInterface
     public void abrirKiosco() {

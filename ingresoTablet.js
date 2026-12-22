@@ -740,8 +740,22 @@
       return;
     }
     if (body.dataset.paso === '2') irAPaso(1);
+    // Escape limpia el buscador: si había un artículo elegido o una lista
+    // abierta, "Agregar" cargaría ese en lugar del que se acaba de escanear.
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     searchInput.value = codigo;
     addSearchItemBtn.click();
+  };
+
+  // Lo que usa camaraColector.js (sólo en el colector).
+  window.CajaTactil = {
+    abrirCapa, cerrarCapa, bip, vibrar,
+    despertarAudio() {
+      try {
+        if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+        if (audio.state !== 'running') audio.resume();
+      } catch (e) {}
+    }
   };
 
   // Versión de la app (la pasa puente.js)

@@ -4,7 +4,8 @@
 (() => {
   const DESTINATARIO = {
     sucursal: { nombre: "#nars2", email: "#correoElectronico2", cod_area: "#codAreaPaqSuc", celular: "#celularPaqSuc" },
-    domicilio: { nombre: "#nars", email: "#correoElectronico", cod_area: "#codAreaPaqDom", celular: "#celularPaqDom" },
+    domicilio: { nombre: "#nars", email: "#correoElectronico", cod_area: "#codAreaPaqDom", celular: "#celularPaqDom",
+      localidad: "#localidad", direccion: "#direCompleta", observaciones: "#observaciones" },  // solo en devoluciones
   };
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   const visible = (sel) => { const el = document.querySelector(sel); return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden"; };
@@ -40,12 +41,27 @@
     elegir(sel, opt);
   }
 
-  function fijarOrigen(suc) {
+  async function fijarOrigen(suc) {
     const $ = window.jQuery, $suc = $("#sucursalOrigen");
-    if ($suc.find(`option[value="${suc}"]`).length === 0) return `la sucursal de origen ${suc} no está en el listado (quedó la de siempre)`;
+    const existe = () => $suc.find(`option[value="${suc}"]`).length > 0;
+    // La página arranca solo con las sucursales de la provincia de la cabecera: para otra provincia
+    // hay que elegirla y esperar que las cargue (AJAX).
+    await hasta(() => $suc.find("option").length > 1, 10000);
+    if (!existe()) {
+      $("#sucursalProvinciaOrigen").val(suc.charAt(0)).trigger("change");
+      if (await hasta(existe, 20000)) await espera(300);  // el sitio dispara su propio change al terminar
+    }
+    if ($suc.find(`option[value="${suc}"]`).length === 0) return `la sucursal de origen ${suc} no está en el listado de MiCorreo`;
     $("#sucursalProvinciaOrigen").val(suc.charAt(0));
     $suc.val(suc).trigger("change");
     return null;
+  }
+  // «Utilizar esta sucursal para próximos envíos» cambiaría la sucursal habitual de la cuenta (y con
+  // ella todos los precios). El sitio también la cambia solo si la cuenta no tiene ninguna.
+  function noRecordarOrigen() {
+    const c = document.getElementById("recordarSucursalCheckBox");
+    if (c) c.checked = false;
+    if (!window.jQuery("#tieneSucursalCabecera").val()) throw new Error("la cuenta no tiene sucursal habitual: elegila primero en MiCorreo");
   }
 
   function elegirSucursalDestino(objetivo) {
@@ -64,7 +80,12 @@
     const avisos = [];
     await hasta(() => window.jQuery && document.querySelector("#largo"), 20000, "el formulario de MiCorreo");
 
-    if (e.sucursal_origen) { const err = fijarOrigen(e.sucursal_origen); if (err) avisos.push(err + "."); }
+    if (e.sucursal_origen) {
+      progreso("Eligiendo la sucursal de origen…");
+      const err = await fijarOrigen(e.sucursal_origen);
+      if (err && e.devolucion) throw new Error(err);  // sin el origen correcto, la devolución no sirve
+      if (err) avisos.push(err + " (quedó la de siempre).");
+    }
 
     // Paso 1: medidas del paquete
     progreso("Cargando medidas y peso…");
@@ -73,6 +94,7 @@
     await espera(250);
     // El handler de valorContenido limpia el campo en un setTimeout(0): si algo no quedo, se repite.
     for (const [sel, v] of Object.entries(medidas)) if (document.querySelector(sel).value !== v) { escribir(sel, v); await espera(250); }
+    if (e.sucursal_origen) noRecordarOrigen();
     document.querySelector("#next").click();
 
     // Puede aparecer un modal ofreciendo guardar estas medidas como frecuentes.
