@@ -3921,6 +3921,12 @@
       opacity: .75;
     }
     .pp-descuento { color: var(--bad); opacity: 1; }
+    /* Cliente que ya compro: estrella en contorno (recurrente) o rellena
+       (principal). Pegada al nombre: es un dato de la persona, no del pedido. */
+    .pp-cliente { flex: none; display: inline-flex; margin-left: -3px; color: var(--ink-4); }
+    .pp-cliente svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+    .pp-cliente.is-principal { color: var(--warn); }
+    .pp-cliente.is-principal svg { fill: currentColor; }
     /* Envio al interior sin precio de interior: relleno, para que salte a la vista */
     .pp-sin-int { flex: none; display: inline-flex; color: var(--bad); }
     .pp-sin-int svg { width: 18px; height: 18px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
@@ -11063,30 +11069,25 @@
     }
 
     // Mensaje al cliente. Lo comparten la tarjeta del pedido y Historial >
-    // Diferencias; con el pedido ya entregado, la devolucion se ofrece.
+    // Diferencias; solo cambia el comienzo si el pedido ya fue entregado.
     function faTexto(nombre, id, lista, entregado) {
       nombre = (nombre || '').trim();
       const nro = String(id || '').slice(-8).toUpperCase();
       const total = lista.reduce((s, f) => s + (Number(f.importe) || 0), 0);
-      let t = 'Hola' + (nombre ? ', ' + nombre : '') + ':\n\n';
-      t += 'Te escribimos de Distribuidora HomePoint por tu pedido' + (nro ? ' #' + nro : '') + '. ';
+      const varios = lista.length > 1;
+      const pedido = 'tu pedido' + (nro ? ' #' + nro : '');
+      let t = 'Hola' + (nombre ? ', ' + nombre : '') + ':\n';
       t += entregado
-        ? 'Al revisarlo detectamos una diferencia: los siguientes artículos figuran abonados, pero no fueron incluidos en la entrega:\n\n'
-        : 'Al prepararlo detectamos que los siguientes artículos no están disponibles, por lo que no pudieron incluirse:\n\n';
+        ? 'En la última auditoría de ' + pedido + ' detectamos ' + (varios ? 'faltantes' : 'un faltante') + ' en la entrega:\n\n'
+        : 'En la auditoría previa al envío de ' + pedido + ' detectamos ' + (varios ? 'artículos' : 'un artículo') + ' sin disponibilidad, que no podremos incluir:\n\n';
       lista.forEach(f => {
         t += '• ' + (f.nombre || 'Artículo') + '\n';
         t += f.cantidad > 1
           ? '   ' + f.cantidad + ' u. × ' + faPesos(f.unitPagado) + ' = ' + faPesos(f.importe) + '\n'
           : '   ' + faPesos(f.importe) + '\n';
       });
-      t += entregado
-        ? '\n*Total a tu favor: ' + faPesos(total) + '*\n\n'
-        : '\n*Total a reembolsar: ' + faPesos(total) + '*\n\n';
-      t += 'Lamentamos sinceramente el inconveniente. ';
-      t += entregado
-        ? 'Si querés que te devolvamos el importe por transferencia, indicanos un alias o CBU y el nombre del titular de la cuenta.\n\n'
-        : 'Para realizarte la devolución por transferencia, ¿nos indicás un alias o CBU y el nombre del titular de la cuenta?\n\n';
-      t += 'Muchas gracias por tu comprensión.';
+      t += '\n*Total a reintegrar: ' + faPesos(total) + '*\n\n';
+      t += 'Te pedimos disculpas por el inconveniente. Para hacerte el reembolso, por favor envianos un alias o CBU y el nombre del titular y haremos la transferencia correspondiente.';
       return t;
     }
 
@@ -11789,6 +11790,8 @@
         id: id,
         nombre: (p.cliente && p.cliente.nombre) || 'Sin nombre',
         telefono: (p.cliente && p.cliente.telefono) || '',
+        email: String((p.cliente && p.cliente.email) || '').trim(),
+        cliCompras: typeof p.cliCompras === 'number' ? p.cliCompras : null,
         status: p.status,
         locked: p.locked === true,
         todosListos: todosListos,
@@ -11818,7 +11821,68 @@
       return [p.nombre, p.telefono, p.nota, p.rank, p.pago, p.armado, p.enPreparacion,
         p.embalado, p.controlado, p.idImpreso, p.tipoEntrega, p.cat, p.provincia, p.timestamp,
         p.paquete ? paqueteTexto(p.paquete) : '', waComprobantesFirma(p),
-        p.despachoLink, despEstadoClase(p), ppPlazoFirma(p)].join('\u0001');
+        p.despachoLink, despEstadoClase(p), ppPlazoFirma(p), cliComprasDe(p)].join('\u0001');
+    }
+
+    // ---------- Clientes recurrentes y principales ----------
+    // Compras ya entregadas del cliente. Se cuentan una sola vez por pedido y
+    // el numero queda en pedidos/{id}/cliCompras (tambien el 0): llega con la
+    // lista en vivo y ningun otro equipo repite la consulta.
+    // Solo por email: cliente/telefono no tiene indice y Firebase bajaria
+    // todos los pedidos. Sin email no hay marca.
+    const CLI_PRINCIPAL_DESDE = 4;
+    const cliPorEmail = new Map();     // email -> compras, en esta sesion
+    const cliIntentados = new Set();   // ids ya procesados en esta sesion
+    let cliContando = false;
+
+    function cliComprasDe(p) {
+      if (p.cliCompras !== null) return p.cliCompras;
+      return cliPorEmail.get(p.email) || 0;
+    }
+
+    // De a una consulta y solo con la lista abierta.
+    async function cliContarPendientes() {
+      if (cliContando) return;
+      cliContando = true;
+      try {
+        while (ppVivo && !ppVivo.cliCortado) {
+          const p = pedidosCache.find(x => x.cliCompras === null && x.email && !cliIntentados.has(x.id));
+          if (!p) break;
+          const vivo = ppVivo;
+          cliIntentados.add(p.id);
+          try {
+            if (!cliPorEmail.has(p.email)) {
+              const lista = await buscarPedidosCliente({ email: p.email });
+              cliPorEmail.set(p.email, lista.filter(x => x.status === 'DESPACHADO/ENTREGADO').length);
+            }
+          } catch (err) {
+            console.warn('No se pudieron contar las compras del cliente:', err);
+            // Sin respuesta: no insistir con el resto hasta reabrir la lista.
+            if (err && err.esTimeout) vivo.cliCortado = true;
+            continue;
+          }
+          // Pudo salir de la lista o cambiar de email durante la consulta:
+          // escribir igual recrearia un pedido borrado o guardaria otro numero.
+          const actual = pedidosCache.find(x => x.id === p.id);
+          if (!ppVivo || !actual || actual.email !== p.email) {
+            cliIntentados.delete(p.id);
+            continue;
+          }
+          db.ref('pedidos/' + p.id).update({ cliCompras: cliPorEmail.get(p.email) })
+            .catch(err => console.warn('No se pudo guardar cliCompras:', err));
+          ppProgramarPintado();
+        }
+      } finally {
+        cliContando = false;
+      }
+    }
+
+    function ppClienteHtml(p) {
+      const n = cliComprasDe(p);
+      if (!n) return '';
+      const principal = n >= CLI_PRINCIPAL_DESDE;
+      const txt = (principal ? 'Cliente principal: ' : 'Cliente recurrente: ') + n + (n === 1 ? ' compra entregada' : ' compras entregadas');
+      return '<span class="pp-cliente' + (principal ? ' is-principal' : '') + '" role="img" title="' + txt + '" aria-label="' + txt + '">' + IC_CLIENTE + '</span>';
     }
 
     function ppReconstruirCache(vivo) {
@@ -11937,6 +12001,7 @@
     function ppPintarVivo() {
       ppPintarTimer = null;
       if (!ppVivo || !pedidosPanel.classList.contains('active')) return;
+      cliContarPendientes();
       if (ppNotaMenuEl || ppToque) { ppPintarPendiente = true; return; }
       ppPintarPendiente = false;
 
@@ -12884,6 +12949,7 @@
           '<span class="pp-nombre-wrap">' +
             (listo ? '<span class="pp-listo-sello" role="img" title="Listo para despachar" aria-label="Listo para despachar"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="5 12.5 10 17.5 19 7"></polyline></svg></span>' : '') +
             '<span class="pedidos-panel-nombre">' + escapeHtml(p.nombre) + '</span>' +
+            ppClienteHtml(p) +
             // En "Para despachar" no van descuento ni rotulo impreso: ahi solo
             // importa salir, y la fila queda mas limpia.
             (!listo && esCatInt(p) ? '<span class="pp-descuento" role="img" title="Pedido con descuento" aria-label="Pedido con descuento">' + IC_DESCUENTO + '</span>' : '') +
@@ -13093,6 +13159,8 @@
         fila(seg('armado', 'is-wait'), 'En preparación', 'armado empezado, faltan artículos.') +
         sec('Junto al nombre') +
         fila(ind('pp-listo-sello', '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="5 12.5 10 17.5 19 7"></polyline></svg>'), 'Listo', 'controlado, para despachar.') +
+        fila(ind('pp-cliente is-principal', IC_CLIENTE), 'Cliente principal', CLI_PRINCIPAL_DESDE + ' o más compras entregadas.') +
+        fila(ind('pp-cliente', IC_CLIENTE), 'Cliente recurrente', 'ya compró antes.') +
         fila(ind('pp-descuento', IC_DESCUENTO), 'Descuento', 'pedido con precio int.') +
         fila(ind('pp-sin-int', IC_SIN_INT), 'Revisar precios', 'envío al interior sin precio int.') +
         fila(ent('Motomensajeria'), 'Flete', 'envío por moto.') +
@@ -13484,6 +13552,7 @@
     const ppRotImprimir = document.getElementById('ppRotImprimir');
 
     // Pedido con descuento (cat = "int"): mismo trazo discreto que el de impreso.
+    const IC_CLIENTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2.5 14.9 8.6 21.6 9.5 16.7 14.1 17.9 20.8 12 17.5 6.1 20.8 7.3 14.1 2.4 9.5 9.1 8.6"></polygon></svg>';
     const IC_DESCUENTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><line x1="19" y1="5" x2="5" y2="19"></line><circle cx="6.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="17.5" r="2.5"></circle></svg>';
 
     // Envio al interior sin cat = "int" (faltaPrecioInt).
@@ -21920,6 +21989,12 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           (normalizarNota(cAnt.localidad) !== normalizarNota(clienteUpdate['cliente/localidad']) ||
            normalizarNota(cAnt.provincia) !== normalizarNota(clienteUpdate['cliente/provincia']))) {
         clienteUpdate.sucursalEnvio = null;
+      }
+      // Otro email: las compras contadas eran de otro cliente (cliContarPendientes).
+      if (String(cAnt.email || '').trim() !== email) {
+        clienteUpdate.cliCompras = null;
+        cliPorEmail.delete(email);
+        cliIntentados.delete(pedidoId);
       }
 
       try {
