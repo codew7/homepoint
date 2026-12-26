@@ -74,7 +74,7 @@ PAGINAS = {
 }
 PAGINA = PAGINAS["auditoria"]
 # La página se usa desde el hosting; este servidor solo hace de puente con Claude.
-HOSTING = "https://home-point-admin.dev.ar"
+HOSTING = "https://home-point-admin.com.ar"
 
 # Carpeta vacía donde corre Claude: así no carga ningún CLAUDE.md del proyecto
 # (menos texto = menos consumo del límite).
@@ -89,7 +89,7 @@ DECISIONES = ("aplicada", "mantener", "manual")
 CATEGORIAS_CSV = ("https://docs.google.com/spreadsheets/d/1Fp80hQ2VkczeL_EdFSqDfn40a_yunOkHrY4wIt2eXTI"
                   "/gviz/tq?tqx=out:csv&sheet=Categorias&range=A:A")
 
-ORIGENES = {f"http://localhost:{PUERTO}", f"http://127.0.0.1:{PUERTO}", HOSTING, "https://www.home-point-admin.dev.ar"}
+ORIGENES = {f"http://localhost:{PUERTO}", f"http://127.0.0.1:{PUERTO}", HOSTING, "https://www.home-point-admin.com.ar"}
 HOSTS = {f"localhost:{PUERTO}", f"127.0.0.1:{PUERTO}"}
 
 _bloqueo = threading.Lock()

@@ -44,9 +44,9 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends AppCompatActivity implements InputManager.InputDeviceListener {
 
     /** Página que se abre al iniciar. */
-    private static final String URL_APP = "https://home-point-admin.dev.ar/ingresoTablet.html";
+    private static final String URL_APP = "https://home-point-admin.com.ar/ingresoTablet.html";
     /** Lo de este dominio se abre adentro; el resto va a la app que corresponda. */
-    private static final String HOST_APP = "home-point-admin.dev.ar";
+    private static final String HOST_APP = "home-point-admin.com.ar";
     /** Cada cuánto se revisa si hay una versión nueva con la app abierta todo el día. */
     private static final long REVISAR_ACTUALIZACION_MS = 60L * 60 * 1000;
 

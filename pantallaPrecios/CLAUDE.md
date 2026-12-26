@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Kiosco de autoconsulta de precios de "HomePoint" para clientes, pensado para **tablets Android en vertical**. El cliente escanea el producto con un **lector de código de barras** (USB/Bluetooth en modo teclado) y ve foto, nombre y precio. **No hay ingreso manual** (se quitó el teclado numérico a pedido del usuario). Dos piezas:
 
-- `index.html` — la página (HTML + CSS + JS inline, sin build, igual que el resto del repo). Publicada en GitHub Pages: `https://homepoint-admin.dev.ar/pantallaPrecios/`.
+- `index.html` — la página (HTML + CSS + JS inline, sin build, igual que el resto del repo). Publicada en GitHub Pages: `https://home-point-admin.com.ar/pantallaPrecios/`.
 - `android/` — app Android mínima (Java, sin dependencias externas) que abre esa URL a pantalla completa en un WebView y se autoactualiza. `app/` contiene el APK publicado y `version.json`.
 
 No hay login ni Firebase: es una pantalla pública. Diseño **"Góndola"** (elegido entre 3 variantes: Láser, Góndola, Vitrina): el precio aparece como una etiqueta amarilla de góndola, tipografía Archivo condensada (Google Fonts, con respaldo `sans-serif-condensed`), tema claro/oscuro.
@@ -14,7 +14,7 @@ No hay login ni Firebase: es una pantalla pública. Diseño **"Góndola"** (eleg
 ## index.html
 
 ### Datos (Google Sheets)
-- Credenciales: `<script src="../config.js">` → `GOOGLE_SHEETS_CONFIG` de la raíz. **La API key tiene restricción por referer**: solo funciona servida desde `homepoint-admin.dev.ar` (desde `file://` o `localhost` Sheets responde 403). Para probar hay que publicar, o pedir datos con `curl -H "Referer: https://homepoint-admin.dev.ar/"`.
+- Credenciales: `<script src="../config.js">` → `GOOGLE_SHEETS_CONFIG` de la raíz. **La API key tiene restricción por referer**: solo funciona servida desde `home-point-admin.com.ar` (desde `file://` o `localhost` Sheets responde 403). Para probar hay que publicar, o pedir datos con `curl -H "Referer: https://home-point-admin.com.ar/"`.
 - Rango recortado a `:L` con `FORMATTED_VALUE`. Columnas de la hoja `Lista` (mismo mapeo que `Articulos/imprimirEtiqueta.html`):
   - B (`row[1]`): imágenes, lista por comas → se usan la 1ª y la 4ª como respaldo, luego placeholder SVG.
   - C (`row[2]`): código interno (identifica el artículo; **no se muestra**, el usuario pidió quitarlo).

@@ -47,9 +47,9 @@ import androidx.core.content.ContextCompat;
 public class MainActivity extends AppCompatActivity {
 
     /** Pagina que se abre al iniciar. */
-    private static final String URL_APP = "https://home-point-admin.dev.ar/reposicion/";
+    private static final String URL_APP = "https://home-point-admin.com.ar/reposicion/";
     /** Lo de este dominio se abre adentro; el resto va a la app que corresponda. */
-    private static final String HOST_APP = "home-point-admin.dev.ar";
+    private static final String HOST_APP = "home-point-admin.com.ar";
     /** Cada cuanto se busca un APK nuevo mientras la app queda abierta todo el dia. */
     private static final long CHEQUEO_PERIODICO_MS = 15L * 60 * 1000;
 

@@ -4,7 +4,7 @@ App liviana con **dos funciones**: *Buscar artículo* (en qué pedidos está y m
 *Control de pedido* (contar cada unidad del casillero con el lector o la cámara).
 
 - Id: `ar.com.homepoint.control` — convive con "Pedidos Colector" y la app de tablets.
-- **La página se carga desde el sitio**: `https://home-point-admin.dev.ar/control/control.html`.
+- **La página se carga desde el sitio**: `https://home-point-admin.com.ar/control/control.html`.
   Cualquier cambio en `control/control.html` llega solo, sin reinstalar el APK (hace falta
   que el cambio esté publicado en el sitio).
 - Usa los mismos datos de Firebase que `pedidosv2`: un control hecho acá se ve igual en la

@@ -2,7 +2,7 @@
 
 App instalable de **Reposición** para los celulares del depósito y del salón.
 
-La app muestra `https://home-point-admin.dev.ar/reposicion/` desde el sitio publicado, así que
+La app muestra `https://home-point-admin.com.ar/reposicion/` desde el sitio publicado, así que
 **los cambios de la página llegan solos**: si la app estaba abierta, aparece arriba el cartel
 azul *"Hay una versión nueva · Actualizar"* y con un toque se recarga.
 

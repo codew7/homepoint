@@ -45,8 +45,8 @@ import java.nio.charset.StandardCharsets;
  */
 public class MainActivity extends AppCompatActivity {
 
-    private static final String URL_APP = "https://home-point-admin.dev.ar/control/control.html";
-    private static final String HOST_APP = "home-point-admin.dev.ar";
+    private static final String URL_APP = "https://home-point-admin.com.ar/control/control.html";
+    private static final String HOST_APP = "home-point-admin.com.ar";
 
     private WebView web;
     private View panelCarga;

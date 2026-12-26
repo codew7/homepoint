@@ -8,7 +8,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, shell, powerSaveBlocker, native
 const path = require('path');
 
 // Para probar contra un servidor local: set SOUNDBOARD_URL=http://localhost:5500/index.html
-const APP_URL = process.env.SOUNDBOARD_URL || 'https://home-point-admin.dev.ar/SoundBoard/index.html';
+const APP_URL = process.env.SOUNDBOARD_URL || 'https://home-point-admin.com.ar/SoundBoard/index.html';
 const APP_ORIGIN = new URL(APP_URL).origin;
 const ICON = path.join(__dirname, 'build', 'icon.ico');
 const RETRY_MS = 10000;

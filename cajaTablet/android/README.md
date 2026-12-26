@@ -2,7 +2,7 @@
 
 App para la tablet Samsung de 8,7" (Galaxy Tab A7 Lite) que **toma pedidos**.
 Es una ventana que muestra `ingresoTablet.html` desde el sitio publicado
-(`https://home-point-admin.dev.ar/ingresoTablet.html`).
+(`https://home-point-admin.com.ar/ingresoTablet.html`).
 
 ## Qué se actualiza solo y qué no
 

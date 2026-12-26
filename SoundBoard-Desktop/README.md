@@ -1,7 +1,7 @@
 # SoundBoard Showroom — app de escritorio
 
 Programa de Windows (Electron) que abre la app web publicada en
-`https://home-point-admin.dev.ar/SoundBoard/` en su propia ventana.
+`https://home-point-admin.com.ar/SoundBoard/` en su propia ventana.
 
 La app web vive en `homepoint/SoundBoard` y **no usa npm**. Este proyecto es
 una capa aparte: lo único que agrega es lo que la web no puede hacer sola.

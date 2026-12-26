@@ -52,9 +52,9 @@ app en un celular común.
 
 - `index.html` tiene que terminar con `<!-- consulta-precios:completa -->`: la app no acepta una
   descarga sin esa marca.
-- La página se muestra con la dirección `home-point-admin.dev.ar` porque la clave de Google Sheets solo
+- La página se muestra con la dirección `home-point-admin.com.ar` porque la clave de Google Sheets solo
   funciona ahí; los archivos los entrega `PaginaLocal.java` desde el equipo.
-- Las versiones nuevas de la página se bajan de `home-point-admin.dev.ar`, el sitio de las demás apps.
+- Las versiones nuevas de la página se bajan de `home-point-admin.com.ar`, el sitio de las demás apps.
 - La app le pregunta a la página cada 2 s si responde. Si no contesta en unos 12 s se reinicia sola
   (`pulso` en `MainActivity.java`); la suma y los últimos consultados no se pierden.
 - Las fotos las baja `FotosLocales.java` y no la página, porque `homepoint.uno` no habilita CORS.

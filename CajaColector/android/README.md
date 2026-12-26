@@ -2,7 +2,7 @@
 
 App para el colector de datos **Yokoscan TC60** (5,99", 720×1440, Android 14) que **toma pedidos**.
 Es una ventana que muestra `ingresoColector.html` desde el sitio publicado
-(`https://home-point-admin.dev.ar/ingresoColector.html`).
+(`https://home-point-admin.com.ar/ingresoColector.html`).
 Usa la misma lógica que la Caja Tablet (`ingresoTablet.js`) con disposición propia (`ingresoColector.css`).
 
 ## Qué se actualiza solo y qué no
@@ -53,7 +53,7 @@ abajo, junto a Escribir y Buscar. Se guarda en cada equipo; el gatillo sigue and
 
 - **Android (app):** hace falta la APK con permiso de cámara (de la versión 2 en adelante). La primera
   vez Android pregunta si se permite: aceptar.
-- **iPhone / iPad:** no hay app; se abre `https://home-point-admin.dev.ar/ingresoColector.html`
+- **iPhone / iPad:** no hay app; se abre `https://home-point-admin.com.ar/ingresoColector.html`
   en Safari (iOS 16.4 o más nuevo) y se acepta el permiso de cámara.
 - Cada código suma una vez. Para sumar otra unidad del mismo, sacarlo del recuadro un par
   de segundos y volver a mostrarlo, o cargar la cantidad antes.

@@ -33,7 +33,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_JS = BASE_DIR.parent.parent / "pedidosv2" / "config.js"
 SESION_FILE = BASE_DIR / "pedidos_sesion.json"
-REFERER = "https://home-point-admin.dev.ar/"
+REFERER = "https://home-point-admin.com.ar/"
 ESTADOS_PENDIENTES = ("ABIERTO", "CERRADO")
 TIMEOUT = 20
 
