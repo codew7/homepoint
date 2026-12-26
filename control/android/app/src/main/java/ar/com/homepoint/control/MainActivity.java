@@ -4,9 +4,16 @@ import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
@@ -31,9 +38,18 @@ import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * App "Control": solo Buscar articulo y Control de pedido.
@@ -61,6 +77,18 @@ public class MainActivity extends AppCompatActivity {
     private ActivityResultLauncher<String> pedirCamara;
     private LectorColector lector;
 
+    /** Version nueva del APK: se mira al abrir o volver y cada hora en pantalla. */
+    private static final long REVISAR_MS = 60L * 60 * 1000;
+    private final Handler hilo = new Handler(Looper.getMainLooper());
+    private ActualizadorApp actualizador;
+    private final Runnable revisar = new Runnable() {
+        @Override
+        public void run() {
+            actualizador.alVolver();
+            hilo.postDelayed(this, REVISAR_MS);
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -87,6 +115,7 @@ public class MainActivity extends AppCompatActivity {
 
         lector = new LectorColector(this, this::entregarLectura);
         lector.configurar();
+        actualizador = new ActualizadorApp(this);
 
         configurarWebView();
 
@@ -284,16 +313,19 @@ public class MainActivity extends AppCompatActivity {
         /** Abre la app de Pedidos. Para volver a Control: boton Inicio o Recientes. */
         @JavascriptInterface
         public boolean abrirPedidos() {
-            Intent i = intentPedidos();
-            if (i == null) return false;
-            runOnUiThread(() -> {
-                try {
-                    startActivity(i);
-                } catch (ActivityNotFoundException e) {
-                    Toast.makeText(MainActivity.this, "No se pudo abrir Pedidos", Toast.LENGTH_SHORT).show();
-                }
-            });
-            return true;
+            return abrirApp(intentPedidos());
+        }
+
+        /** Apps de HomePoint instaladas: [{id, nombre, icono}], icono como data URL. */
+        @JavascriptInterface
+        public String aplicaciones() {
+            return listarApps().toString();
+        }
+
+        /** Abre una app de la lista anterior. False si no es de HomePoint o ya no esta. */
+        @JavascriptInterface
+        public boolean abrirAplicacion(String id) {
+            return esDeHomePoint(id) && abrirApp(intentApp(id));
         }
     }
 
@@ -304,16 +336,82 @@ public class MainActivity extends AppCompatActivity {
     };
 
     private Intent intentPedidos() {
-        PackageManager pm = getPackageManager();
         for (String paquete : APPS_PEDIDOS) {
-            Intent i = pm.getLaunchIntentForPackage(paquete);
-            if (i != null) {
-                // Tarea propia: queda en Recientes junto a Control y se alterna con un toque.
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                return i;
-            }
+            Intent i = intentApp(paquete);
+            if (i != null) return i;
         }
         return null;
+    }
+
+    // ---------------------------------------------------------------- menu de aplicaciones
+
+    /**
+     * Comienzo del identificador de las apps propias. Una app nueva aparece sola
+     * en el menu si su applicationId empieza con alguno de estos.
+     */
+    private static final String[] PREFIJOS_HOMEPOINT = {
+            "ar.com.homepoint.",
+            "ar.dev.homepoint.",
+            "ar.dev.signhp.",
+    };
+
+    private boolean esDeHomePoint(String paquete) {
+        if (paquete == null || paquete.equals(getPackageName())) return false;
+        for (String p : PREFIJOS_HOMEPOINT) if (paquete.startsWith(p)) return true;
+        return false;
+    }
+
+    private Intent intentApp(String paquete) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(paquete);
+        // Tarea propia: queda en Recientes junto a Control y se alterna con un toque.
+        if (i != null) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        return i;
+    }
+
+    private boolean abrirApp(Intent i) {
+        if (i == null) return false;
+        runOnUiThread(() -> {
+            try {
+                startActivity(i);
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Toast.makeText(this, "No se pudo abrir la aplicaci\u00f3n", Toast.LENGTH_SHORT).show();
+            }
+        });
+        return true;
+    }
+
+    private JSONArray listarApps() {
+        PackageManager pm = getPackageManager();
+        List<ResolveInfo> todas = pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+        // Orden alfabetico, el mismo que usa Android en sus listas.
+        Collections.sort(todas, new ResolveInfo.DisplayNameComparator(pm));
+        JSONArray lista = new JSONArray();
+        Set<String> vistas = new HashSet<>();
+        for (ResolveInfo r : todas) {
+            String paquete = r.activityInfo.packageName;
+            if (!esDeHomePoint(paquete) || !vistas.add(paquete)) continue;
+            try {
+                lista.put(new JSONObject()
+                        .put("id", paquete)
+                        .put("nombre", r.activityInfo.applicationInfo.loadLabel(pm).toString())
+                        .put("icono", iconoDataUrl(r.activityInfo.applicationInfo.loadIcon(pm))));
+            } catch (JSONException ignorado) {
+                // Una app que no se puede describir no frena a las demas.
+            }
+        }
+        return lista;
+    }
+
+    private static String iconoDataUrl(Drawable d) {
+        int lado = 144;
+        Bitmap b = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888);
+        d.setBounds(0, 0, lado, lado);
+        d.draw(new Canvas(b));
+        ByteArrayOutputStream salida = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.PNG, 100, salida);
+        b.recycle();
+        return "data:image/png;base64," + Base64.encodeToString(salida.toByteArray(), Base64.NO_WRAP);
     }
 
     // ---------------------------------------------------------------- barras del sistema
@@ -431,6 +529,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        hilo.removeCallbacks(revisar);
         lector.dejarDeEscuchar();
         if (!webMuerto) web.onPause();
     }
@@ -440,5 +539,14 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         if (!webMuerto) web.onResume();
         lector.escuchar();
+        hilo.removeCallbacks(revisar);
+        hilo.post(revisar);
+    }
+
+    @Override
+    protected void onDestroy() {
+        hilo.removeCallbacksAndMessages(null);
+        actualizador.cerrar();
+        super.onDestroy();
     }
 }

@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+// La firma es la MISMA de la app de Pedidos (misma clave, otro applicationId):
+// se toma de pedidosv2/android y, si no está, de firma.properties de esta
+// carpeta. Ninguno de los dos archivos va al repositorio (ver .gitignore).
+def firma = new Properties()
+def archivoFirma = rootProject.file('../../pedidosv2/android/firma.properties')
+if (!archivoFirma.exists()) archivoFirma = rootProject.file('firma.properties')
+if (archivoFirma.exists()) archivoFirma.withInputStream { firma.load(it) }
+def hayFirma = firma['storeFile'] != null
+
+android {
+    namespace 'ar.dev.homepoint.traspasos'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'ar.dev.homepoint.traspasos'
+        minSdk 24
+        targetSdk 34
+        // Los pasa "SUBIR APK.bat". El versionCode tiene que subir en cada
+        // compilación o Android no deja instalar la nueva encima.
+        versionCode project.hasProperty('appVersionCode') ? appVersionCode.toInteger() : 3
+        versionName project.hasProperty('appVersionName') ? appVersionName.toString() : '1.3'
+    }
+
+    signingConfigs {
+        release {
+            if (hayFirma) {
+                storeFile file(firma['storeFile'])
+                storePassword firma['storePassword']
+                keyAlias firma['keyAlias']
+                keyPassword firma['keyPassword']
+                storeType firma.getProperty('storeType', 'PKCS12')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (hayFirma) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.9.24')
+    implementation 'androidx.core:core:1.13.1'
+}

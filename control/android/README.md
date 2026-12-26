@@ -20,28 +20,27 @@ App liviana con **dos funciones**: *Buscar artículo* (en qué pedidos está y m
   encender y el botón Inicio siempre vuelve a ella. Atrás nunca cierra la app.
   Para mantenimiento (WiFi, volver al launcher original): tocar **Atrás 7 veces seguidas**
   abre los Ajustes de Android (Ajustes → Apps → Apps predeterminadas → App de inicio).
-- **Alternar con Pedidos (pedidosv2)**: en el inicio de Control aparece el botón **Pedidos**
-  (solo si `ar.com.homepoint.pedidos` o `ar.com.homepoint.pedidos.t51` está instalada).
-  Para volver a Control: botón **Inicio** (Control es la app de inicio) o **Recientes**.
+- **Menú Aplicaciones**: el ícono de puntos arriba a la derecha del inicio muestra las apps de
+  HomePoint instaladas en el equipo y las abre. Una app nueva aparece sola si su `applicationId`
+  empieza con `ar.com.homepoint.`, `ar.dev.homepoint.` o `ar.dev.signhp.` (`PREFIJOS_HOMEPOINT`
+  en `MainActivity.java`). Para volver a Control: botón **Inicio** o **Recientes**.
+
+## Publicar una versión nueva de la app
+
+Doble clic en **`SUBIR APK.bat`** (esta carpeta). Calcula el número de versión, compila, verifica
+la firma, sube el APK al release fijo `control-android` de GitHub y deja una copia en el Escritorio.
+
+- Cada equipo revisa al abrir la app y una vez por hora. Si hay versión nueva ofrece
+  **Actualizar**; después Android pide confirmar con **Instalar** (no permite hacerlo en silencio).
+  "Más tarde" la vuelve a ofrecer a las 24 horas.
+- La primera vez, Android pide permitir que Control instale aplicaciones.
+- Solo hace falta si cambia algo de Android (ícono, nombre, lector). Los cambios de
+  `control.html` llegan solos al publicar la web.
 
 ## Firma
 
-- Clave: `C:\Users\alero\android-tools\firma\homepoint-control.jks` (alias `control`).
-  Contraseñas en `android/firma.properties` (copia en `android-tools\firma\control-firma.properties`).
-  Ninguno de los dos va al repositorio.
+- Es la **misma clave de la app de Pedidos** (`pedidosv2/android/firma.properties`, fuera del repositorio).
 - **Si se pierde la clave, los equipos no pueden actualizarse** (hay que desinstalar y reinstalar).
-  Guardar una copia del `.jks` y las contraseñas fuera de esta PC.
-
-## Compilar en esta PC
-
-En Git Bash, dentro de `control/android`:
-
-```bash
-T=/c/Users/alero/android-tools
-export JAVA_HOME="$T/jdk-17.0.21.1+2" ANDROID_HOME="C:/Users/alero/android-tools/sdk"
-echo "sdk.dir=C:/Users/alero/android-tools/sdk" > local.properties
-"$T/gradle-8.7/bin/gradle" --no-daemon assembleRelease
-cp app/build/outputs/apk/release/app-release.apk ../Control.apk
-```
-
-Solo hace falta recompilar si cambia algo de Android (ícono, nombre, lector), no la página.
+- Hasta la versión 1.3 se usaba otra clave (`homepoint-control.jks`) y la app no tenía
+  actualizador: esos equipos necesitan **desinstalar Control e instalar la nueva a mano, una sola
+  vez**, y volver a elegirla como app de inicio. `control/Control.apk` es esa versión vieja.

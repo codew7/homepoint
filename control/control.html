@@ -169,6 +169,14 @@ code, .mono { font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace; font
 .btn-otra-app { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 999px; background: #2b2e35; border: 2px solid #3a3e46; color: #fff; font-weight: 700; font-size: 15px; }
 .btn-otra-app svg { width: 20px; height: 20px; stroke-width: 2.4; }
 .btn-otra-app:active { transform: scale(.97); }
+/* Menu de apps: discreto, solo el icono; la lista se abre en una hoja */
+.btn-apps { margin-left: auto; margin-right: -8px; color: #a9adb5; }
+.btn-otra-app:not([hidden]) + .btn-apps { margin-left: 0; }
+.btn-apps svg { fill: currentColor; stroke: none; width: 24px; height: 24px; }
+.apps-grilla { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 60vh; overflow-y: auto; }
+.apps-grilla button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 4px; border-radius: 16px; min-width: 0; font-size: 14px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.apps-grilla button:active { background: var(--fondo); }
+.apps-grilla img { width: 56px; height: 56px; }
 .inicio-tiles { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; min-height: 0; }
 .tile {
   flex: 1; min-height: 150px; border-radius: 24px; position: relative; overflow: hidden;
@@ -495,6 +503,7 @@ code, .mono { font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace; font
     <img src="icon-192.png" alt="">
     <h2>Control <em>HP</em></h2>
     <button type="button" class="btn-otra-app" id="irAppPedidos" hidden aria-label="Abrir la app de Pedidos"><svg viewBox="0 0 24 24"><path d="M4 8h13l-4-4M20 16H7l4 4"/></svg>Pedidos</button>
+    <button type="button" class="btn-barra btn-apps" id="btnApps" hidden aria-label="Aplicaciones"><svg viewBox="0 0 24 24"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg></button>
   </div>
   <div class="inicio-tiles">
     <button class="tile tile-b" type="button" id="irBuscar">
@@ -597,6 +606,15 @@ code, .mono { font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace; font
       <button type="button" class="btn" id="dlgOk"></button>
       <button type="button" class="btn btn-sec" id="dlgNo"></button>
     </div>
+  </div>
+</div>
+
+<div class="velo" id="apps" aria-hidden="true">
+  <div class="hoja" role="dialog" aria-modal="true" aria-labelledby="appsT">
+    <div class="agarre"></div>
+    <h3 id="appsT">Aplicaciones</h3>
+    <p id="appsS"></p>
+    <div class="apps-grilla" id="appsLista"></div>
   </div>
 </div>
 
@@ -894,6 +912,7 @@ window.__puenteListo = () => { barrasUltimo = ''; avisarBarras(); };
 
 document.querySelectorAll('[data-volver]').forEach(b => b.addEventListener('click', () => volver()));
 function volver() {
+  if (appsCerrar()) return true;
   if (dlgResolver) { dlgCerrar(false); return true; }
   if (ctlQuienResolver) { controlQuienResolver(null); return true; }
   if ($('fin').classList.contains('on')) { salirControl(); return true; }
@@ -927,6 +946,7 @@ function revisarInactividad() {
 // Cierra todo lo que este abierto sin confirmar nada. El avance de un control
 // ya esta guardado: cada lectura se escribe en el momento.
 function volverAlInicio() {
+  appsCerrar();
   dlgCerrar(false);
   celdaCancelar();
   camCerrar();
@@ -961,12 +981,50 @@ $('loginBtn').addEventListener('click', handleLogin);
 $('loginPass').addEventListener('keydown', e => { if (e.key === 'Enter') handleLogin(); });
 $('loginEmail').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginPass').focus(); });
 
-// Alternar con la app de Pedidos (pedidosv2): solo dentro del APK y si esta instalada.
+// Menu "Aplicaciones": las apps de HomePoint instaladas en el equipo. La lista
+// la arma Android (AppControl.aplicaciones) cada vez que se abre, asi una app
+// recien instalada aparece sola.
+function appsAbrir() {
+  let lista = [];
+  try { lista = JSON.parse(window.AppControl.aplicaciones()) || []; } catch (_) {}
+  $('appsS').textContent = lista.length
+    ? 'Para volver a Control, tocá el botón Inicio del equipo.'
+    : 'No hay otras aplicaciones de HomePoint instaladas en este equipo.';
+  $('appsLista').replaceChildren(...lista.map(a => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = a.icono || 'icon-192.png';
+    b.append(img, a.nombre);
+    b.addEventListener('click', () => {
+      let abrio = false;
+      try { abrio = window.AppControl.abrirAplicacion(a.id); } catch (_) {}
+      appsCerrar();
+      if (!abrio) showToast('No se pudo abrir ' + a.nombre);
+    });
+    return b;
+  }));
+  $('apps').classList.add('on');
+  $('apps').setAttribute('aria-hidden', 'false');
+}
+function appsCerrar() {
+  if (!$('apps').classList.contains('on')) return false;
+  $('apps').classList.remove('on');
+  $('apps').setAttribute('aria-hidden', 'true');
+  return true;
+}
+const HAY_MENU_APPS = !!(ES_APP && window.AppControl && window.AppControl.aplicaciones);
+$('btnApps').hidden = !HAY_MENU_APPS;
+$('btnApps').addEventListener('click', appsAbrir);
+$('apps').addEventListener('click', e => { if (e.target === $('apps')) appsCerrar(); });
+
+// APK viejo, sin el menu de arriba: queda el boton directo a Pedidos (pedidosv2).
 // Para volver a Control desde Pedidos: boton Inicio (Control es la app de inicio) o Recientes.
 (() => {
   const nativo = window.AppControl;
   const btn = $('irAppPedidos');
-  try { if (ES_APP && nativo && nativo.hayPedidos && nativo.hayPedidos()) btn.hidden = false; } catch (_) {}
+  try { if (ES_APP && !HAY_MENU_APPS && nativo && nativo.hayPedidos && nativo.hayPedidos()) btn.hidden = false; } catch (_) {}
   btn.addEventListener('click', () => {
     try { if (nativo.abrirPedidos()) return; } catch (_) {}
     btn.hidden = true;
@@ -1198,6 +1256,7 @@ function camOnScan(decodedText, decodedResult) {
 const LECTURA_ECO_MS = 500;
 let lecturaUltima = { texto: '', origen: '', ts: 0 };
 async function lectura(texto, textoUS, origen) {
+  appsCerrar();
   marcarActividad();
   const ahora = Date.now();
   const eco = origen !== lecturaUltima.origen && ahora - lecturaUltima.ts < LECTURA_ECO_MS &&
