@@ -45,6 +45,7 @@ const sharp = require('sharp');
 const { initializeApp, cert } = require('firebase-admin/app');
 const { getDatabase } = require('firebase-admin/database');
 const { cuitDelEmisor } = require('./cuitEmisor');
+const { crearLector } = require('./basePedidos');
 
 // Instalado, la app de bandeja (app/main.js) lanza un motor por cada linea de
 // WhatsApp, con WAS_DATOS apuntando a la carpeta de esa linea
@@ -1412,16 +1413,18 @@ async function textoDePdf(buffer) {
   //   - ningun mensaje con foto o documento guardado (comprobantes), sea de
   //     quien sea: esos siguen su propia regla (DIAS_FOTOS)
   //
-  // Quien es cliente sale de la base de pedidosv2 (lectura publica por REST,
-  // sin clave): los telefonos de los pedidos y de la lista de clientes,
+  // Quien es cliente sale de la base de pedidosv2 (lectura por REST, ver
+  // basePedidos.js): los telefonos de los pedidos y de la lista de clientes,
   // comparados por los ultimos 10 digitos. Leer los ~65.000 pedidos pesa
   // ~75 MB, asi que se hace completo una vez por mes y el resto de los dias
   // solo se piden los pedidos nuevos (por fecha). Queda en clientes-tel.json.
   //
   // Si no se pudo armar la lista, NO se borra nada.
   // -------------------------------------------------------------------
+  const lectorPedidos = crearLector(ARCHIVO_CLAVE);
   async function leerJson(url) {
-    const r = await fetch(url, { signal: AbortSignal.timeout(180000) });
+    const r = await lectorPedidos.pedir(url);
+    if (r.status === 401 || r.status === 403) throw new Error('la clave no tiene permiso en la base de pedidos');
     if (!r.ok) throw new Error('HTTP ' + r.status + ' leyendo pedidos');
     return r.json();
   }

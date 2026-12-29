@@ -163,8 +163,16 @@ actualizacion     aviso de versión nueva (común a todas las PCs)
 arranca esa línea ("Esta línea la usa otro número") para no mezclar datos; si el cambio es a propósito, se
 confirma con **Usar este número**. Lo normal es una línea por PC, pero una PC puede tener dos o tres: cada una
 funciona por separado y, si una falla, las demás siguen. Cada línea tiene **su propia base de pedidos**
-(Envíos y Munro: `pedidos-87064`; Caseros: `homepoint2-pedidos`): tiene que dejar **leer sin clave** y tener
-índice en `timestamp` para `pedidos`. La app lo prueba al guardar y avisa si algo falta.
+(Envíos y Munro: `pedidos-87064`; Caseros: `homepoint2-pedidos`): tiene que darle **permiso de lectura
+a la clave** y tener índice en `timestamp` para `pedidos`. La app lo prueba al guardar y avisa si algo falta.
+
+**Permiso para leer los pedidos** (una sola vez por base, sirve para todas las PCs):
+
+1. Abrir https://console.cloud.google.com/iam-admin/iam?project=pedidos-87064 (y después lo mismo con
+   `homepoint2-pedidos`) con la cuenta que administra el proyecto.
+2. **Otorgar acceso** → en "Principales nuevas", el correo `client_email` que figura en la clave de Firebase
+   (termina en `gserviceaccount.com`).
+3. Rol: **Visualizador de Firebase Realtime Database** (solo lectura) → **Guardar**.
 
 **Dos tipos de línea** (cada línea puede ser de cualquiera de los dos, y se puede cambiar cuando quieras):
 

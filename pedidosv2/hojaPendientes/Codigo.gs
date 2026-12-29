@@ -111,14 +111,16 @@ function intentar(leer) {
 // ÚNICA puerta de salida hacia Firebase: solo lectura. Recibe direcciones, nunca
 // opciones, y el método está fijo en GET, que en Firebase no puede crear, cambiar
 // ni borrar nada. No llamar a UrlFetchApp desde ningún otro lugar.
+// Las dos bases se leen con el permiso de la cuenta de la hoja (ver LEEME.md).
 function soloLeer(direcciones) {
+  var permiso = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
   return UrlFetchApp.fetchAll(direcciones.map(function (url) {
     var whatsapp = url.indexOf(BASE_WHATSAPP + '/') === 0;
     if (!whatsapp && url.indexOf(BASE + '/pedidos.json?') !== 0) throw new Error('Dirección no permitida');
     return {
       url: url,
       method: 'get',
-      headers: whatsapp ? { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } : {},
+      headers: permiso,
       muteHttpExceptions: true
     };
   }));
@@ -130,6 +132,9 @@ function leerPendientes() {
   }));
   var porId = {};
   respuestas.forEach(function (r) {
+    if (r.getResponseCode() === 401 || r.getResponseCode() === 403) {
+      throw new Error('Esta cuenta de Google no tiene permiso en la base de pedidos');
+    }
     if (r.getResponseCode() !== 200) {
       throw new Error('Firebase no permitió leer los pedidos (código ' + r.getResponseCode() + ')');
     }

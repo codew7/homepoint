@@ -18,7 +18,7 @@ En la hoja, **Extensiones** → **Apps Script**:
 3. Volvé al editor (ícono **< >**), abrí `appsscript.json`, borrá todo y pegá el contenido de `appsscript.json`.
 4. Guardá con **Ctrl + S**.
 5. Arriba elegí la función **activar** y tocá **Ejecutar**.
-6. Google pide permisos: **Revisar permisos** → elegí tu cuenta → **Configuración avanzada** → **Ir a...** → **Permitir**. Es tu propio programa. El permiso de Firebase es para leer los comprobantes; Google lo describe de forma amplia, pero el programa solo lee.
+6. Google pide permisos: **Revisar permisos** → elegí tu cuenta → **Configuración avanzada** → **Ir a...** → **Permitir**. Es tu propio programa. El permiso de Firebase es para leer los pedidos y los comprobantes; Google lo describe de forma amplia, pero el programa solo lee.
 7. En la hoja, abrí la pestaña **Información**: las tres lecturas tienen que decir **Correcto**.
 
 Desde ahí se actualiza sola, aunque la computadora esté apagada.
@@ -70,6 +70,7 @@ Aparece en la hoja, al lado de Ayuda, después de recargarla:
 
 La pestaña **Información** muestra el motivo. Si no se pueden leer los pedidos, queda la última lista. Si falla otra lectura, los pedidos se actualizan igual y esas columnas dicen "Sin datos".
 
+- **"Esta cuenta de Google no tiene permiso en la base de pedidos"**: lo mismo que el punto siguiente, pero en el proyecto `pedidos-87064`.
 - **"Esta cuenta de Google no tiene permiso en la base de WhatsApp"**: en https://console.firebase.google.com abrí el proyecto `whatsappsync-e3245` con la cuenta que lo administra → engranaje → **Usuarios y permisos** → **Agregar miembro** → el correo de la cuenta de la hoja, con rol **Lector**.
 - **Falla la lectura de stock**: compartí la planilla de artículos con la cuenta de la hoja, como lector.
 

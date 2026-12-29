@@ -39,6 +39,7 @@ const path = require('path');
 const fs = require('fs');
 const AJUSTES = require('../ajustes');
 const { iniciarActualizador } = require('./actualizador');
+const { crearLector } = require('../basePedidos');
 
 // Una sola copia por PC: esa copia maneja todas las lineas de la PC.
 if (!app.requestSingleInstanceLock()) {
@@ -714,13 +715,14 @@ async function guardarClaveComun() {
   return { ok: true, proyecto: r.clave.project_id };
 }
 
-// La base de pedidos se lee sin clave (como pedidos-87064): tiene que
-// permitir lectura y tener indice en "timestamp".
-async function probarBasePedidos(url) {
+// La base de pedidos se lee con la clave de esta PC (ver ../basePedidos.js):
+// tiene que darle permiso de lectura y tener indice en "timestamp".
+async function probarBasePedidos(url, clave) {
   try {
-    const r = await fetch(url + '/pedidos.json?orderBy=%22timestamp%22&limitToLast=1', { signal: AbortSignal.timeout(20000) });
+    const lector = crearLector(clave);
+    const r = await lector.pedir(url + '/pedidos.json?orderBy=%22timestamp%22&limitToLast=1', 20000);
     if (r.ok) return '';
-    if (r.status === 401 || r.status === 403) return 'La base de pedidos no permite leer sin clave (reglas de esa base).';
+    if (r.status === 401 || r.status === 403) return 'La clave de esta PC no tiene permiso para leer esa base de pedidos. Hay que dárselo en Google Cloud a: ' + lector.correo();
     if (r.status === 400) return 'La base de pedidos no tiene índice en "timestamp" para "pedidos" (reglas de esa base: ".indexOn": ["timestamp"]).';
     if (r.status === 404) return 'No existe esa base de pedidos. Revisá la dirección.';
     return 'La base de pedidos respondió con error ' + r.status + '.';
@@ -759,7 +761,7 @@ async function guardarLinea(datos) {
     if (!RE_URL_BASE.test(pedidosUrl)) return { ok: false, campo: 'pedidosUrl', error: 'La dirección de la base de pedidos no es válida.' };
     if (pedidosUrl === limpiarUrl(AJUSTES.DATABASE_URL)) return { ok: false, campo: 'pedidosUrl', error: 'La base de pedidos no puede ser la misma que la de WhatsApp.' };
     if (!editando || pedidosUrl !== limpiarUrl(editando.cfg.pedidosUrl)) {
-      const problema = await probarBasePedidos(pedidosUrl);
+      const problema = await probarBasePedidos(pedidosUrl, archivoClave(editando));
       if (problema) return { ok: false, campo: 'pedidosUrl', error: problema };
     }
   }
