@@ -73,6 +73,9 @@ if ($LASTEXITCODE -ne 0) {
 
 if ($notas) { [IO.File]::WriteAllText((ArchivoNotas $nueva), $notas, (New-Object Text.UTF8Encoding $false)) }
 
+# Queda tambien en la carpeta "instaladores" del repositorio.
+& (Join-Path $raiz '..\instaladores\guardar.ps1') -Id caja
+
 Final "LISTO. Version $nueva armada (todavia NO se subio)."
 Write-Host "  Instalador: dist\Caja-HomePoint-Setup-$nueva.exe"
 Write-Host ''

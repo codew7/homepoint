@@ -18,7 +18,7 @@ Usa la misma lógica que la Caja Tablet (`ingresoTablet.js`) con disposición pr
 2. Calcula la versión siguiente a la publicada.
 3. Arma la APK firmada y comprueba la firma.
 4. La sube al release fijo **`colector-android`** de GitHub (pre-release, nunca
-   "latest", que es de la Caja de Windows) y deja una copia en el Escritorio.
+   "latest", que es de la Caja de Windows) y deja una copia en la carpeta `instaladores`.
 
 Los colectores revisan al abrir la app y después cada hora: si hay una versión nueva
 muestran "Actualización disponible" → **Actualizar** → **Instalar**.

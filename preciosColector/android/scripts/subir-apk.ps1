@@ -10,8 +10,8 @@
    2. Calcula el numero de version siguiente al ultimo publicado.
    3. Compila la APK firmada con la clave de siempre y verifica la firma.
    4. La sube al release FIJO "precios-colector-android" (pre-release: nunca es el
-      "latest", que es de la Caja HomePoint de Windows) y deja una copia en el
-      Escritorio.
+      "latest", que es de la Caja HomePoint de Windows) y deja una copia en
+      la carpeta instaladores.
 
  Desde ese momento, cada colector con la app la ofrece para instalar (revisa
  al abrirse y despues una vez por hora).
@@ -134,8 +134,8 @@ if ($certs -notmatch $firmaEsperada) { Falla 'La APK no tiene la firma de siempr
 Ok 'APK armada y firmada con la clave de siempre'
 
 $nombreApk = "ConsultaPrecios-$codigo.apk"
-$copia = Join-Path ([Environment]::GetFolderPath('Desktop')) $nombreApk
-Copy-Item $apk $copia -Force
+# Queda tambien en la carpeta "instaladores" del repositorio.
+& (Join-Path $android '..\..\instaladores\guardar.ps1') -Id consultaprecios -Archivo $apk -Version $codigo
 
 # --------------------------------------------------------------- 4. subir ---
 Titulo '4. Subiendo a GitHub'
@@ -171,7 +171,7 @@ Write-Host "    LISTO. Version $nombreVersion publicada." -ForegroundColor Green
 Write-Host '  ===============================================================' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Los colectores la ofrecen la proxima vez que se abre la app (o en menos de una hora).'
-Write-Host "  Copia en el Escritorio: $nombreApk"
+Write-Host "  Copia en la carpeta instaladores: $nombreApk"
 Write-Host "  https://github.com/$repo/releases/tag/$tag"
 Write-Host ''
 Read-Host '  Enter para cerrar'

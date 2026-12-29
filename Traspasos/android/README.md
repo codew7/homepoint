@@ -6,7 +6,7 @@ solos al publicar la web; esta carpeta solo se toca para cambios de Android.
 ## Publicar una versión nueva
 
 Doble clic en **`SUBIR APK.bat`**: calcula el número de versión, compila, verifica la firma, sube el
-APK al release fijo `traspasos-android` de GitHub y deja una copia en el Escritorio.
+APK al release fijo `traspasos-android` de GitHub y deja una copia en la carpeta `instaladores`.
 
 Cada celular revisa al abrir la app y una vez por hora. Si hay versión nueva ofrece **Actualizar**;
 "Más tarde" la vuelve a ofrecer a las 24 horas. La primera vez, Android pide permitir que

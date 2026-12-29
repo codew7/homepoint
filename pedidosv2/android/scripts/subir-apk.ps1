@@ -10,7 +10,8 @@
    2. Calcula el numero de version siguiente al ultimo publicado.
    3. Compila la APK firmada con la clave de siempre y verifica la firma.
    4. La sube al release FIJO "pedidos-android" (pre-release: nunca es el
-      "latest", que es de la Caja HomePoint) y deja una copia en el Escritorio.
+      "latest", que es de la Caja HomePoint) y deja una copia en la carpeta
+      instaladores.
 
  Desde ese momento, cada telefono con la app la ofrece para instalar la
  proxima vez que se abre (como mucho una vez por hora).
@@ -128,8 +129,8 @@ if ($certs -notmatch $firmaEsperada) { Falla 'La APK no tiene la firma de siempr
 Ok 'APK armada y firmada con la clave de siempre'
 
 $nombreApk = "PedidosHomePoint-$codigo.apk"
-$copia = Join-Path ([Environment]::GetFolderPath('Desktop')) $nombreApk
-Copy-Item $apk $copia -Force
+# Queda tambien en la carpeta "instaladores" del repositorio.
+& (Join-Path $android '..\..\instaladores\guardar.ps1') -Id pedidos -Archivo $apk -Version $codigo
 
 # --------------------------------------------------------------- 4. subir ---
 Titulo '4. Subiendo a GitHub'
@@ -165,7 +166,7 @@ Write-Host "    LISTO. Version $nombreVersion publicada." -ForegroundColor Green
 Write-Host '  ===============================================================' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Los telefonos la ofrecen la proxima vez que se abre la app.'
-Write-Host "  Copia en el Escritorio: $nombreApk"
+Write-Host "  Copia en la carpeta instaladores: $nombreApk"
 Write-Host "  https://github.com/$repo/releases/tag/$tag"
 Write-Host ''
 Read-Host '  Enter para cerrar'

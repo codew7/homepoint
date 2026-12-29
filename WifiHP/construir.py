@@ -116,6 +116,9 @@ def main():
     paso("Icono"); generar_icono()
     paso("PyInstaller"); pyinstaller()
     paso("Instalador"); instalador()
+    # Queda tambien en la carpeta "instaladores" del repositorio (si falla, solo avisa).
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                    str(AQUI.parent / "instaladores" / "guardar.ps1"), "-Id", "wifi"])
     print(f"\nListo: {SALIDA}")
 
 

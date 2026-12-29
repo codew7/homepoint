@@ -28,7 +28,7 @@ App liviana con **dos funciones**: *Buscar artículo* (en qué pedidos está y m
 ## Publicar una versión nueva de la app
 
 Doble clic en **`SUBIR APK.bat`** (esta carpeta). Calcula el número de versión, compila, verifica
-la firma, sube el APK al release fijo `control-android` de GitHub y deja una copia en el Escritorio.
+la firma, sube el APK al release fijo `control-android` de GitHub y deja una copia en la carpeta `instaladores`.
 
 - Cada equipo revisa al abrir la app y una vez por hora. Si hay versión nueva ofrece
   **Actualizar**; después Android pide confirmar con **Instalar** (no permite hacerlo en silencio).

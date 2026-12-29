@@ -13,7 +13,8 @@
       "latest", que es de la Caja HomePoint de Windows) con dos nombres:
         Reposicion-<n>.apk -> lo lee el actualizador de la app
         Reposicion.apk     -> link fijo del boton "Descargar la app" de la pagina
-      y deja una copia en el Escritorio.
+      y deja una copia en la carpeta
+      instaladores.
 
  Desde ese momento, cada celular con la app la ofrece para instalar.
 
@@ -135,8 +136,8 @@ if ($certs -notmatch $firmaEsperada) { Falla 'La APK no tiene la firma de siempr
 Ok 'APK armada y firmada con la clave de siempre'
 
 $nombreApk = "Reposicion-$codigo.apk"
-$copia = Join-Path ([Environment]::GetFolderPath('Desktop')) $nombreApk
-Copy-Item $apk $copia -Force
+# Queda tambien en la carpeta "instaladores" del repositorio.
+& (Join-Path $android '..\..\instaladores\guardar.ps1') -Id reposicion -Archivo $apk -Version $codigo
 
 # --------------------------------------------------------------- 4. subir ---
 Titulo '4. Subiendo a GitHub'
@@ -180,7 +181,7 @@ Write-Host "    LISTO. Version $nombreVersion publicada." -ForegroundColor Green
 Write-Host '  ===============================================================' -ForegroundColor Green
 Write-Host ''
 Write-Host '  Los celulares con la app la ofrecen la proxima vez que se abre (o en menos de 15 minutos).'
-Write-Host "  Copia en el Escritorio: $nombreApk"
+Write-Host "  Copia en la carpeta instaladores: $nombreApk"
 Write-Host "  https://github.com/$repo/releases/tag/$tag"
 Write-Host ''
 Read-Host '  Enter para cerrar'

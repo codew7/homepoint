@@ -263,6 +263,10 @@ async function avisarPorFirebase(version, notas) {
     fallar('latest.yml no corresponde a la versión ' + version + '.');
   }
 
+  // Queda tambien en la carpeta "instaladores" del repositorio (si falla, solo avisa)
+  require('child_process').spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+    path.join(DIR, '..', 'instaladores', 'guardar.ps1'), '-Id', 'whatsappsync', '-Archivo', exe, '-Version', version], { stdio: 'inherit' });
+
   // 3. Subir a GitHub
   paso('Subiendo a GitHub (puede tardar unos minutos)...');
   const titulo = 'WhatsAppSync ' + version + ' (actualizaciones automáticas)';

@@ -132,5 +132,8 @@ if __name__ == "__main__":
         crear_icono()
     paso("PyInstaller")
     pyinstaller()
+    # Queda tambien en la carpeta "instaladores" del repositorio (si falla, solo avisa).
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                    str(AQUI.parent / "instaladores" / "guardar.ps1"), "-Id", "verificador"])
     exe = DIST / f"{NOMBRE}.exe"
     print(f"\nListo: {exe} ({exe.stat().st_size / 1e6:.0f} MB)")

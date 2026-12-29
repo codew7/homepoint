@@ -203,6 +203,9 @@ def main():
     paso("Recursos"); preparar_recursos()
     paso("PyInstaller"); pyinstaller()
     paso("Instalador"); instalador()
+    # Queda tambien en la carpeta "instaladores" del repositorio (si falla, solo avisa).
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                    str(RAIZ.parent / "instaladores" / "guardar.ps1"), "-Id", "cotizador"])
     print(f"\nListo: {SALIDA}")
 
 

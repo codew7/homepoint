@@ -17,7 +17,7 @@ Es una ventana que muestra `ingresoTablet.html` desde el sitio publicado
 2. Calcula la versión siguiente a la publicada.
 3. Arma la APK firmada y comprueba la firma.
 4. La sube al release fijo **`caja-tablet-android`** de GitHub (pre-release, nunca
-   "latest", que es de la Caja de Windows) y deja una copia en el Escritorio.
+   "latest", que es de la Caja de Windows) y deja una copia en la carpeta `instaladores`.
 
 Las tablets revisan al abrir la app y después cada hora: si hay una versión nueva
 muestran "Actualización disponible" → **Actualizar** → **Instalar**.

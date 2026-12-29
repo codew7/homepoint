@@ -20,8 +20,8 @@ Lo que agrega la app sobre la página:
 Doble clic en **`SUBIR APK.bat`** (en esta carpeta). Arma la APK en la PC, verifica que tenga la
 firma de siempre (la misma clave que la app de Pedidos: toma `pedidosv2/android/firma.properties`)
 y la sube al release fijo **reposicion-apk** como `Reposicion-<n>.apk` (para el actualizador) y
-`Reposicion.apk` (link fijo del botón *Descargar la app* de la página). Deja una copia en el
-Escritorio.
+`Reposicion.apk` (link fijo del botón *Descargar la app* de la página). Deja una copia en la
+carpeta `instaladores`.
 
 El release está marcado como *pre-release* a propósito: así nunca figura como "último release".
 El workflow *APK Reposicion* de GitHub Actions quedó solo manual.

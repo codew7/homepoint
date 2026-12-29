@@ -62,6 +62,9 @@ if ($LASTEXITCODE -ne 0) {
 
 if ($notas) { [IO.File]::WriteAllText((ArchivoNotas $nueva), $notas, (New-Object Text.UTF8Encoding $false)) }
 
+# Queda tambien en la carpeta "instaladores" del repositorio.
+& (Join-Path $raiz '..\instaladores\guardar.ps1') -Id lector
+
 Final "LISTO. Version $nueva armada (todavia NO se subio)."
 Write-Host "  Instalador: dist\Lector-HomePoint-Setup-$nueva.exe"
 Write-Host ''

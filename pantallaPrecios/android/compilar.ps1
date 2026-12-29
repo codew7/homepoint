@@ -40,4 +40,7 @@ $json = [ordered]@{
 # UTF-8 sin BOM (el BOM rompe el JSON en Android)
 [IO.File]::WriteAllText((Join-Path $destino 'version.json'), ($json | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 
+# Queda tambien en la carpeta "instaladores" del repositorio.
+& (Join-Path $proyecto '..\..\instaladores\guardar.ps1') -Id pantalla
+
 Write-Host "Listo: pantallaPrecios/app/HomePointPrecios.apk (versión $name, código $code)"

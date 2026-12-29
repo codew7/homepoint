@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="googlebot" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>Instaladores</title>
+  <link rel="icon" href="faviconnegro.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!--
+    Instaladores: la última versión de cada aplicación, para Windows y Android.
+
+    La lista de aplicaciones está en instaladores/catalogo.json. La versión, la
+    fecha y el enlace NO se escriben a mano: se leen de GitHub Releases (donde
+    publica cada SUBIR), así la página está al día sin tocarla. La única
+    excepción es Pantalla de precios, que se publica en este mismo sitio.
+
+    GitHub permite 60 consultas por hora sin clave: lo leído se guarda 5 minutos
+    en el navegador y, si GitHub no responde, se muestra lo último guardado.
+  -->
+  <script src="puntoVenta.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+  <style>
+    :root {
+      --bg: #f4f5f7; --surface: #fff; --line: #dde0e5; --line-2: #eceef1;
+      --ink: #1a1c20; --ink-2: #43464e; --ink-3: #6e7178;
+      --pos: #17181c; --pos-2: #202228; --pos-3: #292b32; --pos-line: #33353c; --pos-ink: #b0b3ba;
+      --violeta: #6c4eb6; --violeta-2: #5b3fa3; --violeta-ring: rgba(108, 78, 182, .35);
+      --media: #8f4f06; --media-soft: #fdf1de;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink);
+      font: 15px/1.45 "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+    }
+    :focus-visible { outline: 3px solid var(--violeta-ring); outline-offset: 2px; }
+
+    .cab { background: var(--pos); color: #fff; }
+    .cab-in { max-width: 960px; margin: 0 auto; padding: 16px 24px; display: flex; align-items: center; gap: 16px; }
+    .cab img { height: 26px; }
+    .cab h1 { margin: 0 auto 0 0; padding-left: 16px; border-left: 1px solid var(--pos-line); font-size: 17px; font-weight: 600; }
+    .btn-cab {
+      height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--pos-line);
+      background: var(--pos-2); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-cab:hover { background: var(--pos-3); }
+    .btn-cab:disabled { color: var(--pos-ink); cursor: default; }
+
+    main { max-width: 960px; margin: 0 auto; padding: 24px 24px 64px; }
+    .aviso { margin: 0 0 20px; padding: 12px 16px; border-radius: 12px; background: var(--media-soft); color: var(--media); }
+    section + section { margin-top: 36px; }
+    h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+    .ayuda { margin: 4px 0 14px; color: var(--ink-3); max-width: 68ch; }
+
+    .lista { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+    .app { display: grid; grid-template-columns: minmax(0, 1fr) 190px 132px; align-items: center; gap: 20px; padding: 16px 20px; }
+    .app + .app { border-top: 1px solid var(--line-2); }
+    .app h3 { margin: 0; font-size: 15px; font-weight: 650; }
+    .app p { margin: 2px 0 0; color: var(--ink-3); font-size: 14px; }
+    .version { color: var(--ink-2); font-size: 14px; }
+    .version b { display: block; color: var(--ink); font-weight: 600; }
+    .bajar {
+      display: flex; align-items: center; justify-content: center; height: 44px; border-radius: 10px;
+      background: var(--violeta); color: #fff; font-weight: 600; text-decoration: none;
+    }
+    .bajar:hover { background: var(--violeta-2); }
+    .cargando { padding: 48px 0; text-align: center; color: var(--ink-3); }
+
+    @media (max-width: 680px) {
+      .cab-in { padding: 14px 16px; gap: 12px; }
+      .cab h1 { padding-left: 12px; }
+      main { padding: 20px 16px 48px; }
+      .app { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px; }
+      .version b { display: inline; }
+      .version b::after { content: " · "; font-weight: 400; }
+    }
+  </style>
+</head>
+<body>
+  <header class="cab">
+    <div class="cab-in">
+      <img src="logoblanco.png" alt="HomePoint">
+      <h1>Instaladores</h1>
+      <button class="btn-cab" id="actualizar" type="button" disabled>Actualizar</button>
+    </div>
+  </header>
+
+  <main>
+    <p class="aviso" id="aviso" role="status" hidden></p>
+    <p class="cargando" id="cargando">Buscando las últimas versiones…</p>
+    <div id="secciones"></div>
+  </main>
+
+  <script>
+  (function () {
+    'use strict';
+
+    const API = 'https://api.github.com/repos/codew7/homepoint/releases?per_page=100&page=';
+    const CACHE = 'hpInstaladores';
+    const CACHE_MS = 5 * 60 * 1000;
+    const $ = id => document.getElementById(id);
+
+    const EQUIPOS = [
+      { id: 'windows', titulo: 'Para Windows',
+        ayuda: 'Descargá el archivo y abrilo en la PC. Si Windows muestra un aviso azul, tocá «Más información» y «Ejecutar de todas formas».' },
+      { id: 'android', titulo: 'Para Android',
+        ayuda: 'Abrí esta página desde el celular, la tablet o el colector, descargá el archivo y tocá «Instalar». La primera vez, Android pide permiso para instalar aplicaciones.' }
+    ];
+    // En un celular lo que se busca es lo de Android: va primero.
+    if (/Android/i.test(navigator.userAgent)) EQUIPOS.reverse();
+
+    // ------------------------------------------------------------- versiones
+    const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // "Control-{v}.apk" -> saca la versión del nombre del archivo publicado
+    const patronDe = plantilla => new RegExp('^' + plantilla.split('{v}').map(escRe).join('(\\d+(?:\\.\\d+)*)') + '$');
+    function comparar(a, b) {
+      const x = a.split('.').map(Number), y = b.split('.').map(Number);
+      for (let i = 0; i < Math.max(x.length, y.length); i++) {
+        if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+      }
+      return 0;
+    }
+
+    async function pedirJson(url, opciones) {
+      const r = await fetch(url, opciones);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }
+
+    async function leerReleases() {
+      const todos = [];
+      for (let p = 1; p <= 10; p++) {
+        const lote = await pedirJson(API + p, { cache: 'no-store' });
+        for (const r of lote) {
+          todos.push({ tag: r.tag_name, archivos: (r.assets || []).filter(a => a.state === 'uploaded')
+            .map(a => ({ nombre: a.name, url: a.browser_download_url, bytes: a.size, fecha: a.updated_at })) });
+        }
+        if (lote.length < 100) break;
+      }
+      return todos;
+    }
+
+    function leerCache() {
+      try { return JSON.parse(localStorage.getItem(CACHE)) || null; } catch (e) { return null; }
+    }
+
+    async function releases(forzar) {
+      const c = leerCache();
+      if (c && !forzar && Date.now() - c.t < CACHE_MS) return { datos: c.datos };
+      try {
+        const datos = await leerReleases();
+        try { localStorage.setItem(CACHE, JSON.stringify({ t: Date.now(), datos })); } catch (e) { /* sin lugar */ }
+        return { datos };
+      } catch (e) {
+        if (c) return { datos: c.datos, viejo: c.t };
+        return { datos: [], error: true };
+      }
+    }
+
+    async function publicado(app, lista) {
+      if (app.versionJson) {
+        try {
+          const v = await pedirJson(app.versionJson, { cache: 'no-store' });
+          return { version: v.versionName, url: app.origen, nombre: app.archivo.replace('{v}', v.versionName) };
+        } catch (e) { return null; }
+      }
+      const patron = patronDe(app.archivo);
+      const esSuyo = app.tag ? t => t === app.tag : t => new RegExp(app.tagPatron).test(t);
+      let mejor = null;
+      for (const r of lista) {
+        if (!esSuyo(r.tag)) continue;
+        for (const a of r.archivos) {
+          const m = patron.exec(a.nombre);
+          if (m && (!mejor || comparar(m[1], mejor.version) > 0)) mejor = { version: m[1], ...a };
+        }
+      }
+      return mejor;
+    }
+
+    // -------------------------------------------------------------- pantalla
+    function el(tipo, clase, texto) {
+      const n = document.createElement(tipo);
+      if (clase) n.className = clase;
+      if (texto != null) n.textContent = texto;
+      return n;
+    }
+    const fecha = iso => new Date(iso).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' });
+    const peso = b => b >= 1048576 ? Math.round(b / 1048576) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+
+    function fila(app, pub, sinDatos) {
+      const li = el('li', 'app');
+      const info = el('div');
+      info.append(el('h3', '', app.nombre));
+      info.append(el('p', '', app.descripcion + (app.actualiza === 'sola' ? ' Una vez instalada, se actualiza desde la misma app.' : '')));
+      li.append(info);
+
+      const ver = el('div', 'version');
+      if (pub) {
+        ver.append(el('b', '', 'Versión ' + pub.version));
+        ver.append([pub.fecha && fecha(pub.fecha), pub.bytes && peso(pub.bytes)].filter(Boolean).join(', '));
+      } else {
+        ver.textContent = sinDatos ? 'No se pudo consultar' : 'Todavía no está publicada';
+      }
+      li.append(ver);
+
+      if (pub) {
+        const a = el('a', 'bajar', 'Descargar');
+        a.href = pub.url;
+        a.setAttribute('download', pub.nombre);
+        a.setAttribute('aria-label', 'Descargar ' + app.nombre + ', versión ' + pub.version);
+        li.append(a);
+      }
+      return li;
+    }
+
+    let cargando = false;
+    async function cargar(forzar) {
+      if (cargando) return;
+      cargando = true;
+      const boton = $('actualizar');
+      boton.disabled = true; boton.textContent = 'Buscando…';
+      try {
+        const [cat, rel] = await Promise.all([pedirJson('instaladores/catalogo.json', { cache: 'no-store' }), releases(forzar)]);
+        const pubs = await Promise.all(cat.apps.map(a => publicado(a, rel.datos)));
+        const destino = document.createDocumentFragment();
+        for (const eq of EQUIPOS) {
+          const s = el('section');
+          s.append(el('h2', '', eq.titulo), el('p', 'ayuda', eq.ayuda));
+          const ul = el('ul', 'lista');
+          cat.apps.forEach((a, i) => { if (a.equipo === eq.id) ul.append(fila(a, pubs[i], rel.error)); });
+          s.append(ul);
+          destino.append(s);
+        }
+        $('secciones').replaceChildren(destino);
+        const aviso = $('aviso');
+        aviso.hidden = !(rel.viejo || rel.error);
+        aviso.textContent = rel.viejo
+          ? 'No se pudo consultar GitHub. Se muestran las versiones del ' + new Date(rel.viejo).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + '.'
+          : 'No se pudo consultar GitHub. Revisá internet y tocá «Actualizar» en unos minutos.';
+      } catch (e) {
+        console.error(e);
+        $('aviso').hidden = false;
+        $('aviso').textContent = 'No se pudo cargar la lista. Revisá internet y tocá «Actualizar».';
+      } finally {
+        $('cargando').hidden = true;
+        boton.disabled = false; boton.textContent = 'Actualizar';
+        cargando = false;
+      }
+    }
+    $('actualizar').addEventListener('click', () => cargar(true));
+
+    // ---------------------------------------------------------------- acceso
+    firebase.initializeApp(firebaseConfig);
+    let iniciado = false;
+    firebase.auth().onAuthStateChanged(u => {
+      if (!u) { location.href = 'login.html?redirect=' + encodeURIComponent(location.href); return; }
+      if (!iniciado) { iniciado = true; cargar(false); }
+    });
+  })();
+  </script>
+</body>
+</html>
