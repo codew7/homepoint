@@ -292,6 +292,16 @@
       z-index: 30;
     }
 
+    /* Flecha "volver": con un pedido en pantalla (ver NAVEGACION en el JS).
+       La lista de pendientes tiene la suya en su cabecera. */
+    .header .header-volver { display: none; flex: none; margin-right: -6px; color: var(--on-g); }
+    .header-volver .ic { stroke-width: 2; }
+    body.nav-pedido:not(.en-lista) .header-volver { display: flex; width: 40px; padding: 0; }
+    /* En el telefono ocupa el lugar del logo: el nombre necesita ese ancho. */
+    @media (max-width: 600px) {
+      .header .header-volver { margin-right: 0; }
+      body.nav-pedido:not(.en-lista) .header-brand { display: none; }
+    }
     .header-brand {
       display: flex;
       align-items: center;
@@ -3922,8 +3932,8 @@
     }
     .pp-descuento { color: var(--bad); opacity: 1; }
     /* Cliente que ya compro: estrella en contorno (recurrente) o rellena
-       (principal). Pegada al nombre: es un dato de la persona, no del pedido. */
-    .pp-cliente { flex: none; display: inline-flex; margin-left: -3px; color: var(--ink-4); }
+       (principal). Delante del nombre y pegada a el: es un dato de la persona, no del pedido. */
+    .pp-cliente { flex: none; display: inline-flex; margin-right: -3px; color: var(--ink-4); }
     .pp-cliente svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
     .pp-cliente.is-principal { color: var(--warn); }
     .pp-cliente.is-principal svg { fill: currentColor; }
@@ -7289,6 +7299,7 @@
 
   <!-- TOPBAR -->
   <header class="header">
+    <button type="button" class="header-btn header-btn--icon header-volver" id="btnVolver" title="Volver" aria-label="Volver"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"></path><path d="M11 6l-6 6 6 6"></path></svg></button>
     <div class="header-brand" id="headerBrand" style="cursor:pointer" title="Volver al inicio">
       <img class="brand-logo" src="../logoblanco.png" alt="HomePoint" width="500" height="87">
       <div class="brand-mark"><img src="faviconblanco.png" alt="Logo"></div>
@@ -8705,6 +8716,13 @@
     // Estado global
     let pedidoActual = null;
     let pedidoId = null;
+    let pedidoCarga = 0;       // numero de la ultima carga: descarta respuestas viejas
+    // Pantallas por las que se paso, para la flecha de volver (ver NAVEGACION).
+    // Cada una: { t: 'inicio' } | { t: 'lista' } | { t: 'pedido', id }
+    let navActual = { t: 'inicio' };
+    let navPila = [];
+    let navSincTimer = null;
+    let navRetrocediendo = false;
     let sheetsData = {};       // { codigo: { imagen, nombre, codigoBarras } }
     let sheetsAllItems = [];   // Lista completa para agregar articulos
     // Indice inverso codigo de barras -> [codigos de producto]. Un mismo codigo de
@@ -8968,6 +8986,8 @@
     const HTML_BIENVENIDA = '<div class="ini" id="inicio"></div>';
 
     function resetView() {
+      pedidoCarga++;
+      navReiniciar();
       if (document.body.classList.contains('en-lista')) cerrarPanelPedidos();
       histSincronizar();
       controlCerrar();
@@ -9002,6 +9022,85 @@
     document.getElementById('headerBrand').addEventListener('click', resetView);
 
     // ==========================================
+    // NAVEGACION: VOLVER A LA PANTALLA ANTERIOR
+    // ==========================================
+    // Inicio, lista de pendientes y cada pedido son pantallas. Al entrar a una
+    // se apila la que se deja; las flechas (header y lista) y el "atras" del
+    // navegador o de la tablet vuelven a ella. Ir al inicio vacia la pila.
+    const NAV_MAX = 30;
+
+    function navIr(destino) {
+      if (destino.t === navActual.t && destino.id === navActual.id) return;
+      navPila.push(navActual);
+      if (navPila.length > NAV_MAX) navPila.shift();
+      navActual = destino;
+      navPintar();
+    }
+
+    function navReiniciar() {
+      navPila = [];
+      navActual = { t: 'inicio' };
+      navPintar();
+    }
+
+    // navActual se cambia antes de abrir la pantalla: asi el navIr() de
+    // cargarPedido() o abrirPanelPedidos() no vuelve a apilar.
+    function navVolver() {
+      const destino = navPila.pop();
+      if (!destino || destino.t === 'inicio') { resetView(); return; }
+      navActual = destino;
+      navPintar();
+      if (destino.t === 'lista') { controlCerrar(); abrirPanelPedidos(); }
+      // Sigue cargado debajo de la lista: alcanza con destaparlo.
+      else if (destino.id === pedidoId && pedidoActual && pedidoActual.id === pedidoId) cerrarPanelPedidos();
+      else cargarPedido(destino.id);
+    }
+
+    function navPintar() {
+      document.body.classList.toggle('nav-pedido', navActual.t === 'pedido');
+      const previa = navPila.length ? navPila[navPila.length - 1].t : 'inicio';
+      const texto = previa === 'lista' ? 'Volver a pedidos pendientes'
+                  : previa === 'inicio' ? 'Volver al inicio'
+                  : navActual.t === 'lista' ? 'Volver al pedido' : 'Volver al pedido anterior';
+      ['btnVolver', 'pedidosPanelClose'].forEach(id => {
+        const btn = document.getElementById(id);
+        btn.title = texto;
+        btn.setAttribute('aria-label', texto);
+      });
+      clearTimeout(navSincTimer);
+      navSincTimer = setTimeout(navSincronizar, 0);
+    }
+
+    // Mientras haya adonde volver se mantiene una sola entrada extra en el
+    // historial del navegador, que es la que consume el "atras" del equipo.
+    function navSincronizar() {
+      if (navRetrocediendo) return;
+      const hay = !!(history.state && history.state.atras);
+      if (navPila.length && !hay) history.pushState({ atras: true }, '');
+      else if (!navPila.length && hay) { navRetrocediendo = true; history.back(); }
+    }
+
+    // Hay un panel o modal encima de la pantalla actual.
+    function navTapado() {
+      const btn = document.getElementById(navActual.t === 'lista' ? 'pedidosPanelClose' : 'btnVolver');
+      const r = btn.getBoundingClientRect();
+      const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !el || !btn.contains(el);
+    }
+
+    window.addEventListener('popstate', () => {
+      if (navRetrocediendo) navRetrocediendo = false;
+      else if (!(history.state && history.state.atras) && navPila.length) {
+        if (controlAbierto()) controlCerrar();
+        else if (!navTapado()) navVolver();
+      }
+      navSincronizar();
+    });
+    // Tras recargar se arranca sin pantallas anteriores.
+    if (history.state && history.state.atras) history.replaceState(null, '');
+    document.getElementById('btnVolver').addEventListener('click', navVolver);
+
+    // ==========================================
     // ESCANEO QR
     // ==========================================
     const qrContainer = document.getElementById('qr-reader-container');
@@ -9029,6 +9128,7 @@
       if (document.body.classList.contains('en-lista')) cerrarPanelPedidos();
       const ok = (pedidoId === id && pedidoActual) ? true : await cargarPedido(id);
       if (!ok || pedidoId !== id || !pedidoActual) return;
+      navIr({ t: 'pedido', id: id });
       if (pedidoActual.status === 'CANCELADO') { showToast('El pedido está cancelado'); return; }
       if (!controlItems(pedidoActual).length) { showToast('El pedido no tiene artículos para controlar'); return; }
       controlAbrir();
@@ -9083,6 +9183,8 @@
     // CARGAR PEDIDO DESDE FIREBASE
     // ==========================================
     async function cargarPedido(id) {
+      const carga = ++pedidoCarga;
+      navIr({ t: 'pedido', id: id });
       if (document.body.classList.contains('en-lista')) cerrarPanelPedidos();
       controlCerrar();
       histSincronizar();
@@ -9116,7 +9218,10 @@
       await cargarSheets();
 
       try {
+        if (carga !== pedidoCarga) return;
         const snap = await conTimeout(() => db.ref('pedidos/' + id).once('value'));
+        // Mientras llegaba se volvio atras o se abrio otro pedido.
+        if (carga !== pedidoCarga) return;
         const pedido = snap.val();
 
         if (!pedido) {
@@ -9154,6 +9259,7 @@
         return true;
       } catch (err) {
         console.error('Error cargando pedido:', err);
+        if (carga !== pedidoCarga) return;
         mainContent.innerHTML = '<div class="error-screen"><div class="error-icon">&#9888;</div>' +
           '<p>' + (err.esTimeout ? 'Sin conexion con el servidor' : 'Error al cargar: ' + escapeHtml(err.message || '')) + '</p>' +
           '<button type="button" class="btn-reintentar" onclick="reintentarCargarPedido()">Reintentar</button></div>';
@@ -11691,17 +11797,13 @@
     const enListaPedidos = () => pedidosPanel.classList.contains('active');
 
     // La lista es una pantalla mas: reemplaza al inicio o al pedido abierto,
-    // que sigue cargado debajo. Suma una entrada al historial del navegador
-    // para que "atras" (tambien el de la tablet) vuelva en vez de salir.
+    // que sigue cargado debajo. Volver: ver NAVEGACION.
     function abrirPanelPedidos() {
+      navIr({ t: 'lista' });
       if (!enListaPedidos()) {
         pedidosPanel.classList.add('active');
         document.body.classList.add('en-lista');
         document.getElementById('btnPedidos').setAttribute('aria-current', 'page');
-        const destino = document.body.classList.contains('con-pedido') ? 'Volver al pedido' : 'Volver al inicio';
-        pedidosVolver.title = destino;
-        pedidosVolver.setAttribute('aria-label', destino);
-        if (!(history.state && history.state.lista)) history.pushState({ lista: true }, '');
       }
       cargarPedidosPendientes();
     }
@@ -11709,9 +11811,6 @@
       if (enListaPedidos() && ppVivo) pedidosPanelList.scrollTo({ top: 0, behavior: 'smooth' });
       else abrirPanelPedidos();
     });
-    window.addEventListener('popstate', () => { if (enListaPedidos()) cerrarPanelPedidos(); });
-    // Tras recargar con la lista abierta se arranca en el inicio.
-    if (history.state && history.state.lista) history.replaceState(null, '');
 
     // Hay algo abierto encima de la lista (historial, notas, un modal...).
     function algoSobreLista() {
@@ -11726,7 +11825,6 @@
       pedidosPanel.classList.remove('active');
       document.body.classList.remove('en-lista');
       document.getElementById('btnPedidos').removeAttribute('aria-current');
-      if (history.state && history.state.lista) history.back();
       ppNotaCerrar();
       ppRotSalir();
       ppDesuscribir();
@@ -11736,7 +11834,7 @@
       if (window.pantallaInicio) window.pantallaInicio.mostrar();
     }
 
-    pedidosVolver.addEventListener('click', cerrarPanelPedidos);
+    pedidosVolver.addEventListener('click', navVolver);
     pedidosPanelList.addEventListener('scroll', () => {
       pedidosPanel.classList.toggle('con-scroll', pedidosPanelList.scrollTop > 0);
     }, { passive: true });
@@ -12948,8 +13046,8 @@
         '<span class="pp-cuerpo">' +
           '<span class="pp-nombre-wrap">' +
             (listo ? '<span class="pp-listo-sello" role="img" title="Listo para despachar" aria-label="Listo para despachar"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="5 12.5 10 17.5 19 7"></polyline></svg></span>' : '') +
-            '<span class="pedidos-panel-nombre">' + escapeHtml(p.nombre) + '</span>' +
             ppClienteHtml(p) +
+            '<span class="pedidos-panel-nombre">' + escapeHtml(p.nombre) + '</span>' +
             // En "Para despachar" no van descuento ni rotulo impreso: ahi solo
             // importa salir, y la fila queda mas limpia.
             (!listo && esCatInt(p) ? '<span class="pp-descuento" role="img" title="Pedido con descuento" aria-label="Pedido con descuento">' + IC_DESCUENTO + '</span>' : '') +
@@ -15070,7 +15168,7 @@
         if (navigator.vibrate) navigator.vibrate(60);
         // El control se abre sobre la vista del pedido: se despejan los paneles.
         cerrarQR();
-        if (pedidosPanel.classList.contains('active')) document.getElementById('pedidosPanelClose').click();
+        if (enListaPedidos()) cerrarPanelPedidos();
         if (historialPanel.classList.contains('active')) document.getElementById('historialPanelClose').click();
         if (document.getElementById('faltantesPanel').classList.contains('active')) cerrarFaltantesPanel();
         abrirControlDePedido(id);
