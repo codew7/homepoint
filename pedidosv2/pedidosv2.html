@@ -1887,6 +1887,9 @@
       z-index: 50;
     }
     .pv-alias-lista.abierta { display: block; }
+    /* Sin lugar debajo del campo: se abre hacia arriba (pvAliasUbicar) */
+    .pv-alias-lista.arriba { top: auto; bottom: calc(100% + 4px); }
+    .pv-alias-vacio { padding: 8px 9px; font-size: 12.5px; color: var(--ink-3); }
     .pv-alias-item {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 6px 4px 6px 9px; border-radius: 6px;
@@ -9920,6 +9923,7 @@
         '</div>';
       panel += '</div>';
 
+      pvAliasRecordarFoco();
       sidePanel.innerHTML = panel;
       pvCompCargar();
       pvCoberturaPintar();
@@ -20212,6 +20216,8 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     // Alias de menos de 5 caracteres no se registran en la lista compartida.
     const ALIAS_MIN_CARACTERES = 5;
 
+    const ALIAS_LISTA_CACHE = 'pv2AliasLista';
+
     // Las claves de RTDB no admiten . # $ / [ ] ; el alias original va como valor.
     function aliasAClave(alias) {
       return alias.replace(/[.#$/\[\]]/g, c => '~' + c.charCodeAt(0) + '~');
@@ -20222,10 +20228,18 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         const ag = localStorage.getItem('historialAlias');
         aliasHistorial = ag ? JSON.parse(ag) : [];
       } catch (e) { aliasHistorial = []; }
+      // Última lista completa recibida: se puede elegir aunque Firebase tarde.
+      try {
+        const lista = JSON.parse(localStorage.getItem(ALIAS_LISTA_CACHE) || '[]');
+        if (Array.isArray(lista)) aliasDesdeFirebase = lista.filter(a => typeof a === 'string');
+      } catch (e) {}
     }
 
     // Se suscribe recién con sesión iniciada (las reglas de RTDB piden auth);
-    // si Firebase cancela la escucha, se reintenta en el próximo login.
+    // si Firebase cancela la escucha, se reintenta sola (y al tocar el campo).
+    let aliasRecibidos = false;    // ya llegó la lista en esta sesión
+    let aliasReintentos = 0;
+    let aliasReintentoTimer = null;
     let aliasSuscrito = false;
     function cargarAliasDesdeFirebase() {
       firebase.auth().onAuthStateChanged(user => {
@@ -20235,8 +20249,19 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       });
     }
 
-    function suscribirAliasFirebase() {
+    // Una escucha cancelada (p. ej. sesión vencida al despertar el equipo) no
+    // vuelve sola: sin esto la lista quedaba vacía hasta recargar la página.
+    function reintentarAlias() {
+      if (aliasSuscrito || !firebase.auth().currentUser) return;
+      clearTimeout(aliasReintentoTimer);
+      aliasSuscrito = true;
+      escucharListaAlias();
+    }
+
+    function escucharListaAlias() {
       db.ref('alias').on('value', snap => {
+        aliasRecibidos = true;
+        aliasReintentos = 0;
         const val = snap.val() || {};
         aliasDesdeFirebase = Object.values(val)
           .map(v => (v || '').toString().trim().toUpperCase())
@@ -20249,8 +20274,22 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           aliasHistorial = purgado;
           try { localStorage.setItem('historialAlias', JSON.stringify(aliasHistorial)); } catch (e) {}
         }
+        try { localStorage.setItem(ALIAS_LISTA_CACHE, JSON.stringify(aliasDesdeFirebase)); } catch (e) {}
         pvAliasRender();
-      }, e => { aliasSuscrito = false; console.error('Error cargando alias:', e); });
+      }, e => {
+        aliasSuscrito = false;
+        console.error('Error cargando alias:', e);
+        if (aliasReintentos >= 5) return;
+        clearTimeout(aliasReintentoTimer);
+        aliasReintentoTimer = setTimeout(reintentarAlias, 2000 * Math.pow(2, aliasReintentos++));
+      });
+    }
+
+    let aliasExtrasSuscritos = false;
+    function suscribirAliasFirebase() {
+      escucharListaAlias();
+      if (aliasExtrasSuscritos) return;
+      aliasExtrasSuscritos = true;
       // Alias del día: el de envíos va primero en la lista y como sugerencia
       if (window.AliasDelDia) AliasDelDia.escuchar(db, () => { pvAliasRender(); pvAliasDelDiaPlaceholder(); });
       // Fecha del último uso de cada alias (nodo aparte para no romper "alias")
@@ -20403,7 +20442,64 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     let pvAliasFiltrados = [];
     let pvAliasSinFiltro = false; // al abrir con clic se muestra la lista completa
 
+    // El estado real es lo que se ve: con un texto sin coincidencias la lista
+    // está "abierta" pero oculta, y el clic tiene que mostrarla, no cerrarla.
+    function pvAliasVisible() {
+      const ul = document.getElementById('pvAliasLista');
+      return !!ul && ul.classList.contains('abierta');
+    }
+
+    // El panel de datos tiene scroll propio y recorta la lista: se abre hacia
+    // el lado con lugar y nunca más alta que ese espacio.
+    function pvAliasUbicar() {
+      const ul = document.getElementById('pvAliasLista');
+      const input = document.getElementById('pvAlias');
+      const caja = document.getElementById('sidePanel');
+      if (!ul || !input || !caja || !pvAliasVisible()) return;
+      const MARGEN = 10, ALTO = 240, COMODO = 150;
+      const medir = () => {
+        const c = caja.getBoundingClientRect(), i = input.getBoundingClientRect();
+        return { abajo: c.bottom - i.bottom - MARGEN, arriba: i.top - c.top - MARGEN };
+      };
+      let e = medir();
+      if (Math.min(e.abajo, e.arriba) < 0 || Math.max(e.abajo, e.arriba) < COMODO) {
+        input.scrollIntoView({ block: 'center' });
+        e = medir();
+      }
+      const haciaArriba = e.abajo < Math.min(COMODO, ul.scrollHeight) && e.arriba > e.abajo;
+      ul.classList.toggle('arriba', haciaArriba);
+      ul.style.maxHeight = Math.max(60, Math.min(ALTO, haciaArriba ? e.arriba : e.abajo)) + 'px';
+    }
+    window.addEventListener('resize', pvAliasUbicar);
+
+    // Un cambio del pedido (otro puesto, precios) redibuja el panel entero: si
+    // se estaba en el campo, se vuelve a él con su texto y la lista como estaba.
+    let pvAliasFoco = null;
+    function pvAliasRecordarFoco() {
+      const input = document.getElementById('pvAlias');
+      if (!input || document.activeElement !== input) return;
+      pvAliasFoco = {
+        pedido: pedidoId, valor: input.value, abierta: pvAliasVisible(), sinFiltro: pvAliasSinFiltro,
+        ini: input.selectionStart, fin: input.selectionEnd
+      };
+    }
+    function pvAliasRetomarFoco(input) {
+      const f = pvAliasFoco;
+      pvAliasFoco = null;
+      if (!f || f.pedido !== pedidoId || input.readOnly || input.disabled || !input.offsetParent) return;
+      const activo = document.activeElement;
+      if (activo && activo !== document.body) return;
+      input.value = f.valor;
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(f.ini, f.fin);
+      pvAliasPintarAtajo();
+      pvAliasPintarRef();
+      if (f.abierta) pvAliasAbrir(f.sinFiltro);
+    }
+
     function pvAliasAbrir(sinFiltro) {
+      // Sin la lista del servidor se insiste en el momento; al llegar se pinta.
+      if (!aliasRecibidos) { aliasReintentos = 0; reintentarAlias(); reconectarRTDB(); }
       pvAliasAbierta = true;
       pvAliasSinFiltro = !!sinFiltro;
       pvAliasMarcado = -1;
@@ -20426,7 +20522,18 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       if (pvAliasMarcado >= pvAliasFiltrados.length) pvAliasMarcado = pvAliasFiltrados.length - 1;
 
       ul.innerHTML = '';
-      if (pvAliasFiltrados.length === 0) { ul.classList.remove('abierta'); return; }
+      if (pvAliasFiltrados.length === 0) {
+        // Al abrir con clic nunca queda en nada: se explica por qué no hay opciones.
+        ul.classList.toggle('abierta', pvAliasSinFiltro);
+        if (pvAliasSinFiltro) {
+          const li = document.createElement('li');
+          li.className = 'pv-alias-vacio';
+          li.textContent = aliasRecibidos ? 'No hay alias guardados' : 'Cargando alias…';
+          ul.appendChild(li);
+          pvAliasUbicar();
+        }
+        return;
+      }
       pvAliasFiltrados.forEach((a, i) => {
         const li = document.createElement('li');
         li.className = 'pv-alias-item' + (i === pvAliasMarcado ? ' marcado' : '');
@@ -20452,6 +20559,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         ul.appendChild(li);
       });
       ul.classList.add('abierta');
+      pvAliasUbicar();
     }
 
     function pvAliasMarcar() {
@@ -20479,7 +20587,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
 
       input.addEventListener('click', () => {
         if (bloqueado()) return;
-        if (pvAliasAbierta) pvAliasCerrar(); else pvAliasAbrir(true);
+        if (pvAliasVisible()) pvAliasCerrar(); else pvAliasAbrir(true);
       });
       // Solo al tipear: el atajo HP también dispara 'input' y no debe abrir la lista
       input.addEventListener('input', () => {
@@ -20493,7 +20601,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         if (bloqueado()) return;
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
-          if (!pvAliasAbierta) { pvAliasAbrir(true); return; }
+          if (!pvAliasVisible()) { pvAliasAbrir(true); return; }
           if (pvAliasFiltrados.length === 0) return;
           const paso = e.key === 'ArrowDown' ? 1 : -1;
           pvAliasMarcado = (pvAliasMarcado + paso + pvAliasFiltrados.length) % pvAliasFiltrados.length;
@@ -20512,6 +20620,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           pvEliminarAlias(alias);
         }
       });
+      pvAliasRetomarFoco(input);
     }
 
     // Cargar alias al inicio
