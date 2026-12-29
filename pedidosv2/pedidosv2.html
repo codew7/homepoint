@@ -6934,6 +6934,32 @@
     .ini-hoy-dias { display: grid; grid-template-columns: 1fr 1fr; margin-top: auto; padding-top: 18px; }
     .ini-hoy-dias div { padding-top: 12px; border-top: 1px solid var(--ini-hoy-linea); color: #c9cbd0; }
     .ini-hoy-dias b { display: block; font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; color: #f3f3f1; }
+    /* Las cantidades se tocan para ver que pedidos las forman; la flechita lo
+       insinua. Un dia en cero queda como texto. */
+    .ini .ini-ver { min-height: 0; padding: 0; font-weight: inherit; text-align: left; -webkit-tap-highlight-color: transparent; transition: border-color .15s, opacity .15s; }
+    .ini .ini-ver:active { opacity: .7; }
+    .ini .ini-ver:focus-visible { outline-offset: 0; border-radius: 6px; }
+    .ini-ver .ini-hoy-n, .ini-ver .ini-hoy-det { display: flex; }
+    .ini-ver-ic { flex: none; width: 16px; height: 16px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; opacity: .55; transition: opacity .15s, transform .15s var(--ease-out); }
+    .ini-hoy-det .ini-ver-ic { align-self: center; margin-left: -10px; }
+    .ini .ini-hoy-dias .ini-ver { padding-top: 12px; border-top: 1px solid var(--ini-hoy-linea); color: #c9cbd0; }
+    @media (hover: hover) {
+      .ini .ini-hoy-dias .ini-ver:hover { border-top-color: #c9cbd0; }
+      .ini-ver:hover .ini-ver-ic { opacity: 1; transform: translateX(3px); }
+    }
+
+    /* Pedidos de una cantidad: las mismas filas de la lista de pendientes. */
+    .modal-box.ini-dia-box { display: flex; flex-direction: column; max-width: 480px; padding: 0; overflow: hidden; text-align: left; }
+    .ini-dia-cab { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 20px 14px 22px; border-bottom: 1px solid var(--line-2); }
+    .ini-dia-cab h3 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; color: var(--ink); }
+    .ini-dia-cab span { font-size: 14px; color: var(--ink-2); }
+    .ini-dia-lista { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 12px 14px; }
+    .ini-dia-lista .pp-ley-sec { margin: 12px 10px 4px; }
+    .ini-dia-lista .pedidos-panel-item { width: 100%; border: 0; background: none; font: inherit; text-align: left; }
+    .ini-dia-lista .pedidos-panel-item:hover { background: var(--surface-2); }
+    .ini-dia-lista .pedidos-panel-item:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+    .ini-dia-lista .pp-plazo { cursor: inherit; }
+    .ini-dia-nota { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* Pendientes: el total y, de esos, los nuevos (sin nota). */
     .ini-pend { flex: 1; display: grid; grid-template-columns: 1fr 1fr; margin-top: 14px; }
@@ -7022,7 +7048,7 @@
       .ini-hoy-n.es-texto { margin: 10px 0; font-size: 30px; }
       .ini-hoy-mas { margin-top: 4px; }
       .ini-hoy-dias { padding-top: 12px; }
-      .ini-hoy-dias div { padding-top: 8px; }
+      .ini-hoy-dias div, .ini .ini-hoy-dias .ini-ver { padding-top: 8px; }
       .ini-hoy-dias b { font-size: 22px; }
       .ini-pend { margin-top: 8px; }
       .ini-pend b { font-size: 48px; }
@@ -7994,6 +8020,18 @@
       <div class="modal-btns">
         <button class="btn-primary" id="leyendasCerrar">Entendido</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL PEDIDOS DEL DIA: que pedidos forman una cantidad de "Tienen que
+       salir hoy". Lo llena el bloque INICIO del final del script. -->
+  <div class="modal-backdrop" id="inicioDiaModal">
+    <div class="modal-box ini-dia-box" role="dialog" aria-modal="true" aria-labelledby="inicioDiaTitulo">
+      <div class="ini-dia-cab">
+        <div><h3 id="inicioDiaTitulo"></h3><span id="inicioDiaSub"></span></div>
+        <button type="button" class="pedidos-panel-close" id="inicioDiaCerrar" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="ini-dia-lista" id="inicioDiaLista"></div>
     </div>
   </div>
 
@@ -24090,8 +24128,8 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     // ==========================================
     // Pantalla que se ve sin pedido abierto: que tiene que salir hoy, cuantos
     // pedidos hay pendientes y cuantos son nuevos, por donde salen los pagados y listos, y que mercaderia frena lo urgente. SOLO
-    // LECTURA: no escribe en
-    // Firebase ni abre pedidos; los unicos botones son los del pie (y Reintentar).
+    // LECTURA: no escribe en Firebase. Las cantidades de "Tienen que salir hoy"
+    // se tocan para ver sus pedidos, y desde ahi se abren.
     //
     // Rendimiento:
     //  - Escucha las dos mismas consultas que el panel de pendientes y
@@ -24103,7 +24141,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
     //  - Guarda el ultimo resumen en el equipo para pintar al instante; se
     //    borra al cerrar sesion.
     window.pantallaInicio = (function setupInicio() {
-      const CLAVE_RESUMEN = 'inicio_resumen_v4';
+      const CLAVE_RESUMEN = 'inicio_resumen_v5';
       const PAUSA_MS = 120;
       const FRENOS = 6;
 
@@ -24122,6 +24160,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         return leidos[st];
       }
       let modelo = null;              // { uid, at, total, nuevos, plazos, envios, merc }
+      let filas = new Map();          // id -> fila de la lista, de los que tienen plazo
       let fresco = false;             // el modelo sale de datos de esta sesion
       let sucio = false;
       let error = null;
@@ -24170,6 +24209,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       function calcular() {
         const ahora = Date.now(), dias = tresDias();
         const envios = {}, plazos = [];
+        filas = new Map();
         let total = 0, nuevos = 0;
         ['ABIERTO', 'CERRADO'].forEach(st => pedidosDe(st).forEach(child => {
           total++;
@@ -24177,7 +24217,10 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
           if (!ppGrupoNota(p.nota).clave) nuevos++;   // sin nota: el grupo "Nuevos" de la lista
           // Pagado y sin aviso de envio: si no, ya salio y falta marcarlo Entregado.
           const porSalir = p.pago === 'pagado' && !despLinkVigente(p);
-          if (z) plazos.push({ id: p.id, nombre: p.nombre, vence: z.vence, armar: porSalir && !p.armado });
+          if (z) {
+            plazos.push({ id: p.id, nombre: p.nombre, vence: z.vence, armar: porSalir && !p.armado });
+            filas.set(p.id, p);
+          }
           // Los mismos dos grupos de la lista: "Para despachar" y "Para preparar".
           if (porSalir && p.armado) {
             const k = entregaDe(p), e = envios[k] || (envios[k] = { desp: 0, prep: 0 });
@@ -24196,7 +24239,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         const merc = window.necResumenInicio(pedidosDe('ABIERTO'), pedidosDe('CERRADO'), urgentes, proximos);
         modelo = {
           uid, at: ahora, total, nuevos, envios,
-          plazos: plazos.map(p => ({ nombre: p.nombre, vence: p.vence })),
+          plazos: plazos.map(p => ({ id: p.id, nombre: p.nombre, vence: p.vence })),
           merc: merc || (modelo && modelo.merc) || null
         };
         fresco = true;
@@ -24210,6 +24253,9 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
       }
 
       // ---------- Dibujo ----------
+      const IC_VER = '<svg class="ini-ver-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>';
+      const btnVer = (dia, html) => '<button type="button" class="ini-ver" data-ini="dia" data-dia="' + dia +
+        '" aria-haspopup="dialog" title="Ver los pedidos">' + html + '</button>';
       function htmlHoy() {
         const ahora = Date.now(), dias = tresDias(), cuenta = [0, 0, 0, 0];
         modelo.plazos.forEach(p => { cuenta[diaDe(p.vence, dias)]++; });
@@ -24218,18 +24264,70 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         let html = '<h2>Tienen que salir hoy</h2>';
         if (!hoy) html += '<p class="ini-hoy-n es-texto">Hoy no vence nada</p>';
         else {
-          html += '<p class="ini-hoy-n">' + hoy + '</p><p class="ini-hoy-det">' +
+          html += btnVer(0, '<span class="ini-hoy-n">' + hoy + '</span><span class="ini-hoy-det">' +
             (venc ? '<span class="es-vencido">' + plural(venc, 'vencido', 'vencidos') + '</span>' : '') +
-            (hoy > venc ? '<span>' + plural(hoy - venc, 'vence hoy', 'vencen hoy') + '</span>' : '') + '</p>';
+            (hoy > venc ? '<span>' + plural(hoy - venc, 'vence hoy', 'vencen hoy') + '</span>' : '') + IC_VER + '</span>');
           if (venc) {
             const pasado = ppHabilesEntre(primero.vence, ahora);
             html += '<p class="ini-hoy-mas" title="' + escapeHtml(primero.nombre) + '">El más atrasado' +
               (pasado >= 60000 ? ', hace ' + ppPlazoDuracion(pasado) : '') + ':<b>' + escapeHtml(primero.nombre) + '</b></p>';
           }
         }
-        return html + '<div class="ini-hoy-dias">' + [1, 2].map(i =>
-          '<div><b>' + cuenta[i] + '</b>' + nombreDia(dias[i]) + '</div>').join('') + '</div>';
+        return html + '<div class="ini-hoy-dias">' + [1, 2].map(i => {
+          const txt = '<b>' + cuenta[i] + '</b>' + nombreDia(dias[i]);
+          return cuenta[i] ? btnVer(i, txt + IC_VER) : '<div>' + txt + '</div>';
+        }).join('') + '</div>';
       }
+
+      // ---------- Pedidos de una cantidad ----------
+      // Queda en vivo mientras esta abierto: lo repinta pintar().
+      const diaModal = document.getElementById('inicioDiaModal');
+      const diaLista = document.getElementById('inicioDiaLista');
+      let diaVisto = 0;
+      function filaDia({ id, nombre }) {
+        const p = filas.get(id);      // falta si el resumen es el guardado
+        const ant = p ? textoAntiguedad(p.timestamp).texto : '';
+        return '<button type="button" class="pedidos-panel-item" data-id="' + escapeHtml(id) + '">' + (p ? ppRailHtml(p) : '') +
+          '<span class="pp-cuerpo"><span class="pp-nombre-wrap">' +
+            (p && p.score === 2 ? '<span class="pp-listo-sello" role="img" title="Listo para despachar" aria-label="Listo para despachar"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="5 12.5 10 17.5 19 7"></polyline></svg></span>' : '') +
+            '<span class="pedidos-panel-nombre">' + escapeHtml(nombre) + '</span>' + (p ? ppEntregaHtml(p) + ppEmbaladoHtml(p) : '') + '</span>' +
+          (p ? '<span class="pp-meta">' + (ant ? '<span class="pedidos-panel-fecha">' + ant + '</span>' : '') +
+            (ant && p.nota ? '<span class="pp-meta-sep" aria-hidden="true">&middot;</span>' : '') +
+            '<span class="ini-dia-nota">' + escapeHtml(p.nota) + '</span>' + ppPlazoHtml(p) + '</span>' : '') +
+          '</span></button>';
+      }
+      function pintarDia() {
+        if (!modelo || !diaModal.classList.contains('active')) return;
+        const ahora = Date.now(), dias = tresDias();
+        const lista = modelo.plazos.filter(p => diaDe(p.vence, dias) === diaVisto);
+        const grupo = (titulo, l) => l.length ? '<div class="pp-ley-sec">' + titulo + '</div>' + l.map(filaDia).join('') : '';
+        const html = !lista.length ? '<div class="pedidos-panel-empty">Ya no queda ninguno</div>'
+          : diaVisto ? lista.map(filaDia).join('')
+          : grupo('Vencidos', lista.filter(p => p.vence <= ahora)) + grupo('Vencen hoy', lista.filter(p => p.vence > ahora));
+        document.getElementById('inicioDiaTitulo').textContent = 'Tienen que salir ' + (diaVisto ? 'el ' + nombreDia(dias[diaVisto]).toLowerCase() : 'hoy');
+        document.getElementById('inicioDiaSub').textContent = plural(lista.length, 'pedido', 'pedidos');
+        if (diaLista._html !== html) { diaLista._html = html; diaLista.innerHTML = html; }
+      }
+      function abrirDia(dia) {
+        diaVisto = dia;
+        diaModal.classList.add('active');
+        pintarDia();
+        diaLista.scrollTop = 0;
+        document.getElementById('inicioDiaCerrar').focus();
+      }
+      function cerrarDia() {
+        diaModal.classList.remove('active');
+        const btn = raiz() && raiz().querySelector('[data-dia="' + diaVisto + '"]');
+        if (btn) btn.focus({ preventScroll: true });
+      }
+      diaModal.addEventListener('click', (e) => {
+        const fila = e.target.closest('.pedidos-panel-item');
+        if (fila) { cerrarDia(); cargarPedido(fila.dataset.id); }
+        else if (e.target === diaModal || e.target.closest('#inicioDiaCerrar')) cerrarDia();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && diaModal.classList.contains('active')) { e.preventDefault(); cerrarDia(); }
+      });
 
       function htmlPendientes() {
         const dato = (n, txt) => '<div' + (n ? '' : ' class="es-cero"') + '><b>' + n + '</b>' + txt + '</div>';
@@ -24318,6 +24416,7 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         }
         poner(cont, 'ini-pie-estado', textoEstado());
         poner(cont, 'ini-pie-datos', htmlPie());
+        pintarDia();
       }
 
       // ---------- Actualizacion ----------
@@ -24400,6 +24499,8 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         clearInterval(relojMin);
         waAdjDesuscribir(true);
         modelo = null;
+        filas = new Map();
+        diaModal.classList.remove('active');
         fresco = false;
         error = null;
         borrar(CLAVE_RESUMEN);
@@ -24426,13 +24527,14 @@ swiTwxojtYcW2WoyuWXzJClYn1id6V+kpFuDiLDJjg6ngdeXvZ9BHRY8J/eWe1JE
         if (!btn) return;
         const accion = btn.dataset.ini;
         if (accion === 'tema') { document.getElementById('btnTema').click(); pintar(); }
+        else if (accion === 'dia') abrirDia(Number(btn.dataset.dia));
         else if (accion === 'salir') cerrarSesion();
         else if (accion === 'reintentar') { reconectarRTDB(); suscribir(); pintar(); }
       });
 
       // Primera imagen con lo ultimo guardado, sin esperar a la red. La
       // pantalla de ingreso la tapa hasta que se confirma la sesion.
-      ['inicio_resumen_v1', 'inicio_ritmo_v1', 'inicio_resumen_v2', 'inicio_resumen_v3', 'inicio_ritmo_v2'].forEach(borrar);
+      ['inicio_resumen_v1', 'inicio_ritmo_v1', 'inicio_resumen_v2', 'inicio_resumen_v3', 'inicio_resumen_v4', 'inicio_ritmo_v2'].forEach(borrar);
       const previo = leer(CLAVE_RESUMEN);
       if (previo && Array.isArray(previo.plazos) && previo.nuevos >= 0) modelo = previo;
       pintar();
