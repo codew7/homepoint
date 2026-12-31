@@ -10269,7 +10269,20 @@
       qtyActivoTimer = setTimeout(colapsarQty, QTY_AUTO_COLAPSO);
     }
 
+    // Pedido cerrado y con la nota 'Pago': la cantidad no se toca a mano. Lo que
+    // falte se quita con la X, que registra las unidades y el dinero a devolver.
+    // Se consulta en cada accion (no al dibujar) porque la nota puede cambiar
+    // sin que se redibuje la lista.
+    function qtyFijaPorPago() {
+      return !!pedidoActual && pedidoActual.status === 'CERRADO' && notaMarcaPago(pedidoActual.nota);
+    }
+
     function activarQty(idx) {
+      if (qtyFijaPorPago()) {
+        colapsarQty();
+        showToast('Pedido pago: usá la X para quitar unidades y registrar la devolución');
+        return;
+      }
       if (qtyActivoIdx === idx) { colapsarQty(); return; }  // segundo tap cierra
       colapsarQty();
       const ctrl = document.querySelector('.qty-control[data-qty-idx="' + idx + '"]');
@@ -10328,6 +10341,8 @@
 
     function cambiarQty(idx, delta) {
       if (!pedidoActual || !pedidoActual.items[idx]) return;
+      // El stepper pudo quedar abierto de antes de que se marcara el pago.
+      if (qtyFijaPorPago()) { activarQty(idx); return; }
       const qty = Math.max(1, (pedidoActual.items[idx].cantidad || 1) + delta);
       pedidoActual.items[idx].cantidad = qty;
       // Lo revisado valia para la cantidad anterior: si sube, hay que volver a mirar.
@@ -11436,6 +11451,10 @@
 
       // Verificar si ya existe en el pedido
       const existente = pedidoActual.items.find(it => it.codigo === codigo);
+      if (existente && qtyFijaPorPago()) {
+        showToast('Pedido pago: no se puede cambiar la cantidad de un artículo que ya está');
+        return;
+      }
       if (existente) {
         existente.cantidad = (existente.cantidad || 1) + 1;
         showToast('Cantidad aumentada: ' + info.nombre);
